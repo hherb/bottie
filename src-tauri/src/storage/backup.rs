@@ -188,9 +188,7 @@ impl ConversationStore {
             {
                 Ok(rollback) => Some(rollback),
                 Err(error) => {
-                    if let Some(rollback) = attachment_rollback.as_deref() {
-                        rollback_attachment_install(&self.attachment_root(), rollback);
-                    }
+                    self.roll_back_attachment_roots(attachment_rollback.as_deref(), None)?;
                     return Err(error);
                 }
             }
@@ -200,27 +198,26 @@ impl ConversationStore {
         let mut live = match self.open() {
             Ok(live) => live,
             Err(_) => {
-                if let Some(rollback) = generated_asset_rollback.as_deref() {
-                    rollback_attachment_install(&self.generated_asset_root(), rollback);
-                }
-                if let Some(rollback) = attachment_rollback.as_deref() {
-                    rollback_attachment_install(&self.attachment_root(), rollback);
-                }
+                self.roll_back_attachment_roots(
+                    attachment_rollback.as_deref(),
+                    generated_asset_rollback.as_deref(),
+                )?;
                 return Err(StorageError::restore());
             }
         };
         if live.restore(MAIN_DB, staging, None::<fn(_)>).is_err()
             || validate_live_restore(&live).is_err()
         {
-            let rolled_back = roll_back_live_database(&mut live, safety_copy);
-            if let Some(rollback) = generated_asset_rollback.as_deref() {
-                rollback_attachment_install(&self.generated_asset_root(), rollback);
-            }
-            if let Some(rollback) = attachment_rollback.as_deref() {
-                rollback_attachment_install(&self.attachment_root(), rollback);
-            }
+            let database_rolled_back = roll_back_live_database(&mut live, safety_copy);
+            let roots_rolled_back = self.roll_back_attachment_roots(
+                attachment_rollback.as_deref(),
+                generated_asset_rollback.as_deref(),
+            );
             // A failed rollback must not read as "your data was left as it was" (#272).
-            return Err(rolled_back.err().unwrap_or_else(StorageError::restore));
+            return Err(database_rolled_back
+                .and(roots_rolled_back)
+                .err()
+                .unwrap_or_else(StorageError::restore));
         }
         if let Some(rollback) = attachment_rollback {
             let _ = fs::remove_dir_all(rollback);
@@ -229,6 +226,21 @@ impl ConversationStore {
             let _ = fs::remove_dir_all(rollback);
         }
         Ok(safety_copy_skipped)
+    }
+
+    /// Puts both previous file roots back, trying each, and fails if either stayed replaced.
+    fn roll_back_attachment_roots(
+        &self,
+        attachment_rollback: Option<&Path>,
+        generated_asset_rollback: Option<&Path>,
+    ) -> Result<(), StorageError> {
+        let generated = generated_asset_rollback.map_or(Ok(()), |rollback| {
+            rollback_attachment_install(&self.generated_asset_root(), rollback)
+        });
+        let attachments = attachment_rollback.map_or(Ok(()), |rollback| {
+            rollback_attachment_install(&self.attachment_root(), rollback)
+        });
+        generated.and(attachments)
     }
 }
 
@@ -331,21 +343,31 @@ fn install_attachment_staging(staging: &Path, live: &Path) -> Result<PathBuf, St
         return Err(StorageError::restore());
     }
     if fs::rename(staging, live).is_err() {
-        if rollback.exists() {
-            let _ = fs::rename(&rollback, live);
-        }
+        let put_back = !rollback.exists() || fs::rename(&rollback, live).is_ok();
         let _ = fs::remove_dir_all(staging);
-        return Err(StorageError::restore());
+        return Err(if put_back {
+            StorageError::restore()
+        } else {
+            StorageError::restore_rollback_failed()
+        });
     }
     Ok(rollback)
 }
 
 /// Restores the previous attachment root after a database-installation failure.
-fn rollback_attachment_install(live: &Path, rollback: &Path) {
+///
+/// Fails with `restore_rollback_failed` when the previous root stays in its hidden rollback folder,
+/// for example because a file the backup installed could not be removed. With no previous root,
+/// leftover backup files are only unreferenced, so that counts as rolled back.
+pub(super) fn rollback_attachment_install(
+    live: &Path,
+    rollback: &Path,
+) -> Result<(), StorageError> {
     let _ = fs::remove_dir_all(live);
-    if rollback.exists() {
-        let _ = fs::rename(rollback, live);
+    if rollback.exists() && fs::rename(rollback, live).is_err() {
+        return Err(StorageError::restore_rollback_failed());
     }
+    Ok(())
 }
 
 /// Copies a candidate into an isolated database while including any committed WAL content.

@@ -102,6 +102,14 @@ pub(super) fn skipped_files_detail(skipped: SkippedFiles) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("; "))
 }
 
+/// Path-free diagnostic detail naming the safety copy to restore after a restore's rollback failed.
+pub(super) fn rollback_failed_detail(safety_path: &Path) -> String {
+    format!(
+        "Restore the pre-restore safety copy {} before using Bottie further",
+        leaf_name(safety_path, "pre-restore safety copy")
+    )
+}
+
 /// Builds the neutral outcome shared by restore picker and confirmation cancellation.
 pub(super) fn cancelled_restore() -> RestoreOutcome {
     RestoreOutcome {
@@ -254,6 +262,16 @@ mod tests {
     }
 
     #[test]
+    fn rollback_failed_detail_names_the_safety_copy_without_its_folder() {
+        let detail = rollback_failed_detail(Path::new(
+            "/Users/alice/Library/bottie/bottie-pre-restore-20261207.sqlite3",
+        ));
+
+        assert!(detail.contains("bottie-pre-restore-20261207.sqlite3"));
+        assert!(!detail.contains("/Users/alice"));
+    }
+
+    #[test]
     fn filesystem_failures_serialize_without_native_error_detail() {
         let errors = [
             StorageError::from(io::Error::new(
@@ -266,6 +284,7 @@ mod tests {
             StorageError::invalid_backup(),
             StorageError::restore(),
             StorageError::restore_safety_copy(),
+            StorageError::restore_rollback_failed(),
         ];
         let serialized = serde_json::to_string(&errors).expect("storage failures should serialize");
 

@@ -1,8 +1,10 @@
 //! Tests for putting the pre-restore safety copy back after a failed restore (#272).
 
+use std::fs;
+
 use rusqlite::Connection;
 
-use super::backup::roll_back_live_database;
+use super::backup::{roll_back_live_database, rollback_attachment_install};
 use super::*;
 
 /// Counts the conversations a raw connection holds, to see which data the live file carries.
@@ -10,6 +12,17 @@ fn conversation_count(connection: &Connection) -> i64 {
     connection
         .query_row("SELECT COUNT(*) FROM conversations", [], |row| row.get(0))
         .expect("conversations should count")
+}
+
+/// Counts the portable-payload tables a connection still holds.
+fn portable_table_count(connection: &Connection) -> i64 {
+    connection
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'bottie_portable_%'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("portable tables should count")
 }
 
 #[test]
@@ -29,6 +42,110 @@ fn rollback_puts_the_safety_copy_back_into_the_live_database() {
     roll_back_live_database(&mut connection, &safety_path).expect("rollback should succeed");
 
     assert_eq!(conversation_count(&connection), 1);
+    assert_eq!(portable_table_count(&connection), 0);
+    drop(connection);
+    let reopened =
+        ConversationStore::initialize(live.path.clone()).expect("rolled-back store should reopen");
+    let titles: Vec<_> = reopened
+        .list_conversations()
+        .expect("rolled-back conversations should list")
+        .into_iter()
+        .map(|conversation| conversation.title)
+        .collect();
+    assert_eq!(titles, ["Keep this conversation"]);
+}
+
+#[test]
+fn rollback_fails_loudly_when_the_safety_copy_is_damaged() {
+    let live_path = tests::test_database_path();
+    let damaged = live_path.with_file_name("damaged-pre-restore.sqlite3");
+    fs::write(&damaged, b"not a sqlite database at all").expect("damaged copy should be written");
+    let live = ConversationStore::initialize(live_path).expect("live storage should initialize");
+    live.create_conversation("Half-restored data")
+        .expect("live conversation should be created");
+    let mut connection = live.open().expect("live store should open");
+
+    let error = roll_back_live_database(&mut connection, &damaged)
+        .expect_err("a damaged safety copy must not read as a rollback");
+
+    assert_eq!(error, StorageError::restore_rollback_failed());
+    assert_eq!(conversation_count(&connection), 1);
+}
+
+#[test]
+fn restore_that_fails_at_the_live_step_rolls_back_and_reports_a_plain_failure() {
+    let live = ConversationStore::initialize(tests::test_database_path())
+        .expect("live storage should initialize");
+    live.create_conversation("Keep this conversation")
+        .expect("live conversation should be created");
+    let safety_path = live.path.with_file_name("bottie-pre-restore.sqlite3");
+    let backup_path = live.path.with_file_name("large-page-backup.sqlite3");
+    // A WAL destination refuses a backup with another page size, so the live restore step fails.
+    let source_path = live
+        .path
+        .with_file_name("large-page")
+        .join("bottie.sqlite3");
+    fs::create_dir_all(source_path.parent().expect("source should have a parent"))
+        .expect("source directory should be created");
+    Connection::open(&source_path)
+        .and_then(|connection| connection.execute_batch("PRAGMA page_size = 8192; VACUUM;"))
+        .expect("source page size should be set");
+    let source = ConversationStore::initialize(source_path).expect("source should initialize");
+    source
+        .create_conversation("Conversation from backup")
+        .expect("backup conversation should be created");
+    source
+        .backup_to(&backup_path)
+        .expect("backup should be created");
+
+    let error = live
+        .restore_from(&backup_path, &safety_path)
+        .expect_err("a page-size mismatch should fail the live restore");
+
+    assert_eq!(error, StorageError::restore());
+    let titles: Vec<_> = live
+        .list_conversations()
+        .expect("live conversations should list")
+        .into_iter()
+        .map(|conversation| conversation.title)
+        .collect();
+    assert_eq!(titles, ["Keep this conversation"]);
+    let connection = live.open().expect("live store should open");
+    assert_eq!(portable_table_count(&connection), 0);
+}
+
+#[test]
+fn attachment_rollback_puts_the_previous_root_back() {
+    let root = tests::test_database_path().with_file_name("roots");
+    let live = root.join("attachments");
+    let rollback = root.join(".bottie-attachment-rollback");
+    fs::create_dir_all(&live).expect("live root should be created");
+    fs::write(live.join("from-backup"), b"backup").expect("backup file should be written");
+    fs::create_dir_all(&rollback).expect("rollback root should be created");
+    fs::write(rollback.join("original"), b"original").expect("original file should be written");
+
+    rollback_attachment_install(&live, &rollback).expect("rollback should succeed");
+
+    assert!(live.join("original").exists());
+    assert!(!live.join("from-backup").exists());
+    assert!(!rollback.exists());
+}
+
+#[test]
+fn attachment_rollback_fails_loudly_when_the_root_cannot_be_replaced() {
+    let root = tests::test_database_path().with_file_name("roots");
+    // A file where the root belongs cannot be removed as a directory or renamed over by one.
+    let live = root.join("attachments");
+    let rollback = root.join(".bottie-attachment-rollback");
+    fs::create_dir_all(&rollback).expect("rollback root should be created");
+    fs::write(rollback.join("original"), b"original").expect("original file should be written");
+    fs::write(&live, b"not a directory").expect("blocking file should be written");
+
+    let error = rollback_attachment_install(&live, &rollback)
+        .expect_err("a root left replaced must not read as rolled back");
+
+    assert_eq!(error, StorageError::restore_rollback_failed());
+    assert!(rollback.join("original").exists());
 }
 
 #[test]

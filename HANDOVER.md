@@ -36,7 +36,10 @@ Last verified: 2026-12-07 (branch `fix/issue-272-rollback-failure`).
 2026-12-07 (#272): a failed restore's rollback is no longer discarded. `roll_back_live_database` (in
 `storage/backup.rs`) opens the safety copy read-only, since `Connection::restore` would create a missing copy and
 roll back to an empty database. Any rollback failure returns `StorageError::restore_rollback_failed`, whose message
-points to the safety copy, and the command records an `error` diagnostic naming the file.
+points to the safety copy, and the command records an `error` diagnostic naming the file
+(`rollback_failed_detail`). The attachment and generated-asset root rollbacks (`rollback_attachment_install`,
+`install_attachment_staging`'s put-back) now report a failed put-back the same way. Follow-ups: #274 (block use of
+the half-restored store), #275 (worker panic), #276 (corrupt-store recovery put-back).
 
 2026-12-07 (#269): `restore_from` returns the pre-restore safety copy's `SkippedFiles` (none for a corrupt-store
 recovery). `RestoreOutcome` adds `safetyCopyMissingFiles`/`safetyCopyDamagedFiles`, the command records a `warn`
@@ -164,7 +167,7 @@ and git history.
 
 ## Validation (2026-12-07)
 
-- Rust: `cargo test` passes 944 library tests (42 ignored; the feature build was not rerun) plus the
+- Rust: `cargo test` passes 949 library tests (42 ignored; the feature build was not rerun) plus the
   updater, adapter and transport suites. `cargo fmt` is clean. `cargo clippy --all-targets` prints 70 `warning:` lines
   (style lints, none new; one fixed in `backup.rs`).
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1226),

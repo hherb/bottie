@@ -5,7 +5,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use super::outcomes::{
     BackupOutcome, RestoreOutcome, cancelled_backup, cancelled_restore, leaf_name, restored,
-    saved_backup, skipped_files_detail,
+    rollback_failed_detail, saved_backup, skipped_files_detail,
 };
 use crate::{
     AppState,
@@ -138,10 +138,7 @@ pub(crate) async fn restore_conversation_store(
             "error",
             "Restore failed and its rollback failed",
             None,
-            Some(&format!(
-                "Restore the pre-restore safety copy {} before using Bottie further",
-                leaf_name(&safety_path, "pre-restore safety copy")
-            )),
+            Some(&rollback_failed_detail(&safety_path)),
         )
         .await;
     }
