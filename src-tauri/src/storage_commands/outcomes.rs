@@ -46,6 +46,10 @@ pub(crate) struct RestoreOutcome {
     missing_files_unchecked: bool,
     /// Whether a background worker has stopped, so restored attachments and search wait for a restart.
     background_work_stopped: bool,
+    /// Files the pre-restore safety copy left out because they were absent from disk (#269).
+    safety_copy_missing_files: usize,
+    /// Files the pre-restore safety copy left out because they failed their checksum (#269).
+    safety_copy_damaged_files: usize,
 }
 
 /// Stable native restore outcomes returned to the presentation layer.
@@ -78,7 +82,8 @@ pub(super) fn saved_backup(path: &Path, fallback: &str, skipped: SkippedFiles) -
     }
 }
 
-/// Path-free diagnostic detail for a manual backup that left files out, or `None` when it left none.
+/// Path-free diagnostic detail for a manual backup or pre-restore safety copy that left files out,
+/// or `None` when it left none.
 pub(super) fn skipped_files_detail(skipped: SkippedFiles) -> Option<String> {
     let mut parts = Vec::new();
     if skipped.missing > 0 {
@@ -106,18 +111,22 @@ pub(super) fn cancelled_restore() -> RestoreOutcome {
         missing_files: 0,
         missing_files_unchecked: false,
         background_work_stopped: false,
+        safety_copy_missing_files: 0,
+        safety_copy_damaged_files: 0,
     }
 }
 
 /// Builds a restored outcome from path-free selected and preserved leaf labels.
 ///
-/// `missing_files` is `None` when the post-restore count failed.
+/// `missing_files` is `None` when the post-restore count failed. `safety_copy_skipped` counts the
+/// files the pre-restore safety copy left out (always none for a corrupt-store recovery).
 pub(super) fn restored(
     selected_name: String,
     preserved_path: &Path,
     preserved_fallback: &str,
     missing_files: Option<usize>,
     background_work_stopped: bool,
+    safety_copy_skipped: SkippedFiles,
 ) -> RestoreOutcome {
     RestoreOutcome {
         status: RestoreStatus::Restored,
@@ -126,6 +135,8 @@ pub(super) fn restored(
         missing_files: missing_files.unwrap_or(0),
         missing_files_unchecked: missing_files.is_none(),
         background_work_stopped,
+        safety_copy_missing_files: safety_copy_skipped.missing,
+        safety_copy_damaged_files: safety_copy_skipped.damaged,
     }
 }
 
@@ -162,6 +173,10 @@ mod tests {
             "Bottie preserved local data",
             Some(1),
             true,
+            SkippedFiles {
+                missing: 3,
+                damaged: 4,
+            },
         );
         let unchecked = restored(
             "selected backup.sqlite3".into(),
@@ -169,6 +184,7 @@ mod tests {
             "Bottie preserved local data",
             None,
             false,
+            SkippedFiles::default(),
         );
 
         assert_eq!(
@@ -188,7 +204,9 @@ mod tests {
                 "preservedCopyName": "pre-restore.sqlite3",
                 "missingFiles": 1,
                 "missingFilesUnchecked": false,
-                "backgroundWorkStopped": true
+                "backgroundWorkStopped": true,
+                "safetyCopyMissingFiles": 3,
+                "safetyCopyDamagedFiles": 4
             })
         );
         let unchecked = serde_json::to_value(unchecked).expect("restore outcome should serialize");
@@ -211,7 +229,9 @@ mod tests {
                 "preservedCopyName": null,
                 "missingFiles": 0,
                 "missingFilesUnchecked": false,
-                "backgroundWorkStopped": false
+                "backgroundWorkStopped": false,
+                "safetyCopyMissingFiles": 0,
+                "safetyCopyDamagedFiles": 0
             })
         );
     }

@@ -139,6 +139,8 @@ describe("ConversationState.restoreBackup", () => {
       missingFiles: 0,
       missingFilesUnchecked: false,
       backgroundWorkStopped: true,
+      safetyCopyMissingFiles: 0,
+      safetyCopyDamagedFiles: 0,
     });
     storage.listConversations.mockResolvedValue([]);
     storage.loadLastOpenConversation.mockResolvedValue(null);
@@ -161,6 +163,8 @@ describe("ConversationState.restoreBackup", () => {
       missingFiles: 0,
       missingFilesUnchecked: false,
       backgroundWorkStopped: false,
+      safetyCopyMissingFiles: 0,
+      safetyCopyDamagedFiles: 0,
     });
     storage.listConversations.mockResolvedValue([]);
     storage.loadLastOpenConversation.mockResolvedValue(null);
@@ -172,6 +176,35 @@ describe("ConversationState.restoreBackup", () => {
     expect(state.backupWarning).toBe(false);
   });
 
+  // Each count alone must raise the warning, so a check on just one of them fails here.
+  it.each([
+    [2, 0],
+    [0, 2],
+  ])("warns when the safety copy left out %i missing and %i damaged files", async (missing, damaged) => {
+    storage.restoreConversationStore.mockResolvedValue({
+      status: "restored",
+      fileName: "backup.sqlite3",
+      preservedCopyName: "preserved.sqlite3",
+      missingFiles: 0,
+      missingFilesUnchecked: false,
+      backgroundWorkStopped: false,
+      safetyCopyMissingFiles: missing,
+      safetyCopyDamagedFiles: damaged,
+    });
+    storage.listConversations.mockResolvedValue([]);
+    storage.loadLastOpenConversation.mockResolvedValue(null);
+    const state = new ConversationState();
+
+    await state.restoreBackup();
+
+    // Rolling back to the safety copy would lose these files, so the user must hear of them (#269).
+    expect(state.backupFailed).toBe(false);
+    expect(state.backupWarning).toBe(true);
+    expect(state.backupFeedback).toBe(
+      "Restored backup.sqlite3 · preserved current data as preserved.sqlite3 · 2 missing or damaged attachment or image files not included in the safety copy; see Recent diagnostics in Settings",
+    );
+  });
+
   it("warns when the restored data's missing files could not be checked", async () => {
     storage.restoreConversationStore.mockResolvedValue({
       status: "restored",
@@ -180,6 +213,8 @@ describe("ConversationState.restoreBackup", () => {
       missingFiles: 0,
       missingFilesUnchecked: true,
       backgroundWorkStopped: false,
+      safetyCopyMissingFiles: 0,
+      safetyCopyDamagedFiles: 0,
     });
     storage.listConversations.mockResolvedValue([]);
     storage.loadLastOpenConversation.mockResolvedValue(null);
@@ -202,6 +237,8 @@ describe("ConversationState.restoreBackup", () => {
       missingFiles: 0,
       missingFilesUnchecked: false,
       backgroundWorkStopped: false,
+      safetyCopyMissingFiles: 0,
+      safetyCopyDamagedFiles: 0,
     });
     storage.listConversations.mockRejectedValue({ code: "storage_unavailable", message: "Storage is unavailable." });
     storage.loadLastOpenConversation.mockResolvedValue(null);
@@ -249,6 +286,8 @@ describe("ConversationState.restoreBackup", () => {
       missingFiles: 0,
       missingFilesUnchecked: false,
       backgroundWorkStopped: false,
+      safetyCopyMissingFiles: 0,
+      safetyCopyDamagedFiles: 0,
     });
     storage.listConversations.mockRejectedValue(new Error("bridge down"));
     storage.loadLastOpenConversation.mockResolvedValue(null);

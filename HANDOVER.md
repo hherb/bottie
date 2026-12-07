@@ -1,19 +1,19 @@
 # Bottie handover
 
-Last verified: 2026-11-26 (branch `fix/issue-267-damaged-files`).
+Last verified: 2026-12-07 (branch `fix/issue-269-safety-copy-skipped`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-11-26, PRs up to #266 are merged; the #267 fix is in review on
-   `fix/issue-267-damaged-files`. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-07, PRs up to #270 (version 0.10.0, macOS DMG pre-release) are merged;
+   the #269 fix is in review on `fix/issue-269-safety-copy-skipped`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #240 (voice test gaps), #247, #261 (split `page-state`/`conversation-state`), #269 (restore safety
-   copy drops its skipped-file count) and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet".
+   Doable here: #240 (voice test gaps), #247, #261 (split `page-state`/`conversation-state`), #272 (failed restore
+   rollback discarded) and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet".
    #226's last bullet (spawners outside `SPAWN_LOCK`) is only worth doing if it shows up in practice.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
@@ -32,6 +32,10 @@ Last verified: 2026-11-26 (branch `fix/issue-267-damaged-files`).
        bytes, so rerun both DGX rebuilds and closures before relying on that evidence.
 
 ## Audit fixes done
+
+2026-12-07 (#269): `restore_from` returns the pre-restore safety copy's `SkippedFiles` (none for a corrupt-store
+recovery). `RestoreOutcome` adds `safetyCopyMissingFiles`/`safetyCopyDamagedFiles`, the command records a `warn`
+diagnostic (`skipped_files_detail`), and the restore note names the count (`safetyCopyNote`).
 
 2026-11-26 (#267): a backup counts its left-out files as `SkippedFiles { missing, damaged }` (in
 `storage/portable_backup.rs`). `BackupOutcome` adds `damagedFiles`; the UI note names damaged files apart and points
@@ -153,16 +157,16 @@ and git history.
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,
   `assemblyEligible`, and `distributionReviewed` are false. No bundle assembly, profile, signing, or release exists.
 
-## Validation (2026-11-26)
+## Validation (2026-12-07)
 
-- Rust: `cargo test` passes 939 library tests (42 ignored; the feature build was not rerun) plus the
+- Rust: `cargo test` passes 941 library tests (42 ignored; the feature build was not rerun) plus the
   updater, adapter and transport suites. `cargo fmt` is clean. `cargo clippy --all-targets` prints 71 `warning:` lines,
   the same as `main` (style lints, none new).
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1226),
   `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `page-state.svelte.ts` (1222),
-  `conversation-state.svelte.ts` (590), `storage.ts` (574), `ProviderSettingsDialog.svelte` (539) and `+page.svelte`
+  `conversation-state.svelte.ts` (592), `storage.ts` (575), `ProviderSettingsDialog.svelte` (539) and `+page.svelte`
   (514). Split each one when you next touch it. The two state classes are #261.
-- Frontend: `npm test` passes 547 tests; `npm run check` is clean.
+- Frontend: `npm test` passes 550 tests; `npm run check` is clean.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 

@@ -30,6 +30,10 @@ export type RestoreOutcome = {
   missingFilesUnchecked: boolean;
   /** A background worker has stopped, so restored attachments and search wait for a restart. */
   backgroundWorkStopped: boolean;
+  /** Files the pre-restore safety copy left out because they were absent from disk (#269). */
+  safetyCopyMissingFiles: number;
+  /** Files the pre-restore safety copy left out because they failed their checksum (#269). */
+  safetyCopyDamagedFiles: number;
 };
 
 /**
@@ -49,6 +53,17 @@ export function missingFilesNote(missingFiles: number, damagedFiles = 0): string
 export function missingFilesUncheckedNote(missingFilesUnchecked: boolean): string {
   return missingFilesUnchecked
     ? " · Missing attachment or image files could not be checked; see Recent diagnostics in Settings"
+    : "";
+}
+
+/**
+ * Appends a warning to restore feedback when the pre-restore safety copy left files out, since rolling back to
+ * it would lose them. Diagnostics name missing and damaged files apart (#269).
+ */
+export function safetyCopyNote(missingFiles: number, damagedFiles: number): string {
+  const count = missingFiles + damagedFiles;
+  return count > 0
+    ? ` · ${count} missing or damaged attachment or image file${count === 1 ? "" : "s"} not included in the safety copy; see Recent diagnostics in Settings`
     : "";
 }
 

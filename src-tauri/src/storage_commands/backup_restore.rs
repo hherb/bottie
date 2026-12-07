@@ -11,7 +11,7 @@ use crate::{
     AppState,
     diagnostics::record_diagnostic,
     run_cancellation::{IdleGeneration, lock_idle_generation},
-    storage::{StorageError, staging_cleanup_warning, sweep_manual_backup_staging},
+    storage::{SkippedFiles, StorageError, staging_cleanup_warning, sweep_manual_backup_staging},
 };
 
 const SQLITE_FILTER_NAME: &str = "SQLite database";
@@ -123,14 +123,24 @@ pub(crate) async fn restore_conversation_store(
     let safety_path = conversations.restore_preservation_path()?;
     let restore_path = path.clone();
     let worker_safety_path = safety_path.clone();
-    let missing_files = tauri::async_runtime::spawn_blocking(move || {
+    let (safety_copy_skipped, missing_files) = tauri::async_runtime::spawn_blocking(move || {
         let _processing_pause = attachment_processing.pause()?;
         let _semantic_pause = semantic_indexing.pause()?;
-        conversations.restore_from(&restore_path, &worker_safety_path)?;
-        Ok::<_, StorageError>(conversations.missing_content_files())
+        let skipped = conversations.restore_from(&restore_path, &worker_safety_path)?;
+        Ok::<_, StorageError>((skipped, conversations.missing_content_files()))
     })
     .await
     .map_err(|_| StorageError::restore())??;
+    if let Some(detail) = skipped_files_detail(safety_copy_skipped) {
+        record_diagnostic(
+            &state.diagnostics,
+            "warn",
+            "Pre-restore safety copy saved without missing or damaged files",
+            None,
+            Some(&detail),
+        )
+        .await;
+    }
     let missing_files = reported_missing_files(&state, missing_files).await;
     state.attachment_processing.wake();
     state.semantic_indexing.wake();
@@ -140,6 +150,7 @@ pub(crate) async fn restore_conversation_store(
         "Bottie preserved local data",
         missing_files,
         background_work_stopped(&state),
+        safety_copy_skipped,
     ))
 }
 
@@ -193,6 +204,8 @@ pub(crate) async fn restore_latest_automatic_backup(
         "Bottie preserved damaged data",
         missing_files,
         background_work_stopped(&state),
+        // Recovery preserves the damaged files as they are, so nothing is left out of that copy.
+        SkippedFiles::default(),
     ))
 }
 
