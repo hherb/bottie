@@ -174,6 +174,16 @@ impl StorageError {
         }
     }
 
+    /// Creates a failure for a restore whose rollback also failed, so the live store may hold part of the backup.
+    pub(crate) fn restore_rollback_failed() -> Self {
+        Self {
+            code: "internal",
+            message: "Bottie could not restore the local data backup, and could not put your previous data back. \
+                      It is kept in the pre-restore safety copy; restore that file before using Bottie further."
+                .into(),
+        }
+    }
+
     /// Creates a failure when Bottie cannot preserve live data before restore.
     pub(crate) fn restore_safety_copy() -> Self {
         Self {

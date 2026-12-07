@@ -520,6 +520,8 @@ mod rating_tests;
 #[cfg(test)]
 mod recovery_tests;
 #[cfg(test)]
+mod restore_rollback_tests;
+#[cfg(test)]
 mod retention_tests;
 #[cfg(test)]
 mod run_tests;

@@ -5,7 +5,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use rusqlite::{Connection, MAIN_DB, OpenFlags};
+use rusqlite::{
+    Connection, MAIN_DB, OpenFlags,
+    backup::{Backup, StepResult},
+};
 
 use super::portable_backup::{
     SkippedFiles, embed_portable_payload, extract_portable_payload, missing_content_count,
@@ -174,7 +177,7 @@ impl ConversationStore {
             .map_err(|_| StorageError::restore_safety_copy())?;
         let attachment_rollback = if has_portable_payload {
             Some(install_attachment_staging(
-                &attachment_staging,
+                attachment_staging,
                 &self.attachment_root(),
             )?)
         } else {
@@ -209,15 +212,15 @@ impl ConversationStore {
         if live.restore(MAIN_DB, staging, None::<fn(_)>).is_err()
             || validate_live_restore(&live).is_err()
         {
-            let _ = live.restore(MAIN_DB, safety_copy, None::<fn(_)>);
-            let _ = strip_portable_payload_from_connection(&live);
+            let rolled_back = roll_back_live_database(&mut live, safety_copy);
             if let Some(rollback) = generated_asset_rollback.as_deref() {
                 rollback_attachment_install(&self.generated_asset_root(), rollback);
             }
             if let Some(rollback) = attachment_rollback.as_deref() {
                 rollback_attachment_install(&self.attachment_root(), rollback);
             }
-            return Err(StorageError::restore());
+            // A failed rollback must not read as "your data was left as it was" (#272).
+            return Err(rolled_back.err().unwrap_or_else(StorageError::restore));
         }
         if let Some(rollback) = attachment_rollback {
             let _ = fs::remove_dir_all(rollback);
@@ -364,6 +367,26 @@ fn validate_live_restore(connection: &Connection) -> Result<(), StorageError> {
     } else {
         Err(StorageError::restore())
     }
+}
+
+/// Copies the pre-restore safety copy back over the live database after a failed restore.
+///
+/// The copy is opened read-only: `Connection::restore` would create a missing file and roll back to an empty
+/// database. The copy carries the portable payload `backup_to` embeds, so it is stripped again afterwards.
+/// Any failure returns `restore_rollback_failed`, since the live database may then hold part of the backup.
+pub(super) fn roll_back_live_database(
+    live: &mut Connection,
+    safety_copy: &Path,
+) -> Result<(), StorageError> {
+    let source = Connection::open_with_flags(safety_copy, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|_| StorageError::restore_rollback_failed())?;
+    // One step of -1 copies every page; Busy or Locked counts as failure rather than a wait that could hang.
+    let copied = Backup::new(&source, live).and_then(|backup| backup.step(-1));
+    if !matches!(copied, Ok(StepResult::Done)) {
+        return Err(StorageError::restore_rollback_failed());
+    }
+    strip_portable_payload_from_connection(live)
+        .map_err(|_| StorageError::restore_rollback_failed())
 }
 
 /// Chooses a unique same-directory staging file so restore never mutates the selected backup.

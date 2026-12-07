@@ -4,10 +4,10 @@ This roadmap favors complete vertical slices over building every backend subsyst
 
 ## Current focus (2026-12-07)
 
-- PRs up to #270 (0.10.0 pre-release) are merged; #269 (restore safety copy reports its skipped files) is in review
-  on `fix/issue-269-safety-copy-skipped`.
-- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #240, #247, #261, #272,
-  then the follow-up audit listed in `FIX_BOTTIE.md`.
+- PRs up to #271 (#269, restore safety copy reports its skipped files) are merged; #272 (a failed restore rollback
+  is reported, not discarded) is in review on `fix/issue-272-rollback-failure`.
+- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #240, #247, #261, then
+  the follow-up audit listed in `FIX_BOTTIE.md`.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime
   image and closure evidence (8.4) predate it, so rebuild and re-pin both before relying on them.
 
