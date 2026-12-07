@@ -176,7 +176,11 @@ describe("ConversationState.restoreBackup", () => {
     expect(state.backupWarning).toBe(false);
   });
 
-  it("warns when the safety copy left out missing or damaged files", async () => {
+  // Each count alone must raise the warning, so a check on just one of them fails here.
+  it.each([
+    [2, 0],
+    [0, 2],
+  ])("warns when the safety copy left out %i missing and %i damaged files", async (missing, damaged) => {
     storage.restoreConversationStore.mockResolvedValue({
       status: "restored",
       fileName: "backup.sqlite3",
@@ -184,8 +188,8 @@ describe("ConversationState.restoreBackup", () => {
       missingFiles: 0,
       missingFilesUnchecked: false,
       backgroundWorkStopped: false,
-      safetyCopyMissingFiles: 1,
-      safetyCopyDamagedFiles: 1,
+      safetyCopyMissingFiles: missing,
+      safetyCopyDamagedFiles: damaged,
     });
     storage.listConversations.mockResolvedValue([]);
     storage.loadLastOpenConversation.mockResolvedValue(null);

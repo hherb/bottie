@@ -179,3 +179,34 @@ fn sidecar_path(database: &std::path::Path, suffix: &str) -> std::path::PathBuf 
     sidecar.push(suffix);
     sidecar.into()
 }
+
+#[test]
+fn restoring_into_a_corrupt_store_reports_no_files_left_out_of_the_preserved_copy() {
+    let live_path = tests::test_database_path();
+    let store =
+        ConversationStore::initialize(live_path.clone()).expect("storage should initialize");
+    let backup_path = live_path.with_file_name("older.sqlite3");
+    store.backup_to(&backup_path).expect("backup should save");
+    drop(store);
+    super::backup::remove_database_files(&live_path);
+    fs::write(&live_path, b"damaged live store").expect("live store should be corrupted");
+    let startup = ConversationStore::initialize_for_app(live_path)
+        .expect("corruption should become a recoverable startup state");
+    let preservation = startup
+        .store
+        .restore_preservation_path()
+        .expect("a private preservation target should be available");
+
+    // Recovery moves the damaged files aside rather than copying them, so it leaves none out (#269).
+    let skipped = startup
+        .store
+        .restore_from(&backup_path, &preservation)
+        .expect("a manual restore should recover the corrupt store");
+
+    assert!(startup.recovery_required);
+    assert_eq!(skipped, SkippedFiles::default());
+    startup
+        .store
+        .list_conversations()
+        .expect("conversation access should resume");
+}

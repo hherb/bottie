@@ -12,8 +12,8 @@ Last verified: 2026-12-07 (branch `fix/issue-269-safety-copy-skipped`).
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #240 (voice test gaps), #247, #261 (split `page-state`/`conversation-state`) and the follow-up
-   audit in `FIX_BOTTIE.md` "Not audited yet".
+   Doable here: #240 (voice test gaps), #247, #261 (split `page-state`/`conversation-state`), #272 (failed restore
+   rollback discarded) and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet".
    #226's last bullet (spawners outside `SPAWN_LOCK`) is only worth doing if it shows up in practice.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
@@ -159,14 +159,14 @@ and git history.
 
 ## Validation (2026-12-07)
 
-- Rust: `cargo test` passes 940 library tests (42 ignored; the feature build was not rerun) plus the
+- Rust: `cargo test` passes 941 library tests (42 ignored; the feature build was not rerun) plus the
   updater, adapter and transport suites. `cargo fmt` is clean. `cargo clippy --all-targets` prints 71 `warning:` lines,
   the same as `main` (style lints, none new).
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1226),
   `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `page-state.svelte.ts` (1222),
   `conversation-state.svelte.ts` (592), `storage.ts` (575), `ProviderSettingsDialog.svelte` (539) and `+page.svelte`
   (514). Split each one when you next touch it. The two state classes are #261.
-- Frontend: `npm test` passes 549 tests; `npm run check` is clean.
+- Frontend: `npm test` passes 550 tests; `npm run check` is clean.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 

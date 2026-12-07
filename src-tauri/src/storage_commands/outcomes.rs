@@ -82,7 +82,8 @@ pub(super) fn saved_backup(path: &Path, fallback: &str, skipped: SkippedFiles) -
     }
 }
 
-/// Path-free diagnostic detail for a manual backup that left files out, or `None` when it left none.
+/// Path-free diagnostic detail for a manual backup or pre-restore safety copy that left files out,
+/// or `None` when it left none.
 pub(super) fn skipped_files_detail(skipped: SkippedFiles) -> Option<String> {
     let mut parts = Vec::new();
     if skipped.missing > 0 {
