@@ -396,6 +396,39 @@ fn restoring_a_backup_that_left_out_a_file_succeeds_and_counts_it() {
 }
 
 #[test]
+fn a_restore_reports_files_its_safety_copy_left_out() {
+    let live = ConversationStore::initialize(tests::test_database_path())
+        .expect("live storage should initialize");
+    let backup_path = live.path.with_file_name("older.sqlite3");
+    live.backup_to(&backup_path)
+        .expect("older backup should save");
+    let damaged = ingest(&live, "damaged.txt", b"original bytes");
+    let missing = ingest(&live, "missing.txt", b"quarantined bytes");
+    fs::write(
+        live.attachment_blob_path(&damaged.sha256),
+        b"ORIGINAL BYTES",
+    )
+    .expect("blob should be overwritten");
+    fs::remove_file(live.attachment_blob_path(&missing.sha256)).expect("blob should delete");
+
+    // The user may roll back to the safety copy later, so its gaps must be reported (#269).
+    let skipped = live
+        .restore_from(
+            &backup_path,
+            &live.path.with_file_name("pre-restore.sqlite3"),
+        )
+        .expect("restore should succeed");
+
+    assert_eq!(
+        skipped,
+        SkippedFiles {
+            missing: 1,
+            damaged: 1
+        }
+    );
+}
+
+#[test]
 fn reattaching_repairs_a_damaged_blob_and_requeues_its_failed_extraction() {
     let store = ConversationStore::initialize(tests::test_database_path())
         .expect("storage should initialize");

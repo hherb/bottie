@@ -6,6 +6,7 @@ import {
   conversationExportFeedback,
   missingFilesNote,
   backgroundWorkNote,
+  safetyCopyNote,
   conversationsForLifecycle,
   attachmentExtractionLabel,
   formatToolPayload,
@@ -98,6 +99,14 @@ describe("conversation storage presentation helpers", () => {
     expect(missingFilesNote(0, 1)).toBe(
       " · 1 damaged attachment or image file not included; see Recent diagnostics in Settings",
     );
+  });
+
+  it("names files the pre-restore safety copy left out, singular or plural", () => {
+    expect(safetyCopyNote(0, 0)).toBe("");
+    expect(safetyCopyNote(0, 1)).toBe(
+      " · 1 missing or damaged attachment or image file not included in the safety copy; see Recent diagnostics in Settings",
+    );
+    expect(safetyCopyNote(2, 1)).toContain(" · 3 missing or damaged attachment or image files not included");
   });
 
   it("asks for a restart only when restore found a background worker stopped", () => {

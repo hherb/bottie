@@ -117,16 +117,21 @@ impl ConversationStore {
     }
 
     /// Validates and restores one Bottie backup after preserving the current live store.
+    ///
+    /// Returns the files the safety copy left out, since rolling back to it would lose them (#269).
+    /// A corrupt-store recovery preserves the damaged files as they are, so it leaves none out.
     pub(crate) fn restore_from(
         &self,
         source: &Path,
         safety_copy: &Path,
-    ) -> Result<(), StorageError> {
+    ) -> Result<SkippedFiles, StorageError> {
         if self
             .recovery_required
             .load(std::sync::atomic::Ordering::Acquire)
         {
-            return self.recover_corrupt_store(source, safety_copy);
+            return self
+                .recover_corrupt_store(source, safety_copy)
+                .map(|()| SkippedFiles::default());
         }
         if paths_refer_to_same_file(&self.path, source) {
             return Err(StorageError::invalid_backup());
@@ -156,7 +161,7 @@ impl ConversationStore {
         staging: &Path,
         attachment_staging: &Path,
         generated_asset_staging: &Path,
-    ) -> Result<(), StorageError> {
+    ) -> Result<SkippedFiles, StorageError> {
         copy_database(source, staging).map_err(|_| StorageError::invalid_backup())?;
         ConversationStore::initialize(staging.to_path_buf())
             .map_err(|_| StorageError::invalid_backup())?;
@@ -164,7 +169,8 @@ impl ConversationStore {
         let has_portable_payload =
             extract_portable_payload(staging, attachment_staging, generated_asset_staging)?;
         strip_portable_payload(staging)?;
-        self.backup_to(safety_copy)
+        let safety_copy_skipped = self
+            .backup_to(safety_copy)
             .map_err(|_| StorageError::restore_safety_copy())?;
         let attachment_rollback = if has_portable_payload {
             Some(install_attachment_staging(
@@ -219,7 +225,7 @@ impl ConversationStore {
         if let Some(rollback) = generated_asset_rollback {
             let _ = fs::remove_dir_all(rollback);
         }
-        Ok(())
+        Ok(safety_copy_skipped)
     }
 }
 
