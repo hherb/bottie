@@ -117,13 +117,13 @@ impl ConversationStore {
     /// Use when the live store's contents are unknown: `open()` then refuses connections, so nothing
     /// (chat, background workers, automatic backups) can build on half-restored data (#274, #275).
     /// The pause is also saved as a marker file, so a relaunch keeps it (#277). Writing that file can fail;
-    /// the in-memory pause holds either way, and callers report the gap through `recovery_pause_saved`.
+    /// the in-memory pause holds either way, and the restore commands report the gap through `recovery_pause_saved`.
     pub(crate) fn require_recovery(&self) {
         self.recovery_required.store(true, Ordering::Release);
         let _ = write_recovery_marker(&self.path);
     }
 
-    /// Whether the next launch will start in recovery, i.e. the recovery marker exists.
+    /// Whether the recovery marker exists, so the next launch starts in recovery even if the database reads as healthy.
     ///
     /// Compare it with `is_recovery_required`: a mismatch means the pause could not be saved or cleared.
     pub(crate) fn recovery_pause_saved(&self) -> bool {
@@ -251,7 +251,7 @@ impl ConversationStore {
         if has_generated_asset_payload {
             preserve_content_root(&self.path, preservation, "generated-assets", &mut moved)?;
         }
-        if fs::rename(replacement, &self.path).is_err() {
+        if injected(Fault::InstallReplacement) || fs::rename(replacement, &self.path).is_err() {
             rollback_preserved_bundle(&moved)?;
             return Err(StorageError::restore());
         }
@@ -282,8 +282,8 @@ impl ConversationStore {
     /// Removes a failed recovery's installed database (and the content folders it installed, when flagged),
     /// then puts the damaged files back. Returns the error to report.
     ///
-    /// Anything left behind counts as a failed put-back (#279): a leftover WAL would replay into the damaged
-    /// database, and a leftover folder would mix the backup's files into the live one.
+    /// Anything left behind is reported (#279): a leftover WAL would replay into the damaged database, and a
+    /// leftover folder would mix the backup's files into the live one.
     fn undo_failed_install(
         &self,
         moved: &[(PathBuf, PathBuf)],
@@ -297,10 +297,10 @@ impl ConversationStore {
         if installed_generated_assets {
             removed &= remove_dir_checked(&self.generated_asset_root());
         }
-        removed &= !injected(Fault::RemoveInstalled);
         match rollback_preserved_bundle(moved) {
+            Err(error) => error,
             Ok(()) if removed => StorageError::restore(),
-            _ => StorageError::recovery_rollback_failed(),
+            Ok(()) => StorageError::recovery_leftovers(),
         }
     }
 

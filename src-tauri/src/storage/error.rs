@@ -213,6 +213,17 @@ impl StorageError {
         }
     }
 
+    /// Creates a failure for a recovery that put the damaged files back but could not remove all it had installed
+    /// (#279): a leftover WAL or content folder would mix the backup's data into the damaged data.
+    pub(crate) fn recovery_leftovers() -> Self {
+        Self {
+            code: "internal",
+            message: "Bottie could not restore the local data backup. The damaged data was put back, but some files \
+                      from the failed restore could not be removed. Restore a backup again before using Bottie further."
+                .into(),
+        }
+    }
+
     /// Creates a failure when Bottie cannot preserve live data before restore.
     pub(crate) fn restore_safety_copy() -> Self {
         Self {

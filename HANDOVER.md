@@ -12,8 +12,8 @@ Last verified: 2026-12-08 (branch `fix/issues-277-279-280-281`).
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #240 (voice test gaps), #247, #261 (split `page-state`/`conversation-state`) and the follow-up audit
-   in `FIX_BOTTIE.md` "Not audited yet".
+   Doable here: #283 and #284 (restore pause follow-ups), #240 (voice test gaps), #247, #261 (split
+   `page-state`/`conversation-state`) and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet".
    #226's last bullet (spawners outside `SPAWN_LOCK`) is only worth doing if it shows up in practice.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
@@ -34,15 +34,20 @@ Last verified: 2026-12-08 (branch `fix/issues-277-279-280-281`).
 ## Audit fixes done
 
 2026-12-08 (#277, #279, #280, #281): the recovery pause now survives a relaunch. `require_recovery` also writes
-`.bottie-recovery-required` beside the database (`storage/recovery_marker.rs`), and `initialize_for_app` starts in
-recovery when it exists, before opening anything, so an empty live path no longer becomes a fresh store. A corrupt
-startup writes it too; only a successful recovery removes it. The restore commands record a `warn` when the flag and
-the file disagree (`recovery_pause_mismatch_detail`). A failed recovery now checks that it removed its installed
-database, sidecars and folders before the put-back (`undo_failed_install`); a leftover is `recovery_rollback_failed`.
-After a failed restore whose status re-read also fails, the restore message says the data may need recovery and to
-relaunch (`RecoveryState.recheckAfterFailedRestore`). `storage/fault_seam.rs` (test-only, thread-local) forces the
-live restore, rollback, recovery open, put-back or install removal to fail; `restore_fault_tests.rs` drives
-`restore_from` end to end through it.
+`.bottie-recovery-required` beside the database (`storage/recovery_marker.rs`, flushed with its folder on Unix), and
+`initialize_for_app` starts in recovery when it exists, before opening the store, so an empty live path no longer
+becomes a fresh store. A marker check that fails counts as a marker. A corrupt startup writes it too; only a
+successful recovery removes it. When the flag and the file disagree after a restore, the commands record a `warn`
+and also tell the user: a failed restore's message gains the detail (`with_pause_mismatch`), and a successful one
+sets `recoveryMarkerLeft` in its outcome (`recoveryMarkerNote`). A failed recovery now checks that it removed its
+installed database, sidecars and folders before the put-back (`undo_failed_install`). If the put-back works but
+something stayed, the error is `recovery_leftovers`; a failed put-back stays `recovery_rollback_failed`. After a
+failed restore whose status re-read also fails, the restore message says the data may need recovery and to relaunch
+(`RecoveryState.recheckAfterFailedRestore`). The recovery screen no longer blames SQLite for every pause.
+`storage/fault_seam.rs` (test-only, thread-local) forces the live restore, rollback, recovery open, replacement
+install, put-back or a checked removal to fail; `restore_fault_tests.rs` drives `restore_from` end to end through
+it. Follow-ups: #283 (a process killed mid-restore leaves no marker) and #284 (a failed startup status read shows
+the chat UI over a paused store).
 
 2026-12-08 (#274, #275, #276): a restore that could not put the store back now pauses it. `restore_from` sets
 `recovery_required` on `restore_rollback_failed` (`require_recovery_after_failed_rollback`), so `open()` refuses
@@ -189,14 +194,14 @@ and git history.
 
 ## Validation (2026-12-08)
 
-- Rust: `cargo test` passes 972 library tests (42 ignored; the feature build was not rerun) plus the
+- Rust: `cargo test` passes 978 library tests (42 ignored; the feature build was not rerun) plus the
   updater, adapter and transport suites. `cargo fmt` is clean. `cargo clippy --all-targets` prints 70 `warning:` lines
   (style lints, none new).
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1226),
   `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `page-state.svelte.ts` (1225),
-  `conversation-state.svelte.ts` (592), `storage.ts` (575), `ProviderSettingsDialog.svelte` (539) and `+page.svelte`
+  `conversation-state.svelte.ts` (594), `storage.ts` (576), `ProviderSettingsDialog.svelte` (539) and `+page.svelte`
   (514). Split each one when you next touch it. The two state classes are #261.
-- Frontend: `npm test` passes 553 tests; `npm run check` is clean.
+- Frontend: `npm test` passes 554 tests; `npm run check` is clean.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 

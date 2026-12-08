@@ -452,16 +452,18 @@ fn remove_database_sidecars(path: &Path) -> bool {
 
 /// Removes one file, returning whether it is gone; a file that was already absent counts as removed.
 fn remove_file_checked(path: &Path) -> bool {
-    match fs::remove_file(path) {
+    let removed = match fs::remove_file(path) {
         Ok(()) => true,
         Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-    }
+    };
+    removed && !injected(Fault::RemoveChecked)
 }
 
 /// Removes a folder tree, returning whether it is gone; a folder that was already absent counts as removed.
 pub(super) fn remove_dir_checked(path: &Path) -> bool {
-    match fs::remove_dir_all(path) {
+    let removed = match fs::remove_dir_all(path) {
         Ok(()) => true,
         Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-    }
+    };
+    removed && !injected(Fault::RemoveChecked)
 }

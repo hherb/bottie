@@ -8,7 +8,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use super::outcomes::{
     BackupOutcome, RestoreOutcome, cancelled_backup, cancelled_restore, leaf_name,
     panicked_restore_error, recovery_pause_mismatch_detail, recovery_rollback_failed_detail,
-    restored, rollback_failed_detail, saved_backup, skipped_files_detail,
+    restored, rollback_failed_detail, saved_backup, skipped_files_detail, with_pause_mismatch,
 };
 use crate::{
     AppState,
@@ -143,8 +143,9 @@ pub(crate) async fn restore_conversation_store(
         }
     };
     record_rollback_failure(&state, &restore, &safety_path).await;
-    record_recovery_pause_mismatch(&state).await;
-    let (safety_copy_skipped, missing_files) = restore?;
+    let pause_mismatch = record_recovery_pause_mismatch(&state).await;
+    let (safety_copy_skipped, missing_files) =
+        restore.map_err(|error| with_pause_mismatch(error, pause_mismatch))?;
     if let Some(detail) = skipped_files_detail(safety_copy_skipped) {
         record_diagnostic(
             &state.diagnostics,
@@ -165,6 +166,8 @@ pub(crate) async fn restore_conversation_store(
         missing_files,
         background_work_stopped(&state),
         safety_copy_skipped,
+        // A finished restore never leaves the store paused, so any mismatch is a marker that stayed.
+        pause_mismatch.is_some(),
     ))
 }
 
@@ -213,8 +216,8 @@ pub(crate) async fn restore_latest_automatic_backup(
         Err(panic) => Err(restore_worker_panicked(&state, &panic, true, &preservation).await),
     };
     record_rollback_failure(&state, &restore, &preservation).await;
-    record_recovery_pause_mismatch(&state).await;
-    let missing_files = restore?;
+    let pause_mismatch = record_recovery_pause_mismatch(&state).await;
+    let missing_files = restore.map_err(|error| with_pause_mismatch(error, pause_mismatch))?;
     let missing_files = reported_missing_files(&state, missing_files).await;
     state.attachment_processing.wake();
     state.semantic_indexing.wake();
@@ -226,6 +229,7 @@ pub(crate) async fn restore_latest_automatic_backup(
         background_work_stopped(&state),
         // Recovery preserves the damaged files as they are, so nothing is left out of that copy.
         SkippedFiles::default(),
+        pause_mismatch.is_some(),
     ))
 }
 
@@ -294,8 +298,9 @@ async fn record_rollback_failure<T>(
     .await;
 }
 
-/// Records a `warn` diagnostic when the in-memory recovery pause and its marker file disagree after a restore (#277).
-async fn record_recovery_pause_mismatch(state: &AppState) {
+/// Records a `warn` diagnostic when the in-memory recovery pause and its marker file disagree after a restore (#277),
+/// and returns its detail for the restore result, since diagnostics do not survive the relaunch it warns about.
+async fn record_recovery_pause_mismatch(state: &AppState) -> Option<&'static str> {
     let detail = recovery_pause_mismatch_detail(
         state.conversations.is_recovery_required(),
         state.conversations.recovery_pause_saved(),
@@ -310,6 +315,7 @@ async fn record_recovery_pause_mismatch(state: &AppState) {
         )
         .await;
     }
+    detail
 }
 
 /// Whether a worker stopped, so the restored data's pending attachments and search index wait for a restart (#224).

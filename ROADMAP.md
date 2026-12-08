@@ -6,8 +6,8 @@ This roadmap favors complete vertical slices over building every backend subsyst
 
 - PRs up to #278 (a store left half-restored is paused for recovery) are merged; #277 and #279-#281 (the pause
   survives a relaunch, checked recovery clean-up, fault-seam tests) are in review as #282.
-- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #240, #247, #261, then
-  the follow-up audit listed in `FIX_BOTTIE.md`.
+- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #283 and #284 (restore
+  pause follow-ups), #240, #247, #261, then the follow-up audit listed in `FIX_BOTTIE.md`.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime
   image and closure evidence (8.4) predate it, so rebuild and re-pin both before relying on them.
 

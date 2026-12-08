@@ -50,6 +50,8 @@ pub(crate) struct RestoreOutcome {
     safety_copy_missing_files: usize,
     /// Files the pre-restore safety copy left out because they failed their checksum (#269).
     safety_copy_damaged_files: usize,
+    /// The recovery marker could not be removed, so the next launch asks for recovery again (#277).
+    recovery_marker_left: bool,
 }
 
 /// Stable native restore outcomes returned to the presentation layer.
@@ -120,8 +122,8 @@ pub(super) fn recovery_rollback_failed_detail(preservation: &Path) -> String {
 
 /// Path-free diagnostic for a recovery pause the marker file disagrees with (#277), or `None` when they agree.
 ///
-/// `paused` is whether the store needs recovery now, `saved` whether its marker file exists, i.e. whether the
-/// next launch will start in recovery.
+/// `paused` is whether the store needs recovery now, `saved` whether its marker file exists, which makes the next
+/// launch start in recovery.
 pub(super) fn recovery_pause_mismatch_detail(paused: bool, saved: bool) -> Option<&'static str> {
     match (paused, saved) {
         (true, false) => Some(
@@ -133,6 +135,15 @@ pub(super) fn recovery_pause_mismatch_detail(paused: bool, saved: bool) -> Optio
         ),
         _ => None,
     }
+}
+
+/// Adds a recovery-pause mismatch detail (#277) to a failed restore's message, so the user sees it in the restore
+/// feedback and not only in diagnostics, which a relaunch clears.
+pub(super) fn with_pause_mismatch(mut error: StorageError, mismatch: Option<&str>) -> StorageError {
+    if let Some(detail) = mismatch {
+        error.message = format!("{} {detail}.", error.message);
+    }
+    error
 }
 
 /// Chooses the error for a restore worker that panicked (#275), claiming only what the store state shows.
@@ -163,6 +174,7 @@ pub(super) fn cancelled_restore() -> RestoreOutcome {
         background_work_stopped: false,
         safety_copy_missing_files: 0,
         safety_copy_damaged_files: 0,
+        recovery_marker_left: false,
     }
 }
 
@@ -177,6 +189,7 @@ pub(super) fn restored(
     missing_files: Option<usize>,
     background_work_stopped: bool,
     safety_copy_skipped: SkippedFiles,
+    recovery_marker_left: bool,
 ) -> RestoreOutcome {
     RestoreOutcome {
         status: RestoreStatus::Restored,
@@ -187,6 +200,7 @@ pub(super) fn restored(
         background_work_stopped,
         safety_copy_missing_files: safety_copy_skipped.missing,
         safety_copy_damaged_files: safety_copy_skipped.damaged,
+        recovery_marker_left,
     }
 }
 
@@ -226,6 +240,7 @@ mod tests {
                 missing: 3,
                 damaged: 4,
             },
+            true,
         );
         let unchecked = restored(
             "selected backup.sqlite3".into(),
@@ -234,6 +249,7 @@ mod tests {
             None,
             false,
             SkippedFiles::default(),
+            false,
         );
 
         assert_eq!(
@@ -255,7 +271,8 @@ mod tests {
                 "missingFilesUnchecked": false,
                 "backgroundWorkStopped": true,
                 "safetyCopyMissingFiles": 3,
-                "safetyCopyDamagedFiles": 4
+                "safetyCopyDamagedFiles": 4,
+                "recoveryMarkerLeft": true
             })
         );
         let unchecked = serde_json::to_value(unchecked).expect("restore outcome should serialize");
@@ -280,7 +297,8 @@ mod tests {
                 "missingFilesUnchecked": false,
                 "backgroundWorkStopped": false,
                 "safetyCopyMissingFiles": 0,
-                "safetyCopyDamagedFiles": 0
+                "safetyCopyDamagedFiles": 0,
+                "recoveryMarkerLeft": false
             })
         );
     }
@@ -310,6 +328,19 @@ mod tests {
         assert!(unsaved.contains("before relaunching"));
         let stale = recovery_pause_mismatch_detail(false, true).expect("stale marker");
         assert!(stale.contains("next launch"));
+    }
+
+    #[test]
+    fn a_failed_restore_carries_an_unsaved_pause_in_its_message() {
+        let failed = StorageError::restore_rollback_failed();
+        assert_eq!(with_pause_mismatch(failed.clone(), None), failed);
+
+        let unsaved = recovery_pause_mismatch_detail(true, false);
+        let reported = with_pause_mismatch(failed.clone(), unsaved);
+
+        assert_eq!(reported.code, failed.code);
+        assert!(reported.message.starts_with(&failed.message));
+        assert!(reported.message.ends_with("before relaunching Bottie."));
     }
 
     #[test]

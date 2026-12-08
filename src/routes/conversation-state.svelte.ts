@@ -16,6 +16,7 @@ import {
   missingFilesUncheckedNote,
   backgroundWorkNote,
   safetyCopyNote,
+  recoveryMarkerNote,
   createConversation,
   deleteConversation,
   deleteGeneratedAsset,
@@ -378,12 +379,13 @@ export class ConversationState {
         : "";
       const backupName = outcome.fileName ?? "local data";
       const preservedName = outcome.preservedCopyName ?? "preserved local data";
-      this.backupFeedback = `Restored ${backupName} · preserved current data as ${preservedName}${missingFilesNote(outcome.missingFiles)}${missingFilesUncheckedNote(outcome.missingFilesUnchecked)}${backgroundWorkNote(outcome.backgroundWorkStopped)}${safetyCopyNote(outcome.safetyCopyMissingFiles, outcome.safetyCopyDamagedFiles)}${reloadNote}`;
+      this.backupFeedback = `Restored ${backupName} · preserved current data as ${preservedName}${missingFilesNote(outcome.missingFiles)}${missingFilesUncheckedNote(outcome.missingFilesUnchecked)}${backgroundWorkNote(outcome.backgroundWorkStopped)}${safetyCopyNote(outcome.safetyCopyMissingFiles, outcome.safetyCopyDamagedFiles)}${recoveryMarkerNote(outcome.recoveryMarkerLeft)}${reloadNote}`;
       this.backupWarning =
         outcome.missingFiles > 0 ||
         outcome.missingFilesUnchecked ||
         outcome.backgroundWorkStopped ||
         outcome.safetyCopyMissingFiles + outcome.safetyCopyDamagedFiles > 0 ||
+        outcome.recoveryMarkerLeft ||
         reloadError !== null;
       return reloadError ? null : messages;
     } catch (error) {

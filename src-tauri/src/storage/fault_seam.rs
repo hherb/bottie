@@ -1,4 +1,5 @@
-//! Test-only fault injection for restore and recovery steps that no real filesystem setup can make fail (#281).
+//! Test-only fault injection for restore and recovery steps that are hard to make fail portably from inside
+//! `restore_from` (#281).
 //!
 //! Production builds compile [`injected`] to `false`. Tests arm faults with [`with_faults`]; the faults are
 //! thread-local, so tests running in parallel never see each other's faults.
@@ -13,10 +14,13 @@ pub(super) enum Fault {
     LiveRollback,
     /// Opening the newly installed database at the end of a corrupt-store recovery.
     RecoveryInitialize,
+    /// Renaming a recovery's replacement database into the live path (`recover_through_replacement`).
+    InstallReplacement,
     /// Moving the damaged files back from the damaged-data folder (`rollback_preserved_bundle`).
     PutBack,
-    /// Removing what a failed recovery installed before the damaged files are put back.
-    RemoveInstalled,
+    /// A checked removal (`remove_file_checked`, `remove_dir_checked`) reporting that its target stayed, as when
+    /// a failed recovery cannot remove what it installed. The removal itself still runs.
+    RemoveChecked,
 }
 
 #[cfg(test)]

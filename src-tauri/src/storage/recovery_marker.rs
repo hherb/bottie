@@ -19,9 +19,16 @@ fn recovery_marker_path(live: &Path) -> PathBuf {
         .join(RECOVERY_MARKER_FILE)
 }
 
-/// Writes the marker and flushes it to disk, so a crash right after still leaves the store paused.
+/// Writes the marker and flushes it and, on Unix, its folder entry, so a crash right after still leaves the store
+/// paused. Windows offers no folder flush through `std`.
 pub(super) fn write_recovery_marker(live: &Path) -> io::Result<()> {
-    fs::File::create(recovery_marker_path(live))?.sync_all()
+    let marker = recovery_marker_path(live);
+    fs::File::create(&marker)?.sync_all()?;
+    #[cfg(unix)]
+    if let Some(folder) = marker.parent() {
+        fs::File::open(folder)?.sync_all()?;
+    }
+    Ok(())
 }
 
 /// Removes the marker after a successful recovery; a marker that is already gone counts as removed.
@@ -32,9 +39,9 @@ pub(super) fn remove_recovery_marker(live: &Path) -> io::Result<()> {
     }
 }
 
-/// Whether the marker exists, i.e. the next launch will start in recovery.
+/// Whether the marker exists. A check that itself fails counts as a marker, so a failing disk keeps the pause.
 pub(super) fn recovery_marker_exists(live: &Path) -> bool {
-    recovery_marker_path(live).exists()
+    recovery_marker_path(live).try_exists().unwrap_or(true)
 }
 
 #[cfg(test)]
