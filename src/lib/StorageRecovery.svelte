@@ -39,8 +39,8 @@
     <p class="recovery-eyebrow">Local data paused</p>
     <h1 id="recovery-title">Bottie needs to recover its conversation store</h1>
     <p class="recovery-summary">
-      SQLite reported that the local database did not pass its integrity check. Conversation and generation actions are
-      paused so Bottie does not change the damaged data.
+      SQLite reported that the local database is damaged, or an earlier restore did not finish. Conversation and
+      generation actions are paused so Bottie does not change the data until a backup is restored.
     </p>
 
     {#if latestAutomaticBackupAtMs !== null}

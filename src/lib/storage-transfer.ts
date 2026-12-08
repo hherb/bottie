@@ -34,6 +34,8 @@ export type RestoreOutcome = {
   safetyCopyMissingFiles: number;
   /** Files the pre-restore safety copy left out because they failed their checksum (#269). */
   safetyCopyDamagedFiles: number;
+  /** The recovery marker could not be removed, so the next launch asks for recovery again (#277). */
+  recoveryMarkerLeft: boolean;
 };
 
 /**
@@ -70,6 +72,13 @@ export function safetyCopyNote(missingFiles: number, damagedFiles: number): stri
 /** Appends a restart request to restore feedback when a background worker has stopped. */
 export function backgroundWorkNote(backgroundWorkStopped: boolean): string {
   return backgroundWorkStopped ? " · Restart Bottie to finish processing restored data" : "";
+}
+
+/** Appends a warning to restore feedback when the recovery marker stayed, so the next launch pauses again (#277). */
+export function recoveryMarkerNote(recoveryMarkerLeft: boolean): string {
+  return recoveryMarkerLeft
+    ? " · Bottie could not clear its recovery marker, so it will ask for recovery again at the next launch"
+    : "";
 }
 
 /** Builds compact success feedback from a path-redacted native export outcome. */

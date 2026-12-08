@@ -618,7 +618,7 @@ describe("PageState backup restore", () => {
     const state = new PageState();
     state.messages = stale;
     vi.spyOn(state.history, "restoreBackup").mockResolvedValue(null);
-    const recheck = vi.spyOn(state.recovery, "initialize").mockResolvedValue(true);
+    const recheck = vi.spyOn(state.recovery, "recheckAfterFailedRestore").mockResolvedValue();
 
     await state.restoreBackup();
 
@@ -632,10 +632,10 @@ describe("PageState backup restore", () => {
       state.history.backupFailed = true;
       return null;
     });
-    const recheck = vi.spyOn(state.recovery, "initialize").mockResolvedValue(false);
+    const recheck = vi.spyOn(state.recovery, "recheckAfterFailedRestore").mockResolvedValue();
 
     await state.restoreBackup();
 
-    expect(recheck).toHaveBeenCalledOnce();
+    expect(recheck).toHaveBeenCalledExactlyOnceWith(state.history);
   });
 });

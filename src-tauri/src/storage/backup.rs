@@ -10,6 +10,7 @@ use rusqlite::{
     backup::{Backup, StepResult},
 };
 
+use super::fault_seam::{Fault, injected};
 use super::portable_backup::{
     SkippedFiles, embed_portable_payload, extract_portable_payload, missing_content_count,
     omitted_file_count, strip_portable_payload, strip_portable_payload_from_connection,
@@ -205,7 +206,8 @@ impl ConversationStore {
                 return Err(StorageError::restore());
             }
         };
-        if live.restore(MAIN_DB, staging, None::<fn(_)>).is_err()
+        if injected(Fault::LiveRestore)
+            || live.restore(MAIN_DB, staging, None::<fn(_)>).is_err()
             || validate_live_restore(&live).is_err()
         {
             let database_rolled_back = roll_back_live_database(&mut live, safety_copy);
@@ -400,6 +402,9 @@ pub(super) fn roll_back_live_database(
     live: &mut Connection,
     safety_copy: &Path,
 ) -> Result<(), StorageError> {
+    if injected(Fault::LiveRollback) {
+        return Err(StorageError::restore_rollback_failed());
+    }
     let source = Connection::open_with_flags(safety_copy, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| StorageError::restore_rollback_failed())?;
     // One step of -1 copies every page; Busy or Locked counts as failure rather than a wait that could hang.
@@ -422,16 +427,43 @@ pub(super) fn restore_staging_path(live: &Path) -> Result<PathBuf, StorageError>
 
 /// Removes the exact temporary database and any SQLite sidecars left by validation.
 pub(super) fn remove_database_files(path: &Path) {
-    let _ = std::fs::remove_file(path);
-    remove_database_sidecars(path);
+    let _ = remove_database_files_checked(path);
 }
 
-/// Removes only SQLite WAL/shared-memory sidecars for one exact database path.
-fn remove_database_sidecars(path: &Path) {
+/// Removes a database and its SQLite sidecars, returning whether none of them is left.
+///
+/// A file that was already absent counts as removed. Use this where a leftover matters, e.g. a WAL that SQLite
+/// would replay into the next database opened at `path` (#279).
+pub(super) fn remove_database_files_checked(path: &Path) -> bool {
+    let main_removed = remove_file_checked(path);
+    remove_database_sidecars(path) && main_removed
+}
+
+/// Removes only SQLite WAL/shared-memory sidecars for one exact database path, returning whether both are gone.
+fn remove_database_sidecars(path: &Path) -> bool {
+    let mut all_removed = true;
     for suffix in ["-wal", "-shm"] {
         let mut sidecar = path.as_os_str().to_os_string();
         sidecar.push(suffix);
-        let sidecar = PathBuf::from(sidecar);
-        let _ = std::fs::remove_file(sidecar);
+        all_removed &= remove_file_checked(&PathBuf::from(sidecar));
     }
+    all_removed
+}
+
+/// Removes one file, returning whether it is gone; a file that was already absent counts as removed.
+fn remove_file_checked(path: &Path) -> bool {
+    let removed = match fs::remove_file(path) {
+        Ok(()) => true,
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    };
+    removed && !injected(Fault::RemoveChecked)
+}
+
+/// Removes a folder tree, returning whether it is gone; a folder that was already absent counts as removed.
+pub(super) fn remove_dir_checked(path: &Path) -> bool {
+    let removed = match fs::remove_dir_all(path) {
+        Ok(()) => true,
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    };
+    removed && !injected(Fault::RemoveChecked)
 }

@@ -256,6 +256,10 @@ fn a_restore_worker_unwinding_after_the_safety_copy_pauses_the_store() {
 
     // The live store may hold part of the backup, so it must not hand out connections (#275).
     assert!(live.is_recovery_required());
+    assert!(
+        super::recovery_marker::recovery_marker_exists(&live.path),
+        "#277: the pause must survive a relaunch"
+    );
 }
 
 #[test]

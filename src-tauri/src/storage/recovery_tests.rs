@@ -312,7 +312,7 @@ fn recovery_failures_never_claim_a_pre_restore_safety_copy() {
         assert!(!error.message.contains("safety copy"), "{}", error.message);
         assert!(
             !error.message.contains("Relaunch"),
-            "a relaunch would start an empty store"
+            "a relaunch keeps the store paused; only a restore fixes it"
         );
     }
 }

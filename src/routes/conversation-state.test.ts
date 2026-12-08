@@ -141,6 +141,7 @@ describe("ConversationState.restoreBackup", () => {
       backgroundWorkStopped: true,
       safetyCopyMissingFiles: 0,
       safetyCopyDamagedFiles: 0,
+      recoveryMarkerLeft: false,
     });
     storage.listConversations.mockResolvedValue([]);
     storage.loadLastOpenConversation.mockResolvedValue(null);
@@ -155,6 +156,28 @@ describe("ConversationState.restoreBackup", () => {
     );
   });
 
+  it("warns that the next launch asks for recovery again when the recovery marker stayed", async () => {
+    storage.restoreLatestAutomaticBackup.mockResolvedValue({
+      status: "restored",
+      fileName: "latest automatic backup",
+      preservedCopyName: "bottie-damaged-data",
+      missingFiles: 0,
+      missingFilesUnchecked: false,
+      backgroundWorkStopped: false,
+      safetyCopyMissingFiles: 0,
+      safetyCopyDamagedFiles: 0,
+      recoveryMarkerLeft: true,
+    });
+    storage.listConversations.mockResolvedValue([]);
+    storage.loadLastOpenConversation.mockResolvedValue(null);
+    const state = new ConversationState();
+
+    await state.restoreBackup("automatic");
+
+    expect(state.backupWarning).toBe(true);
+    expect(state.backupFeedback).toContain("ask for recovery again at the next launch");
+  });
+
   it("marks a clean restore as neither failed nor a warning", async () => {
     storage.restoreConversationStore.mockResolvedValue({
       status: "restored",
@@ -165,6 +188,7 @@ describe("ConversationState.restoreBackup", () => {
       backgroundWorkStopped: false,
       safetyCopyMissingFiles: 0,
       safetyCopyDamagedFiles: 0,
+      recoveryMarkerLeft: false,
     });
     storage.listConversations.mockResolvedValue([]);
     storage.loadLastOpenConversation.mockResolvedValue(null);
@@ -190,6 +214,7 @@ describe("ConversationState.restoreBackup", () => {
       backgroundWorkStopped: false,
       safetyCopyMissingFiles: missing,
       safetyCopyDamagedFiles: damaged,
+      recoveryMarkerLeft: false,
     });
     storage.listConversations.mockResolvedValue([]);
     storage.loadLastOpenConversation.mockResolvedValue(null);
@@ -215,6 +240,7 @@ describe("ConversationState.restoreBackup", () => {
       backgroundWorkStopped: false,
       safetyCopyMissingFiles: 0,
       safetyCopyDamagedFiles: 0,
+      recoveryMarkerLeft: false,
     });
     storage.listConversations.mockResolvedValue([]);
     storage.loadLastOpenConversation.mockResolvedValue(null);
@@ -239,6 +265,7 @@ describe("ConversationState.restoreBackup", () => {
       backgroundWorkStopped: false,
       safetyCopyMissingFiles: 0,
       safetyCopyDamagedFiles: 0,
+      recoveryMarkerLeft: false,
     });
     storage.listConversations.mockRejectedValue({ code: "storage_unavailable", message: "Storage is unavailable." });
     storage.loadLastOpenConversation.mockResolvedValue(null);
@@ -288,6 +315,7 @@ describe("ConversationState.restoreBackup", () => {
       backgroundWorkStopped: false,
       safetyCopyMissingFiles: 0,
       safetyCopyDamagedFiles: 0,
+      recoveryMarkerLeft: false,
     });
     storage.listConversations.mockRejectedValue(new Error("bridge down"));
     storage.loadLastOpenConversation.mockResolvedValue(null);

@@ -30,6 +30,7 @@ mod docx;
 mod error;
 mod export;
 pub(crate) mod extraction;
+mod fault_seam;
 #[cfg(test)]
 mod forget_tests;
 mod generated_asset_actions;
@@ -66,6 +67,7 @@ mod portable_backup;
 mod portable_export;
 mod ratings;
 mod recovery;
+mod recovery_marker;
 mod retention;
 mod retention_migration;
 mod runs;
@@ -519,6 +521,8 @@ mod portable_export_tests;
 mod rating_tests;
 #[cfg(test)]
 mod recovery_tests;
+#[cfg(test)]
+mod restore_fault_tests;
 #[cfg(test)]
 mod restore_rollback_tests;
 #[cfg(test)]

@@ -1057,7 +1057,7 @@ pub fn run() {
                         "error",
                         "Local data recovery required",
                         None,
-                        Some("SQLite integrity failed; conversation access is paused"),
+                        Some("SQLite integrity failed or an earlier restore did not finish; conversation access is paused"),
                     )
                     .await;
                     // Rotation is skipped in recovery, so check the folder recovery restores from here.

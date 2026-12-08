@@ -15,9 +15,14 @@ use serde::Serialize;
 use super::{
     ConversationStore, StorageError,
     automatic_backup::{automatic_backup_directory, managed_backups},
-    backup::{copy_database, remove_database_files, restore_staging_path, validate_restore_source},
+    backup::{
+        copy_database, remove_database_files, remove_database_files_checked, remove_dir_checked,
+        restore_staging_path, validate_restore_source,
+    },
+    fault_seam::{Fault, injected},
     now_ms,
     portable_backup::{extract_portable_payload, strip_portable_payload},
+    recovery_marker::{recovery_marker_exists, remove_recovery_marker, write_recovery_marker},
 };
 
 const DAMAGED_STORE_DIRECTORY_PREFIX: &str = "bottie-damaged-data";
@@ -57,16 +62,22 @@ pub(crate) struct StorageRecoveryStatus {
 }
 
 impl ConversationStore {
-    /// Initializes healthy data or returns a restricted store when SQLite identifies corruption.
+    /// Initializes healthy data, or returns a restricted store when SQLite identifies corruption or an earlier
+    /// session left the store paused for recovery (#277).
     pub(crate) fn initialize_for_app(path: PathBuf) -> Result<StorageStartup, StorageError> {
         super::memory_semantic::register_sqlite_vec()?;
         super::migration_rollback::reconcile_promotion(&path)?;
-        if existing_store_is_corrupt(&path)? {
+        // The marker is checked first: after a failed put-back the live path may be empty, and opening it
+        // normally would create a fresh empty store.
+        if recovery_marker_exists(&path) || existing_store_is_corrupt(&path)? {
+            let store = Self {
+                path,
+                recovery_required: Arc::new(AtomicBool::new(false)),
+            };
+            // Saves the pause, so a recovery that fails part-way still starts in recovery next launch.
+            store.require_recovery();
             return Ok(StorageStartup {
-                store: Self {
-                    path,
-                    recovery_required: Arc::new(AtomicBool::new(true)),
-                },
+                store,
                 recovery_required: true,
             });
         }
@@ -102,12 +113,21 @@ impl ConversationStore {
     }
 
     /// Pauses normal conversation access until a restore succeeds, as a corrupt store at startup does.
-    /// The pause is in memory only, so a relaunch lifts it (#277).
     ///
     /// Use when the live store's contents are unknown: `open()` then refuses connections, so nothing
     /// (chat, background workers, automatic backups) can build on half-restored data (#274, #275).
+    /// The pause is also saved as a marker file, so a relaunch keeps it (#277). Writing that file can fail;
+    /// the in-memory pause holds either way, and the restore commands report the gap through `recovery_pause_saved`.
     pub(crate) fn require_recovery(&self) {
         self.recovery_required.store(true, Ordering::Release);
+        let _ = write_recovery_marker(&self.path);
+    }
+
+    /// Whether the recovery marker exists, so the next launch starts in recovery even if the database reads as healthy.
+    ///
+    /// Compare it with `is_recovery_required`: a mismatch means the pause could not be saved or cleared.
+    pub(crate) fn recovery_pause_saved(&self) -> bool {
+        recovery_marker_exists(&self.path)
     }
 
     /// Returns a guard that pauses the store if the restore worker unwinds once the safety copy exists (#275).
@@ -231,38 +251,57 @@ impl ConversationStore {
         if has_generated_asset_payload {
             preserve_content_root(&self.path, preservation, "generated-assets", &mut moved)?;
         }
-        if fs::rename(replacement, &self.path).is_err() {
+        if injected(Fault::InstallReplacement) || fs::rename(replacement, &self.path).is_err() {
             rollback_preserved_bundle(&moved)?;
             return Err(StorageError::restore());
         }
         if has_portable_payload && fs::rename(attachment_staging, self.attachment_root()).is_err() {
-            remove_database_files(&self.path);
-            rollback_preserved_bundle(&moved)?;
-            return Err(StorageError::restore());
+            return Err(self.undo_failed_install(&moved, false, false));
         }
         if has_generated_asset_payload
             && fs::rename(generated_asset_staging, self.generated_asset_root()).is_err()
         {
-            remove_database_files(&self.path);
-            if has_portable_payload {
-                let _ = fs::remove_dir_all(self.attachment_root());
-            }
-            rollback_preserved_bundle(&moved)?;
-            return Err(StorageError::restore());
+            return Err(self.undo_failed_install(&moved, has_portable_payload, false));
         }
-        if ConversationStore::initialize(self.path.clone()).is_err() {
-            remove_database_files(&self.path);
-            if has_portable_payload {
-                let _ = fs::remove_dir_all(self.attachment_root());
-            }
-            if has_generated_asset_payload {
-                let _ = fs::remove_dir_all(self.generated_asset_root());
-            }
-            rollback_preserved_bundle(&moved)?;
-            return Err(StorageError::restore());
+        if injected(Fault::RecoveryInitialize)
+            || ConversationStore::initialize(self.path.clone()).is_err()
+        {
+            return Err(self.undo_failed_install(
+                &moved,
+                has_portable_payload,
+                has_generated_asset_payload,
+            ));
         }
+        // A marker that cannot be removed only makes the next launch ask for recovery again; the restore
+        // command reports that mismatch through `recovery_pause_saved`.
+        let _ = remove_recovery_marker(&self.path);
         self.recovery_required.store(false, Ordering::Release);
         Ok(())
+    }
+
+    /// Removes a failed recovery's installed database (and the content folders it installed, when flagged),
+    /// then puts the damaged files back. Returns the error to report.
+    ///
+    /// Anything left behind is reported (#279): a leftover WAL would replay into the damaged database, and a
+    /// leftover folder would mix the backup's files into the live one.
+    fn undo_failed_install(
+        &self,
+        moved: &[(PathBuf, PathBuf)],
+        installed_attachments: bool,
+        installed_generated_assets: bool,
+    ) -> StorageError {
+        let mut removed = remove_database_files_checked(&self.path);
+        if installed_attachments {
+            removed &= remove_dir_checked(&self.attachment_root());
+        }
+        if installed_generated_assets {
+            removed &= remove_dir_checked(&self.generated_asset_root());
+        }
+        match rollback_preserved_bundle(moved) {
+            Err(error) => error,
+            Ok(()) if removed => StorageError::restore(),
+            Ok(()) => StorageError::recovery_leftovers(),
+        }
     }
 
     /// Finds valid managed snapshots newest-first while ignoring malformed or corrupt lookalikes.
@@ -370,7 +409,7 @@ fn preserve_database_bundle(
 pub(super) fn rollback_preserved_bundle(moved: &[(PathBuf, PathBuf)]) -> Result<(), StorageError> {
     let mut all_put_back = true;
     for (source, destination) in moved.iter().rev() {
-        all_put_back &= fs::rename(destination, source).is_ok();
+        all_put_back &= !injected(Fault::PutBack) && fs::rename(destination, source).is_ok();
     }
     if all_put_back {
         Ok(())

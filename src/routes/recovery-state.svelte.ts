@@ -29,6 +29,23 @@ export class RecoveryState {
   }
 
   /**
+   * Re-reads native status after a failed restore, which may have paused the store (#274): a paused status then
+   * shows the recovery screen. If the re-read itself fails, the restore message says the data may need recovery
+   * instead of the chat UI carrying on as if the store were ready (#280). Never rejects.
+   */
+  async recheckAfterFailedRestore(history: ConversationState): Promise<void> {
+    try {
+      this.status = await getStorageRecoveryStatus();
+    } catch (error) {
+      console.warn("Could not re-check local data after a failed restore", error);
+      const reason = storageErrorFromUnknown(error).message.replace(/\.$/, "");
+      const failure = history.backupFeedback ?? "Restore failed";
+      // A paused store stays paused across a relaunch (#277), so relaunching brings up the recovery screen.
+      history.backupFeedback = `${failure} · Checking local data failed: ${reason}. Local data may need recovery. Relaunch Bottie before using it.`;
+    }
+  }
+
+  /**
    * Restores one guided recovery point and confirms that native conversation access resumed. Never rejects:
    * the caller runs it with `void`, so a failed status check is shown on the recovery screen instead (#235).
    */
