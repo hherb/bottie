@@ -118,3 +118,31 @@ describe("RecoveryState.recheckAfterFailedRestore", () => {
     expect(conversations.backupFeedback).toContain("Relaunch Bottie");
   });
 });
+
+describe("RecoveryState.initialize", () => {
+  beforeEach(() => {
+    storage.getStorageRecoveryStatus.mockReset();
+  });
+
+  it("continues normal startup when the store reads as ready", async () => {
+    storage.getStorageRecoveryStatus.mockResolvedValue({
+      state: "ready",
+      automaticBackupCount: 0,
+      latestAutomaticBackupAtMs: null,
+    });
+    const recovery = new RecoveryState();
+
+    await expect(recovery.initialize()).resolves.toBe(true);
+    expect(recovery.startupError).toBeNull();
+  });
+
+  it("blocks startup with a visible error when the status read fails, instead of assuming ready (#284)", async () => {
+    storage.getStorageRecoveryStatus.mockRejectedValue(new Error("bridge down."));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const recovery = new RecoveryState();
+
+    await expect(recovery.initialize()).resolves.toBe(false);
+    expect(recovery.status).toBeNull();
+    expect(recovery.startupError).toBe("bridge down");
+  });
+});

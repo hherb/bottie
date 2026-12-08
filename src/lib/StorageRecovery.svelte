@@ -47,7 +47,7 @@
       <div class="recovery-option preferred">
         <span class="recovery-option-icon"><Icon name="restore" size={19} /></span>
         <span>
-          <strong>Latest automatic backup</strong>
+          <strong>Latest verified backup</strong>
           <small>
             Verified snapshot from {backupTime(latestAutomaticBackupAtMs)} · {automaticBackupCount} recovery
             {automaticBackupCount === 1 ? " point" : " points"} available
@@ -61,7 +61,7 @@
       <div class="recovery-option unavailable">
         <span class="recovery-option-icon"><Icon name="database" size={19} /></span>
         <span>
-          <strong>No verified automatic backup found</strong>
+          <strong>No verified backup found</strong>
           <small>Choose a manual Bottie backup to continue.</small>
         </span>
       </div>

@@ -16,6 +16,11 @@ export class RecoveryState {
    * the recovered data, so the screen disables restore until relaunch.
    */
   recheckFailed = $state(false);
+  /**
+   * Why the startup status read failed, or null. The store may be paused (#277), so a failed read blocks startup
+   * with this message and a retry button instead of showing a chat UI whose every command would fail (#284).
+   */
+  startupError = $state<string | null>(null);
 
   /** Loads path-redacted native integrity state and reports whether normal startup may continue. */
   async initialize(): Promise<boolean> {
@@ -24,7 +29,8 @@ export class RecoveryState {
       return this.status.state === "ready";
     } catch (error) {
       console.warn("Could not read local data recovery status", error);
-      return true;
+      this.startupError = storageErrorFromUnknown(error).message.replace(/\.$/, "");
+      return false;
     }
   }
 

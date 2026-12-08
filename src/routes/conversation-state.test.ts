@@ -159,7 +159,7 @@ describe("ConversationState.restoreBackup", () => {
   it("warns that the next launch asks for recovery again when the recovery marker stayed", async () => {
     storage.restoreLatestAutomaticBackup.mockResolvedValue({
       status: "restored",
-      fileName: "latest automatic backup",
+      fileName: "latest verified backup",
       preservedCopyName: "bottie-damaged-data",
       missingFiles: 0,
       missingFilesUnchecked: false,

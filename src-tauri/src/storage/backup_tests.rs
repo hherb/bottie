@@ -843,3 +843,25 @@ fn manual_backup_staging_sweep_reports_files_it_could_not_remove() {
     assert_eq!(sweep.failed, 1);
     assert!(stuck.exists());
 }
+
+#[test]
+fn only_a_safety_copy_name_yields_a_timestamp() {
+    let name = "bottie-pre-restore-1733650000000-0b1c2d3e-aaaa-bbbb-cccc-111122223333.sqlite3";
+    assert_eq!(
+        backup::safety_copy_timestamp_ms(name),
+        Some(1_733_650_000_000)
+    );
+    assert_eq!(backup::safety_copy_timestamp_ms("bottie.sqlite3"), None);
+    assert_eq!(
+        backup::safety_copy_timestamp_ms("bottie-pre-restore-x-y.sqlite3"),
+        None
+    );
+    assert_eq!(
+        backup::safety_copy_timestamp_ms("bottie-pre-restore-1-y.db"),
+        None
+    );
+    assert_eq!(
+        backup::safety_copy_timestamp_ms("bottie-pre-restore-1-not-a-uuid.sqlite3"),
+        None
+    );
+}
