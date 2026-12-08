@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (branch `fix/issues-283-284`).
 ## Start here
 
 1. Check the PR list first. As of 2026-12-08, PRs up to #282 (#277, #279-#281) are merged; the #283/#284 fix is in
-   review on `fix/issues-283-284`. Land all work through PRs.
+   review as #285 on `fix/issues-283-284`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -33,15 +33,16 @@ Last verified: 2026-12-08 (branch `fix/issues-283-284`).
 
 ## Audit fixes done
 
-2026-12-08 (#283, #284): a restore killed part-way now relaunches into recovery. `restore_through_staging` writes the
-recovery marker, naming the safety copy, right after saving that copy and before the first live change; it refuses
-to start if the marker cannot be written. `settle_restore_pause` (was `require_recovery_after_failed_rollback`)
-clears it when the restore finishes or rolls back. In recovery, `recovery_points` offers that safety copy beside the
-automatic snapshots (`marked_safety_copy`, `safety_copy_timestamp_ms`), so "Restore latest" brings back the
-pre-restore data; the UI now says "latest verified backup". A pause keeps a name already in the marker. New faults:
-`KillAfterLiveRestore` (a panic standing in for a kill) and `WriteMarker`; `with_faults` disarms on unwind. A failed
-startup status read no longer shows the chat UI over a paused store: `RecoveryState.startupError` blocks startup
-with the reason and a "Check again" reload (`StorageStartup.svelte`).
+2026-12-08 (#283, #284, PR #285): a restore killed part-way now relaunches into recovery. `restore_through_staging`
+writes the recovery marker, naming the safety copy, right after saving that copy and before the first live change;
+it refuses to start if the marker cannot be written. `settle_restore_pause` (was
+`require_recovery_after_failed_rollback`) clears it when the restore finishes or rolls back. In recovery,
+`recovery_points` offers that safety copy beside the automatic snapshots (`marked_safety_copy`,
+`safety_copy_timestamp_ms`), so "Restore latest" brings back the pre-restore data; the UI now says "latest verified
+backup". A pause keeps a name already in the marker. New faults: `KillAfterLiveRestore` (a panic standing in for a
+kill) and `WriteMarker`; `with_faults` disarms on unwind. A failed startup status read no longer shows the chat UI
+over a paused store: `RecoveryState.startupError` blocks startup with the reason and a "Check again" reload
+(`StorageStartup.svelte`).
 
 2026-12-08 (#277, #279, #280, #281): the recovery pause now survives a relaunch. `require_recovery` also writes
 `.bottie-recovery-required` beside the database (`storage/recovery_marker.rs`, flushed with its folder on Unix), and

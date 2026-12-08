@@ -5,7 +5,8 @@ This roadmap favors complete vertical slices over building every backend subsyst
 ## Current focus (2026-12-08)
 
 - PRs up to #282 (the recovery pause survives a relaunch) are merged; #283 and #284 (a restore killed part-way
-  relaunches into recovery offering its safety copy; a failed startup status check blocks startup) are in review.
+  relaunches into recovery offering its safety copy; a failed startup status check blocks startup) are in review as
+  #285.
 - `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #240, #247, #261, then
   the follow-up audit listed in `FIX_BOTTIE.md`.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime
