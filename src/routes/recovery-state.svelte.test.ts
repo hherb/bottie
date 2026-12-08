@@ -73,3 +73,48 @@ describe("RecoveryState.restore", () => {
     expect(recovery.recheckFailed).toBe(false);
   });
 });
+
+describe("RecoveryState.recheckAfterFailedRestore", () => {
+  beforeEach(() => {
+    storage.getStorageRecoveryStatus.mockReset();
+  });
+
+  /** The slice of ConversationState a failed restore leaves for the re-check to extend. */
+  function failedRestore(): ConversationState {
+    return {
+      backupFeedback: "Bottie could not restore the local data backup.",
+      backupFailed: true,
+    } as unknown as ConversationState;
+  }
+
+  it("shows the recovery screen when the store is now paused (#274)", async () => {
+    storage.getStorageRecoveryStatus.mockResolvedValue({
+      state: "recovery_required",
+      automaticBackupCount: 0,
+      latestAutomaticBackupAtMs: null,
+    });
+    const recovery = new RecoveryState();
+    const conversations = failedRestore();
+
+    await recovery.recheckAfterFailedRestore(conversations);
+
+    expect(recovery.status?.state).toBe("recovery_required");
+    expect(conversations.backupFeedback).toBe("Bottie could not restore the local data backup.");
+  });
+
+  it("warns instead of treating the store as ready when the re-check fails (#280)", async () => {
+    storage.getStorageRecoveryStatus.mockRejectedValue(new Error("bridge down."));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const recovery = new RecoveryState();
+    const before = recovery.status;
+    const conversations = failedRestore();
+
+    await recovery.recheckAfterFailedRestore(conversations);
+
+    expect(recovery.status).toBe(before);
+    expect(conversations.backupFeedback).toContain("Bottie could not restore the local data backup.");
+    expect(conversations.backupFeedback).toContain("Checking local data failed: bridge down.");
+    expect(conversations.backupFeedback).toContain("may need recovery");
+    expect(conversations.backupFeedback).toContain("Relaunch Bottie");
+  });
+});

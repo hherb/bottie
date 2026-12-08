@@ -1,0 +1,219 @@
+//! End-to-end restore and recovery failures driven through the test-only fault seam (#277, #279, #281).
+//!
+//! No real filesystem setup can make a rollback or a put-back rename fail from inside `restore_from`, so these
+//! tests arm `fault_seam` faults and then assert what the user would see: the error, the pause, and what a
+//! relaunch does.
+
+use std::fs;
+
+use super::fault_seam::{Fault, with_faults};
+use super::recovery_marker::recovery_marker_exists;
+use super::*;
+
+/// A live store holding one conversation, plus a backup file holding a different one.
+fn live_store_and_backup() -> (ConversationStore, std::path::PathBuf) {
+    let backup = tests::test_database_path();
+    let source = ConversationStore::initialize(backup.clone()).expect("backup should initialize");
+    source
+        .create_conversation("Backed up")
+        .expect("backup conversation should be created");
+    drop(source);
+    let live = ConversationStore::initialize(tests::test_database_path())
+        .expect("live store should initialize");
+    live.create_conversation("Live")
+        .expect("live conversation should be created");
+    (live, backup)
+}
+
+/// A store paused at startup because its database file is damaged, plus a valid backup.
+fn corrupt_startup_and_backup() -> (ConversationStore, std::path::PathBuf) {
+    let backup = tests::test_database_path();
+    ConversationStore::initialize(backup.clone()).expect("backup should initialize");
+    let live_path = tests::test_database_path();
+    fs::write(&live_path, b"damaged live store").expect("live store should be corrupted");
+    let startup = ConversationStore::initialize_for_app(live_path)
+        .expect("corruption should become a recoverable startup state");
+    assert!(startup.recovery_required);
+    (startup.store, backup)
+}
+
+/// Lists conversation titles, or panics if access is paused.
+fn titles(store: &ConversationStore) -> Vec<String> {
+    store
+        .list_conversations()
+        .expect("conversations should list")
+        .into_iter()
+        .map(|conversation| conversation.title)
+        .collect()
+}
+
+#[test]
+fn a_failed_rollback_inside_restore_from_pauses_the_store_and_the_pause_survives_a_relaunch() {
+    let (live, backup) = live_store_and_backup();
+    let safety = live.pre_restore_backup_path().expect("safety path");
+
+    let error = with_faults(&[Fault::LiveRestore, Fault::LiveRollback], || {
+        live.restore_from(&backup, &safety)
+    })
+    .expect_err("the restore and its rollback both fail");
+
+    assert_eq!(error, StorageError::restore_rollback_failed());
+    assert!(
+        live.is_recovery_required(),
+        "#274: nothing may build on half-restored data"
+    );
+    assert!(recovery_marker_exists(&live.path));
+    let relaunched = ConversationStore::initialize_for_app(live.path.clone())
+        .expect("a paused store should start in recovery");
+    assert!(
+        relaunched.recovery_required,
+        "#277: a relaunch must not lift the pause"
+    );
+}
+
+#[test]
+fn a_failed_restore_whose_rollback_works_leaves_the_store_usable() {
+    let (live, backup) = live_store_and_backup();
+    let safety = live.pre_restore_backup_path().expect("safety path");
+
+    let error = with_faults(&[Fault::LiveRestore], || {
+        live.restore_from(&backup, &safety)
+    })
+    .expect_err("the restore fails");
+
+    assert_eq!(error, StorageError::restore());
+    assert!(!live.is_recovery_required());
+    assert!(!recovery_marker_exists(&live.path));
+    assert_eq!(titles(&live), ["Live"]);
+}
+
+#[test]
+fn a_failed_recovery_put_back_stays_paused_across_a_relaunch_with_an_empty_live_path() {
+    let (store, backup) = corrupt_startup_and_backup();
+    let preservation = store
+        .restore_preservation_path()
+        .expect("damaged-data folder");
+
+    let error = with_faults(&[Fault::RecoveryInitialize, Fault::PutBack], || {
+        store.restore_from(&backup, &preservation)
+    })
+    .expect_err("the recovery and its put-back both fail");
+
+    assert_eq!(error, StorageError::recovery_rollback_failed());
+    assert!(store.is_recovery_required());
+    assert!(
+        !store.path.exists(),
+        "the damaged files are stranded in their folder"
+    );
+    let relaunched = ConversationStore::initialize_for_app(store.path.clone())
+        .expect("a paused store should start in recovery");
+    assert!(
+        relaunched.recovery_required,
+        "#277: no fresh empty store at relaunch"
+    );
+    assert!(
+        !store.path.exists(),
+        "startup must not create an empty database"
+    );
+}
+
+#[test]
+fn a_recovery_that_cannot_remove_its_install_reports_a_failed_put_back() {
+    let (store, backup) = corrupt_startup_and_backup();
+    let preservation = store
+        .restore_preservation_path()
+        .expect("damaged-data folder");
+
+    let error = with_faults(&[Fault::RecoveryInitialize, Fault::RemoveInstalled], || {
+        store.restore_from(&backup, &preservation)
+    })
+    .expect_err("the recovery fails and leaves part of its install behind");
+
+    assert_eq!(error, StorageError::recovery_rollback_failed(), "#279");
+    assert_eq!(
+        fs::read(&store.path).expect("the damaged file is still put back"),
+        b"damaged live store"
+    );
+    assert!(store.is_recovery_required());
+}
+
+#[test]
+fn a_clean_recovery_failure_puts_the_damaged_data_back_and_stays_paused() {
+    let (store, backup) = corrupt_startup_and_backup();
+    let preservation = store
+        .restore_preservation_path()
+        .expect("damaged-data folder");
+
+    let error = with_faults(&[Fault::RecoveryInitialize], || {
+        store.restore_from(&backup, &preservation)
+    })
+    .expect_err("the recovery fails");
+
+    assert_eq!(error, StorageError::recovery_failed());
+    assert_eq!(
+        fs::read(&store.path).expect("the damaged file is put back"),
+        b"damaged live store"
+    );
+    assert!(store.is_recovery_required());
+    assert!(recovery_marker_exists(&store.path));
+}
+
+#[test]
+fn a_successful_recovery_removes_the_marker_so_the_next_launch_is_normal() {
+    let (store, backup) = corrupt_startup_and_backup();
+    let preservation = store
+        .restore_preservation_path()
+        .expect("damaged-data folder");
+
+    store
+        .restore_from(&backup, &preservation)
+        .expect("recovery should succeed");
+
+    assert!(!store.is_recovery_required());
+    assert!(!recovery_marker_exists(&store.path));
+    let relaunched = ConversationStore::initialize_for_app(store.path.clone())
+        .expect("the recovered store should start");
+    assert!(!relaunched.recovery_required);
+}
+
+#[test]
+fn a_marker_pauses_a_healthy_database_at_startup() {
+    // The half-restored case (#274): SQLite reads the file as healthy, but its contents are unknown.
+    let path = tests::test_database_path();
+    ConversationStore::initialize(path.clone()).expect("storage should initialize");
+    recovery_marker::write_recovery_marker(&path).expect("marker should be written");
+
+    let startup = ConversationStore::initialize_for_app(path).expect("startup should succeed");
+
+    assert!(startup.recovery_required);
+    assert_eq!(
+        startup
+            .store
+            .list_conversations()
+            .expect_err("conversation access must remain paused")
+            .code,
+        "recovery_required"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn checked_folder_removal_reports_a_folder_it_could_not_remove() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tests::test_database_path().with_file_name("attachments");
+    let locked = root.join("locked");
+    fs::create_dir_all(&locked).expect("folder should be created");
+    fs::write(locked.join("file"), b"backup bytes").expect("file should be written");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).expect("folder should lock");
+
+    let removed = backup::remove_dir_checked(&root);
+
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("folder should unlock");
+    assert!(!removed, "a leftover root must not read as removed (#279)");
+    assert!(backup::remove_dir_checked(&root));
+    assert!(
+        backup::remove_dir_checked(&root),
+        "a folder already gone counts as removed"
+    );
+}

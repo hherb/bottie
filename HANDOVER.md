@@ -1,19 +1,19 @@
 # Bottie handover
 
-Last verified: 2026-12-08 (branch `fix/issues-274-275-276`).
+Last verified: 2026-12-08 (branch `fix/issues-277-279-280-281`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-08, PRs up to #273 (#272) are merged; the #274/#275/#276 fix is in review
-   on `fix/issues-274-275-276`. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-08, PRs up to #278 (#274-#276) are merged; the #277/#279/#280/#281 fix is
+   in review on `fix/issues-277-279-280-281`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #277 (persist the recovery pause across relaunch), #279, #280, #281, #240 (voice test gaps), #247, #261 (split
-   `page-state`/`conversation-state`) and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet".
+   Doable here: #240 (voice test gaps), #247, #261 (split `page-state`/`conversation-state`) and the follow-up audit
+   in `FIX_BOTTIE.md` "Not audited yet".
    #226's last bullet (spawners outside `SPAWN_LOCK`) is only worth doing if it shows up in practice.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
@@ -33,6 +33,17 @@ Last verified: 2026-12-08 (branch `fix/issues-274-275-276`).
 
 ## Audit fixes done
 
+2026-12-08 (#277, #279, #280, #281): the recovery pause now survives a relaunch. `require_recovery` also writes
+`.bottie-recovery-required` beside the database (`storage/recovery_marker.rs`), and `initialize_for_app` starts in
+recovery when it exists, before opening anything, so an empty live path no longer becomes a fresh store. A corrupt
+startup writes it too; only a successful recovery removes it. The restore commands record a `warn` when the flag and
+the file disagree (`recovery_pause_mismatch_detail`). A failed recovery now checks that it removed its installed
+database, sidecars and folders before the put-back (`undo_failed_install`); a leftover is `recovery_rollback_failed`.
+After a failed restore whose status re-read also fails, the restore message says the data may need recovery and to
+relaunch (`RecoveryState.recheckAfterFailedRestore`). `storage/fault_seam.rs` (test-only, thread-local) forces the
+live restore, rollback, recovery open, put-back or install removal to fail; `restore_fault_tests.rs` drives
+`restore_from` end to end through it.
+
 2026-12-08 (#274, #275, #276): a restore that could not put the store back now pauses it. `restore_from` sets
 `recovery_required` on `restore_rollback_failed` (`require_recovery_after_failed_rollback`), so `open()` refuses
 connections and a failed Settings restore re-reads the status to show the recovery screen
@@ -41,11 +52,8 @@ connections and a failed Settings restore re-reads the status to show the recove
 exists, and the error claims only what the store state shows (`panicked_restore_error`). The corrupt-store
 recovery's put-back (`rollback_preserved_bundle`) now tries every file and returns
 `StorageError::recovery_rollback_failed`, whose message and diagnostic (`recovery_rollback_failed_detail`) point to
-the damaged-data folder and ask for another restore, not a relaunch (a relaunch with an empty live path starts an
-empty store). A retry now works when that put-back left the live path empty. Recovery failures say the damaged data
-was left as it was (`recovery_failed`), not that a safety copy was kept. Follow-ups: #277 (the pause is in memory
-only, so a relaunch lifts it), #279 (ignored removals before a recovery put-back), #280 (a failed status re-read
-keeps the chat UI up) and #281 (no end-to-end fault-seam test of the pause).
+the damaged-data folder and ask for another restore. A retry now works when that put-back left the live path empty.
+Recovery failures say the damaged data was left as it was (`recovery_failed`), not that a safety copy was kept.
 
 2026-12-07 (#272): a failed restore's rollback is no longer discarded. `roll_back_live_database` (in
 `storage/backup.rs`) opens the safety copy read-only, since `Connection::restore` would create a missing copy and
@@ -181,14 +189,14 @@ and git history.
 
 ## Validation (2026-12-08)
 
-- Rust: `cargo test` passes 962 library tests (42 ignored; the feature build was not rerun) plus the
+- Rust: `cargo test` passes 972 library tests (42 ignored; the feature build was not rerun) plus the
   updater, adapter and transport suites. `cargo fmt` is clean. `cargo clippy --all-targets` prints 70 `warning:` lines
   (style lints, none new).
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1226),
   `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `page-state.svelte.ts` (1225),
   `conversation-state.svelte.ts` (592), `storage.ts` (575), `ProviderSettingsDialog.svelte` (539) and `+page.svelte`
   (514). Split each one when you next touch it. The two state classes are #261.
-- Frontend: `npm test` passes 551 tests; `npm run check` is clean.
+- Frontend: `npm test` passes 553 tests; `npm run check` is clean.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 

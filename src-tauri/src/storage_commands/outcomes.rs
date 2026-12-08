@@ -118,6 +118,23 @@ pub(super) fn recovery_rollback_failed_detail(preservation: &Path) -> String {
     )
 }
 
+/// Path-free diagnostic for a recovery pause the marker file disagrees with (#277), or `None` when they agree.
+///
+/// `paused` is whether the store needs recovery now, `saved` whether its marker file exists, i.e. whether the
+/// next launch will start in recovery.
+pub(super) fn recovery_pause_mismatch_detail(paused: bool, saved: bool) -> Option<&'static str> {
+    match (paused, saved) {
+        (true, false) => Some(
+            "Bottie could not save the recovery pause, so a relaunch would open the local data as it is now. \
+             Restore a backup before relaunching Bottie",
+        ),
+        (false, true) => Some(
+            "Bottie could not remove its recovery marker, so it will ask for recovery again at the next launch",
+        ),
+        _ => None,
+    }
+}
+
 /// Chooses the error for a restore worker that panicked (#275), claiming only what the store state shows.
 ///
 /// `paused` is whether the store now needs recovery, `recovering` whether it already did before the restore,
@@ -283,6 +300,16 @@ mod tests {
         let both = skipped_files_detail(skipped(1, 3)).expect("damage should be reported");
         assert!(both.starts_with("1 missing attachment or image file(s) left out; 3 damaged"));
         assert!(both.contains("failing disk"));
+    }
+
+    #[test]
+    fn recovery_pause_mismatch_is_reported_only_when_the_marker_disagrees() {
+        assert_eq!(recovery_pause_mismatch_detail(false, false), None);
+        assert_eq!(recovery_pause_mismatch_detail(true, true), None);
+        let unsaved = recovery_pause_mismatch_detail(true, false).expect("unsaved pause");
+        assert!(unsaved.contains("before relaunching"));
+        let stale = recovery_pause_mismatch_detail(false, true).expect("stale marker");
+        assert!(stale.contains("next launch"));
     }
 
     #[test]

@@ -1198,7 +1198,7 @@ export class PageState {
     const messages = await this.history.restoreBackup();
     if (messages) this.messages = messages;
     else if (this.history.restoreReloadFailed) this.messages = [];
-    else if (this.history.backupFailed) await this.recovery.initialize();
+    else if (this.history.backupFailed) await this.recovery.recheckAfterFailedRestore(this.history);
   }
   /** Clears the active thread; its first submitted prompt creates durable storage. */
   async startNewChat(): Promise<void> {
