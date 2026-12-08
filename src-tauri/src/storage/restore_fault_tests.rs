@@ -69,6 +69,15 @@ fn a_failed_rollback_inside_restore_from_pauses_the_store_and_the_pause_survives
         relaunched.recovery_required,
         "#277: a relaunch must not lift the pause"
     );
+    let preservation = relaunched
+        .store
+        .restore_preservation_path()
+        .expect("damaged-data folder");
+    relaunched
+        .store
+        .restore_latest_automatic_backup(&preservation)
+        .expect("#283: recovery should offer the safety copy the error points to");
+    assert_eq!(titles(&relaunched.store), ["Live"]);
 }
 
 #[test]

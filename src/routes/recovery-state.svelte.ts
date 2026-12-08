@@ -18,7 +18,7 @@ export class RecoveryState {
   recheckFailed = $state(false);
   /**
    * Why the startup status read failed, or null. The store may be paused (#277), so a failed read blocks startup
-   * with this message and a relaunch prompt instead of showing a chat UI whose every command would fail (#284).
+   * with this message and a retry button instead of showing a chat UI whose every command would fail (#284).
    */
   startupError = $state<string | null>(null);
 

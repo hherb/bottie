@@ -39,7 +39,12 @@ it refuses to start if the marker cannot be written. `settle_restore_pause` (was
 `require_recovery_after_failed_rollback`) clears it when the restore finishes or rolls back. In recovery,
 `recovery_points` offers that safety copy beside the automatic snapshots (`marked_safety_copy`,
 `safety_copy_timestamp_ms`), so "Restore latest" brings back the pre-restore data; the UI now says "latest verified
-backup". A pause keeps a name already in the marker. New faults: `KillAfterLiveRestore` (a panic standing in for a
+backup". A pause keeps a name already in the marker. The marker is written atomically (temporary file and rename; an
+append-mode truncate would fail on Windows) and cleared as soon as the restored store validates, before the old
+folders are deleted. A marked copy must have a UUID in its name and be a plain file, and an unreadable snapshot
+folder no longer hides it. Review follow-ups: #286 (a marker left after a successful restore offers an undo), #287
+(an unusable marked copy or a failed marker write is not explained), #288 (shortcuts behind the blocking screens),
+#289 (test gaps). New faults: `KillAfterLiveRestore` (a panic standing in for a
 kill) and `WriteMarker`; `with_faults` disarms on unwind. A failed startup status read no longer shows the chat UI
 over a paused store: `RecoveryState.startupError` blocks startup with the reason and a "Check again" reload
 (`StorageStartup.svelte`).
@@ -205,7 +210,7 @@ and git history.
 
 ## Validation (2026-12-08)
 
-- Rust: `cargo test` passes 984 library tests (42 ignored; the feature build was not rerun) plus the
+- Rust: `cargo test` passes 989 library tests (42 ignored; the feature build was not rerun) plus the
   updater, adapter and transport suites. `cargo fmt` is clean. `cargo clippy --all-targets` prints 70 `warning:` lines
   (style lints, none new).
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1226),

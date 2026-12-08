@@ -92,7 +92,7 @@ impl ConversationStore {
         })
     }
 
-    /// Returns recovery availability and only counts automatic snapshots that pass validation.
+    /// Returns recovery availability and counts only recovery points that pass validation (see `recovery_points`).
     pub(crate) fn recovery_status(&self) -> Result<StorageRecoveryStatus, StorageError> {
         if !self.recovery_required.load(Ordering::Acquire) {
             return Ok(StorageRecoveryStatus {
@@ -101,8 +101,7 @@ impl ConversationStore {
                 latest_automatic_backup_at_ms: None,
             });
         }
-        // An unreadable folder shows as no snapshots here; startup records why via the folder warning (#228).
-        let backups = self.recovery_points().unwrap_or_default();
+        let backups = self.recovery_points();
         Ok(StorageRecoveryStatus {
             state: StorageRecoveryState::RecoveryRequired,
             automatic_backup_count: backups.len(),
@@ -189,7 +188,7 @@ impl ConversationStore {
             ));
         }
         let (timestamp_ms, source) = self
-            .recovery_points()?
+            .recovery_points()
             .into_iter()
             .next()
             .ok_or_else(|| StorageError::invalid("No verified backup is available."))?;
@@ -314,29 +313,29 @@ impl ConversationStore {
 
     /// Finds valid recovery points newest-first while ignoring malformed or corrupt lookalikes: the managed
     /// automatic snapshots, plus the safety copy of a restore that did not finish, which the marker names (#283).
-    fn recovery_points(&self) -> Result<Vec<(i64, PathBuf)>, StorageError> {
+    fn recovery_points(&self) -> Vec<(i64, PathBuf)> {
         let interrupted_restore = marked_safety_copy(&self.path).and_then(|path| {
             let timestamp_ms = safety_copy_timestamp_ms(path.file_name()?.to_str()?)?;
-            Some((timestamp_ms, path))
+            // Like the snapshot listing, a link is never followed.
+            fs::symlink_metadata(&path)
+                .ok()?
+                .is_file()
+                .then_some((timestamp_ms, path))
         });
-        let directory = automatic_backup_directory(&self.path)?;
-        let automatic = if directory.exists() {
-            // Unreadable entries are skipped here; `automatic_backup_folder_warning` reports them at every startup.
-            managed_backups(&directory)?
-                .backups
-                .into_iter()
-                .map(|backup| (backup.timestamp_ms, backup.path))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        // An unreadable folder counts as no snapshots (startup reports it, #228); it must not hide the marked copy.
+        let automatic = automatic_backup_directory(&self.path)
+            .and_then(|directory| managed_backups(&directory))
+            .map(|listing| listing.backups)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|backup| (backup.timestamp_ms, backup.path));
         let mut backups = interrupted_restore
             .into_iter()
             .chain(automatic)
             .filter(|(_, path)| validate_restore_source(path).is_ok())
             .collect::<Vec<_>>();
         backups.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
-        Ok(backups)
+        backups
     }
 }
 

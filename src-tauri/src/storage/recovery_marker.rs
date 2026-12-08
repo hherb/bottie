@@ -23,25 +23,37 @@ fn recovery_marker_path(live: &Path) -> PathBuf {
         .join(RECOVERY_MARKER_FILE)
 }
 
-/// Writes the marker and flushes it and, on Unix, its folder entry, so a crash right after still leaves the store
-/// paused. Windows offers no folder flush through `std`.
+/// Writes the marker through a synced temporary file and a rename, then flushes, on Unix, its folder entry, so a
+/// crash at any point leaves either the old marker or the whole new one. Windows offers no folder flush through `std`.
 ///
-/// With `safety_copy`, the marker names that file (it must sit beside the database). Without it, a name an earlier
-/// write saved is kept, so pausing a store mid-restore never forgets the copy recovery should offer.
+/// With `safety_copy`, the marker names that file (it must sit beside the database). Without it, an existing marker
+/// is kept as it is, so pausing a store mid-restore never forgets the copy recovery should offer.
 pub(super) fn write_recovery_marker(live: &Path, safety_copy: Option<&Path>) -> io::Result<()> {
     if injected(Fault::WriteMarker) {
         return Err(io::Error::other("injected marker write failure"));
     }
     let marker = recovery_marker_path(live);
-    let mut file = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&marker)?;
-    if let Some(name) = safety_copy.and_then(Path::file_name) {
-        file.set_len(0)?;
-        file.write_all(name.as_encoded_bytes())?;
-    }
-    file.sync_all()?;
+    let name = match safety_copy {
+        Some(copy) => copy
+            .file_name()
+            .ok_or_else(|| io::Error::other("the safety copy has no file name"))?
+            .as_encoded_bytes(),
+        None if marker.try_exists()? => return Ok(()),
+        None => &[],
+    };
+    let temporary =
+        marker.with_file_name(format!("{RECOVERY_MARKER_FILE}-{}", uuid::Uuid::new_v4()));
+    let written = (|| {
+        let mut file = fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&temporary)?;
+        file.write_all(name)?;
+        file.sync_all()?;
+        fs::rename(&temporary, &marker)
+    })();
+    let _ = fs::remove_file(&temporary);
+    written?;
     #[cfg(unix)]
     if let Some(folder) = marker.parent() {
         fs::File::open(folder)?.sync_all()?;
@@ -99,11 +111,29 @@ mod tests {
     }
 
     #[test]
+    fn a_new_restore_replaces_the_name_an_earlier_one_saved() {
+        let live = super::super::tests::test_database_path();
+        let earlier = live.with_file_name("bottie-pre-restore-1-x.sqlite3");
+        let later = live.with_file_name("bottie-pre-restore-2-y.sqlite3");
+
+        write_recovery_marker(&live, Some(&earlier)).expect("marker should be written");
+        write_recovery_marker(&live, Some(&later)).expect("marker should be rewritten");
+
+        assert_eq!(marked_safety_copy(&live), Some(later));
+    }
+
+    #[test]
     fn a_marker_naming_a_path_outside_the_folder_names_no_copy() {
         let live = super::super::tests::test_database_path();
-        fs::write(recovery_marker_path(&live), "../elsewhere.sqlite3")
-            .expect("marker should be written");
+        let absolute = live.with_file_name("bottie-pre-restore-1-x.sqlite3");
+        for name in [
+            "../elsewhere.sqlite3",
+            "sub/bottie-pre-restore-1-x.sqlite3",
+            absolute.to_str().expect("test path should be UTF-8"),
+        ] {
+            fs::write(recovery_marker_path(&live), name).expect("marker should be written");
 
-        assert_eq!(marked_safety_copy(&live), None);
+            assert_eq!(marked_safety_copy(&live), None, "{name}");
+        }
     }
 }

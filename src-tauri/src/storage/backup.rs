@@ -16,7 +16,7 @@ use super::portable_backup::{
     omitted_file_count, strip_portable_payload, strip_portable_payload_from_connection,
     validate_portable_payload,
 };
-use super::recovery_marker::write_recovery_marker;
+use super::recovery_marker::{remove_recovery_marker, write_recovery_marker};
 use super::staging_sweep::{StagingSweep, remove_stale_staging_files, stale_staging_cutoff};
 use super::{CURRENT_SCHEMA_VERSION, ConversationStore, StorageError, now_ms};
 
@@ -228,6 +228,8 @@ impl ConversationStore {
                 .err()
                 .unwrap_or_else(StorageError::restore));
         }
+        // The live store is final: a kill while the old folders are deleted must not relaunch into recovery.
+        let _ = remove_recovery_marker(&self.path);
         if let Some(rollback) = attachment_rollback {
             let _ = fs::remove_dir_all(rollback);
         }
@@ -256,14 +258,13 @@ impl ConversationStore {
 /// The creation time a safety copy's file name carries (`bottie-pre-restore-<ms>-<uuid>.sqlite3`), or `None` for any
 /// other name, so a marker can only ever point recovery at a safety copy.
 pub(super) fn safety_copy_timestamp_ms(file_name: &str) -> Option<i64> {
-    let rest = file_name
+    let (timestamp, id) = file_name
         .strip_prefix(PRE_RESTORE_FILE_PREFIX)?
-        .strip_prefix('-')?;
-    rest.strip_suffix(".sqlite3")?
-        .split_once('-')?
-        .0
-        .parse()
-        .ok()
+        .strip_prefix('-')?
+        .strip_suffix(".sqlite3")?
+        .split_once('-')?;
+    uuid::Uuid::parse_str(id).ok()?;
+    timestamp.parse().ok()
 }
 
 /// Returns whether two existing paths resolve to the same filesystem entry.

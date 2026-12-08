@@ -860,4 +860,8 @@ fn only_a_safety_copy_name_yields_a_timestamp() {
         backup::safety_copy_timestamp_ms("bottie-pre-restore-1-y.db"),
         None
     );
+    assert_eq!(
+        backup::safety_copy_timestamp_ms("bottie-pre-restore-1-not-a-uuid.sqlite3"),
+        None
+    );
 }

@@ -16,6 +16,7 @@ describe("StorageStartup", () => {
 
     expect(body).toContain('role="alert"');
     expect(body).toContain("Bottie could not check its local data: bridge down.");
-    expect(body).toContain("Check again");
+    expect(body).toContain("Chat stays closed until the check works.");
+    expect(body).toMatch(/<button type="button"[^>]*>Check again<\/button>/);
   });
 });

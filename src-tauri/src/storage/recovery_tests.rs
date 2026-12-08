@@ -316,3 +316,109 @@ fn recovery_failures_never_claim_a_pre_restore_safety_copy() {
         );
     }
 }
+
+const SNAPSHOT_AT_MS: i64 = 86_400_000;
+
+/// A store left paused by a restore that did not finish (#283): an automatic snapshot at `SNAPSHOT_AT_MS` holding
+/// "Snapshot", and a safety copy stamped `copy_at_ms` holding "Snapshot" and "Safety copy", which the marker names.
+fn interrupted_restore_beside_a_snapshot(
+    copy_at_ms: i64,
+) -> (std::path::PathBuf, std::path::PathBuf) {
+    let live_path = tests::test_database_path();
+    let store =
+        ConversationStore::initialize(live_path.clone()).expect("storage should initialize");
+    store
+        .create_conversation("Snapshot")
+        .expect("conversation should be created");
+    store
+        .rotate_automatic_backups_at(SNAPSHOT_AT_MS)
+        .expect("automatic backup should be created");
+    store
+        .create_conversation("Safety copy")
+        .expect("conversation should be created");
+    let copy = live_path.with_file_name(format!(
+        "bottie-pre-restore-{copy_at_ms}-{}.sqlite3",
+        uuid::Uuid::new_v4()
+    ));
+    store.backup_to(&copy).expect("safety copy should be saved");
+    recovery_marker::write_recovery_marker(&live_path, Some(&copy))
+        .expect("marker should be written");
+    (live_path, copy)
+}
+
+/// Relaunches `live_path` and returns its recovery count and newest recovery point.
+fn offered_recovery_points(live_path: &std::path::Path) -> (usize, Option<i64>) {
+    let startup = ConversationStore::initialize_for_app(live_path.to_path_buf())
+        .expect("a marked store should start in recovery");
+    assert!(startup.recovery_required);
+    let status = startup
+        .store
+        .recovery_status()
+        .expect("recovery status should load");
+    (
+        status.automatic_backup_count,
+        status.latest_automatic_backup_at_ms,
+    )
+}
+
+#[test]
+fn an_interrupted_restores_safety_copy_is_offered_newest_first_beside_snapshots() {
+    let (newer, _) = interrupted_restore_beside_a_snapshot(SNAPSHOT_AT_MS + 1);
+    assert_eq!(
+        offered_recovery_points(&newer),
+        (2, Some(SNAPSHOT_AT_MS + 1))
+    );
+    let startup = ConversationStore::initialize_for_app(newer).expect("recovery startup");
+    let preservation = startup
+        .store
+        .restore_preservation_path()
+        .expect("damaged-data folder");
+    let restored_at_ms = startup
+        .store
+        .restore_latest_automatic_backup(&preservation)
+        .expect("the safety copy should restore");
+    assert_eq!(restored_at_ms, SNAPSHOT_AT_MS + 1);
+    assert_eq!(
+        startup
+            .store
+            .list_conversations()
+            .expect("conversations should list")
+            .len(),
+        2,
+        "the newer safety copy, not the snapshot, came back"
+    );
+
+    let (older, _) = interrupted_restore_beside_a_snapshot(1);
+    assert_eq!(offered_recovery_points(&older), (2, Some(SNAPSHOT_AT_MS)));
+}
+
+#[test]
+fn a_marked_safety_copy_that_is_missing_damaged_or_a_link_is_not_offered() {
+    let (damaged, copy) = interrupted_restore_beside_a_snapshot(SNAPSHOT_AT_MS + 1);
+    fs::write(&copy, b"not sqlite").expect("safety copy should be damaged");
+    assert_eq!(offered_recovery_points(&damaged), (1, Some(SNAPSHOT_AT_MS)));
+
+    let (missing, copy) = interrupted_restore_beside_a_snapshot(SNAPSHOT_AT_MS + 1);
+    fs::remove_file(&copy).expect("safety copy should be removed");
+    assert_eq!(offered_recovery_points(&missing), (1, Some(SNAPSHOT_AT_MS)));
+
+    #[cfg(unix)]
+    {
+        let (linked, copy) = interrupted_restore_beside_a_snapshot(SNAPSHOT_AT_MS + 1);
+        let real = copy.with_extension("real");
+        fs::rename(&copy, &real).expect("safety copy should move");
+        std::os::unix::fs::symlink(&real, &copy).expect("link should be created");
+        assert_eq!(offered_recovery_points(&linked), (1, Some(SNAPSHOT_AT_MS)));
+    }
+}
+
+#[test]
+fn an_unreadable_snapshot_folder_does_not_hide_the_marked_safety_copy() {
+    let (live_path, _) = interrupted_restore_beside_a_snapshot(1);
+    let automatic_directory =
+        automatic_backup::automatic_backup_directory(&live_path).expect("snapshot folder path");
+    fs::remove_dir_all(&automatic_directory).expect("snapshot folder should be removed");
+    fs::write(&automatic_directory, b"not a folder").expect("listing should now fail");
+
+    assert_eq!(offered_recovery_points(&live_path), (1, Some(1)));
+}

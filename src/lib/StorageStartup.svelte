@@ -12,7 +12,10 @@
   <main class="storage-startup" aria-label="Checking local data">Checking local data…</main>
 {:else}
   <main class="storage-startup" aria-label="Local data check failed">
-    <p role="alert">Bottie could not check its local data: {error}. Nothing was changed.</p>
+    <p role="alert">
+      Bottie could not check its local data: {error}. Chat stays closed until the check works. If checking again keeps
+      failing, quit and reopen Bottie.
+    </p>
     <!-- Reloading reruns the whole startup, including this check. -->
     <button type="button" onclick={() => location.reload()}>Check again</button>
   </main>

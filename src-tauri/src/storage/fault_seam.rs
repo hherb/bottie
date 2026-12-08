@@ -56,3 +56,17 @@ pub(super) fn with_faults<T>(faults: &[Fault], body: impl FnOnce() -> T) -> T {
     let _disarm = Disarm;
     body()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panicking_body_leaves_no_fault_armed() {
+        let panicked =
+            std::panic::catch_unwind(|| with_faults(&[Fault::WriteMarker], || panic!("body")));
+
+        assert!(panicked.is_err());
+        assert!(!injected(Fault::WriteMarker));
+    }
+}
