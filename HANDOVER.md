@@ -5,7 +5,7 @@ Last verified: 2026-12-08 (branch `fix/issues-277-279-280-281`).
 ## Start here
 
 1. Check the PR list first. As of 2026-12-08, PRs up to #278 (#274-#276) are merged; the #277/#279/#280/#281 fix is
-   in review on `fix/issues-277-279-280-281`. Land all work through PRs.
+   in review as #282 on `fix/issues-277-279-280-281`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
