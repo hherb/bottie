@@ -12,7 +12,7 @@ Last verified: 2026-12-08 (branch `fix/issues-274-275-276`).
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #277 (persist the recovery pause across relaunch), #240 (voice test gaps), #247, #261 (split
+   Doable here: #277 (persist the recovery pause across relaunch), #279, #280, #281, #240 (voice test gaps), #247, #261 (split
    `page-state`/`conversation-state`) and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet".
    #226's last bullet (spawners outside `SPAWN_LOCK`) is only worth doing if it shows up in practice.
 
@@ -36,11 +36,16 @@ Last verified: 2026-12-08 (branch `fix/issues-274-275-276`).
 2026-12-08 (#274, #275, #276): a restore that could not put the store back now pauses it. `restore_from` sets
 `recovery_required` on `restore_rollback_failed` (`require_recovery_after_failed_rollback`), so `open()` refuses
 connections and a failed Settings restore re-reads the status to show the recovery screen
-(`PageState.restoreBackup`). A panicked restore worker records an `error` diagnostic with the panic text, pauses the
-store, and returns a rollback failure (`restore_worker_panicked`). The corrupt-store recovery's put-back
-(`rollback_preserved_bundle`) now tries every file and returns `StorageError::recovery_rollback_failed`, whose
-message and diagnostic (`recovery_rollback_failed_detail`) point to the damaged-data folder. Follow-up: #277 (the
-pause is in memory only, so a relaunch lifts it).
+(`PageState.restoreBackup`). A panicked restore worker records an `error` diagnostic with the panic text. Its
+`pause_if_unwinding` guard pauses the store before the background workers resume, but only once the safety copy
+exists, and the error claims only what the store state shows (`panicked_restore_error`). The corrupt-store
+recovery's put-back (`rollback_preserved_bundle`) now tries every file and returns
+`StorageError::recovery_rollback_failed`, whose message and diagnostic (`recovery_rollback_failed_detail`) point to
+the damaged-data folder and ask for another restore, not a relaunch (a relaunch with an empty live path starts an
+empty store). A retry now works when that put-back left the live path empty. Recovery failures say the damaged data
+was left as it was (`recovery_failed`), not that a safety copy was kept. Follow-ups: #277 (the pause is in memory
+only, so a relaunch lifts it), #279 (ignored removals before a recovery put-back), #280 (a failed status re-read
+keeps the chat UI up) and #281 (no end-to-end fault-seam test of the pause).
 
 2026-12-07 (#272): a failed restore's rollback is no longer discarded. `roll_back_live_database` (in
 `storage/backup.rs`) opens the safety copy read-only, since `Connection::restore` would create a missing copy and
@@ -176,11 +181,11 @@ and git history.
 
 ## Validation (2026-12-08)
 
-- Rust: `cargo test` passes 956 library tests (42 ignored; the feature build was not rerun) plus the
+- Rust: `cargo test` passes 962 library tests (42 ignored; the feature build was not rerun) plus the
   updater, adapter and transport suites. `cargo fmt` is clean. `cargo clippy --all-targets` prints 70 `warning:` lines
   (style lints, none new).
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1226),
-  `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `page-state.svelte.ts` (1222),
+  `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `page-state.svelte.ts` (1225),
   `conversation-state.svelte.ts` (592), `storage.ts` (575), `ProviderSettingsDialog.svelte` (539) and `+page.svelte`
   (514). Split each one when you next touch it. The two state classes are #261.
 - Frontend: `npm test` passes 551 tests; `npm run check` is clean.

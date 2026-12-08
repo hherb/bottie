@@ -238,3 +238,51 @@ fn restoring_the_safety_copy_resumes_a_store_paused_after_a_failed_rollback() {
     let live_name = live.path.file_name().expect("live path should name a file");
     assert!(preservation.join(live_name).exists());
 }
+
+#[test]
+fn a_restore_worker_unwinding_after_the_safety_copy_pauses_the_store() {
+    let live = ConversationStore::initialize(tests::test_database_path())
+        .expect("live storage should initialize");
+    let safety_path = live.path.with_file_name("bottie-pre-restore.sqlite3");
+    fs::write(&safety_path, b"safety copy").expect("safety copy should be written");
+    let worker = live.clone();
+
+    std::thread::spawn(move || {
+        let _unwinding = worker.pause_if_unwinding(&safety_path);
+        panic!("restore worker stopped mid-restore");
+    })
+    .join()
+    .expect_err("the worker should have panicked");
+
+    // The live store may hold part of the backup, so it must not hand out connections (#275).
+    assert!(live.is_recovery_required());
+}
+
+#[test]
+fn a_restore_worker_unwinding_before_the_safety_copy_leaves_the_store_usable() {
+    let live = ConversationStore::initialize(tests::test_database_path())
+        .expect("live storage should initialize");
+    let safety_path = live.path.with_file_name("bottie-pre-restore.sqlite3");
+    let worker = live.clone();
+
+    std::thread::spawn(move || {
+        let _unwinding = worker.pause_if_unwinding(&safety_path);
+        panic!("restore worker stopped while staging");
+    })
+    .join()
+    .expect_err("the worker should have panicked");
+
+    assert!(!live.is_recovery_required(), "nothing live was changed yet");
+}
+
+#[test]
+fn a_restore_worker_finishing_normally_leaves_the_store_usable() {
+    let live = ConversationStore::initialize(tests::test_database_path())
+        .expect("live storage should initialize");
+    let safety_path = live.path.with_file_name("bottie-pre-restore.sqlite3");
+    fs::write(&safety_path, b"safety copy").expect("safety copy should be written");
+
+    drop(live.pause_if_unwinding(&safety_path));
+
+    assert!(!live.is_recovery_required());
+}

@@ -102,6 +102,7 @@ impl ConversationStore {
     }
 
     /// Pauses normal conversation access until a restore succeeds, as a corrupt store at startup does.
+    /// The pause is in memory only, so a relaunch lifts it (#277).
     ///
     /// Use when the live store's contents are unknown: `open()` then refuses connections, so nothing
     /// (chat, background workers, automatic backups) can build on half-restored data (#274, #275).
@@ -109,9 +110,20 @@ impl ConversationStore {
         self.recovery_required.store(true, Ordering::Release);
     }
 
+    /// Returns a guard that pauses the store if the restore worker unwinds once the safety copy exists (#275).
+    ///
+    /// Declare it after the background-worker pause guards: it drops first, so the store is paused before
+    /// they resume. Without a safety copy nothing live was changed yet, so the store stays usable.
+    pub(crate) fn pause_if_unwinding<'a>(&'a self, safety_copy: &'a Path) -> PauseIfUnwinding<'a> {
+        PauseIfUnwinding {
+            store: self,
+            safety_copy,
+        }
+    }
+
     /// Passes a restore result through, pausing the store first when its rollback failed (#274).
     ///
-    /// A failed rollback can leave part of the backup in the live store; only restoring the safety copy fixes that.
+    /// A failed rollback can leave part of the backup in the live store; only the safety copy holds the pre-restore data.
     pub(super) fn require_recovery_after_failed_rollback<T>(
         &self,
         result: Result<T, StorageError>,
@@ -180,7 +192,16 @@ impl ConversationStore {
         remove_database_files(&replacement);
         let _ = fs::remove_dir_all(&attachment_staging);
         let _ = fs::remove_dir_all(&generated_asset_staging);
-        result
+        // Removes the folder only when nothing is preserved in it, e.g. after a clean put-back.
+        let _ = fs::remove_dir(preservation);
+        // Shared restore steps report a kept "pre-restore safety copy", which recovery never makes.
+        result.map_err(|error| {
+            if error == StorageError::restore() {
+                StorageError::recovery_failed()
+            } else {
+                error
+            }
+        })
     }
 
     /// Builds the replacement independently, preserves the damaged bundle, and installs atomically by rename.
@@ -262,6 +283,20 @@ impl ConversationStore {
     }
 }
 
+/// Pauses its store when dropped during a panic after the safety copy was written; see `pause_if_unwinding`.
+pub(crate) struct PauseIfUnwinding<'a> {
+    store: &'a ConversationStore,
+    safety_copy: &'a Path,
+}
+
+impl Drop for PauseIfUnwinding<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() && self.safety_copy.exists() {
+            self.store.require_recovery();
+        }
+    }
+}
+
 /// Checks an existing database without mutating it and classifies only SQLite corruption failures.
 fn existing_store_is_corrupt(path: &Path) -> Result<bool, StorageError> {
     if !path.exists() || fs::metadata(path)?.len() == 0 {
@@ -324,10 +359,7 @@ fn preserve_database_bundle(
         }
         moved.push((source, destination));
     }
-    if moved.is_empty() {
-        let _ = fs::remove_dir(preservation);
-        return Err(StorageError::recovery_preservation());
-    }
+    // An empty bundle means an earlier failed put-back (#276) stranded it; a retry must still work.
     Ok(moved)
 }
 

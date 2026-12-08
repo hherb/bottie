@@ -1191,8 +1191,8 @@ export class PageState {
    * Restores a backup chosen in Settings. If the data was replaced but reloading it failed, the
    * pre-restore conversation is cleared from view: it may not exist in the restored data, and showing
    * it would pass it off as the restored state (#260). A cancelled restore keeps the current view. A failed
-   * restore whose rollback also failed pauses the store natively, so re-reading the status shows the recovery
-   * screen (#274).
+   * restore re-reads the status, since a failed rollback or a stopped worker pauses the store natively and the
+   * recovery screen must show (#274, #275).
    */
   async restoreBackup(): Promise<void> {
     const messages = await this.history.restoreBackup();

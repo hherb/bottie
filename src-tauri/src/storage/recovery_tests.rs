@@ -267,3 +267,52 @@ fn recovery_rollback_failure_message_points_to_the_damaged_data_folder() {
     assert_ne!(error, StorageError::restore());
     assert_ne!(error, StorageError::restore_rollback_failed());
 }
+
+#[test]
+fn recovery_retry_works_when_a_failed_put_back_left_the_live_path_empty() {
+    let backup = tests::test_database_path();
+    let source = ConversationStore::initialize(backup.clone()).expect("backup should initialize");
+    source
+        .create_conversation("Backed up")
+        .expect("conversation should be created");
+    drop(source);
+    let live_path = tests::test_database_path();
+    fs::write(&live_path, b"damaged live store").expect("live store should be corrupted");
+    let startup = ConversationStore::initialize_for_app(live_path.clone())
+        .expect("corruption should become a recoverable startup state");
+    // A failed put-back (#276) strands the damaged files in their folder and leaves nothing here.
+    fs::remove_file(&live_path).expect("damaged file should be moved away");
+    let preservation = startup
+        .store
+        .restore_preservation_path()
+        .expect("a damaged-data folder should be chosen");
+
+    startup
+        .store
+        .restore_from(&backup, &preservation)
+        .expect("retrying in the same session must not dead-end");
+
+    let titles: Vec<_> = startup
+        .store
+        .list_conversations()
+        .expect("conversation access should resume")
+        .into_iter()
+        .map(|conversation| conversation.title)
+        .collect();
+    assert_eq!(titles, ["Backed up"]);
+}
+
+#[test]
+fn recovery_failures_never_claim_a_pre_restore_safety_copy() {
+    // Recovery preserves the damaged files instead of writing a safety copy.
+    for error in [
+        StorageError::recovery_failed(),
+        StorageError::recovery_rollback_failed(),
+    ] {
+        assert!(!error.message.contains("safety copy"), "{}", error.message);
+        assert!(
+            !error.message.contains("Relaunch"),
+            "a relaunch would start an empty store"
+        );
+    }
+}

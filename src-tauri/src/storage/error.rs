@@ -184,13 +184,31 @@ impl StorageError {
         }
     }
 
+    /// Creates a recovery failure that left the damaged data in place; recovery makes no pre-restore safety copy.
+    pub(crate) fn recovery_failed() -> Self {
+        Self {
+            code: "internal",
+            message: "Bottie could not restore the local data backup. The damaged data was left as it was.".into(),
+        }
+    }
+
+    /// Creates a failure for a restore that stopped unexpectedly without changing the live store, or after finishing.
+    pub(crate) fn restore_interrupted() -> Self {
+        Self {
+            code: "internal",
+            message: "Bottie's restore stopped unexpectedly. Your local data is either unchanged or fully restored; \
+                      check your conversations before restoring again."
+                .into(),
+        }
+    }
+
     /// Creates a failure for a corrupt-store recovery that could not put the moved damaged files back (#276),
     /// so the live database path may be empty or hold only part of the damaged bundle.
     pub(crate) fn recovery_rollback_failed() -> Self {
         Self {
             code: "internal",
             message: "Bottie could not restore the local data backup, and could not put the damaged data files back. \
-                      They are kept in the damaged-data folder; do not delete it. Relaunch Bottie, then restore a backup."
+                      They are kept in the damaged-data folder; do not delete it. Restore a backup again before using Bottie further."
                 .into(),
         }
     }

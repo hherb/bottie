@@ -7,8 +7,8 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use super::outcomes::{
     BackupOutcome, RestoreOutcome, cancelled_backup, cancelled_restore, leaf_name,
-    recovery_rollback_failed_detail, restored, rollback_failed_detail, saved_backup,
-    skipped_files_detail,
+    panicked_restore_error, recovery_rollback_failed_detail, restored, rollback_failed_detail,
+    saved_backup, skipped_files_detail,
 };
 use crate::{
     AppState,
@@ -129,12 +129,18 @@ pub(crate) async fn restore_conversation_store(
     let worker = tauri::async_runtime::spawn_blocking(move || {
         let _processing_pause = attachment_processing.pause()?;
         let _semantic_pause = semantic_indexing.pause()?;
-        let skipped = conversations.restore_from(&restore_path, &worker_safety_path)?;
+        let skipped = {
+            // Scoped to the restore itself: a later panic must not pause a finished restore.
+            let _unwinding = conversations.pause_if_unwinding(&worker_safety_path);
+            conversations.restore_from(&restore_path, &worker_safety_path)?
+        };
         Ok::<_, StorageError>((skipped, conversations.missing_content_files()))
     });
     let restore = match worker.await {
         Ok(restore) => restore,
-        Err(panic) => Err(restore_worker_panicked(&state, &panic, recovery_required).await),
+        Err(panic) => {
+            Err(restore_worker_panicked(&state, &panic, recovery_required, &safety_path).await)
+        }
     };
     record_rollback_failure(&state, &restore, &safety_path).await;
     let (safety_copy_skipped, missing_files) = restore?;
@@ -202,8 +208,8 @@ pub(crate) async fn restore_latest_automatic_backup(
     });
     let restore = match worker.await {
         Ok(restore) => restore,
-        // This command only runs while the store needs recovery.
-        Err(panic) => Err(restore_worker_panicked(&state, &panic, true).await),
+        // This command only runs while the store needs recovery, which already keeps it paused.
+        Err(panic) => Err(restore_worker_panicked(&state, &panic, true, &preservation).await),
     };
     record_rollback_failure(&state, &restore, &preservation).await;
     let missing_files = restore?;
@@ -232,13 +238,14 @@ async fn ensure_no_active_generation(state: &AppState) -> Result<IdleGeneration<
 
 /// Handles a restore worker that panicked instead of returning (#275).
 ///
-/// It may have stopped between changing the live store and putting it back, so the store's state is
-/// unknown. The store is paused for recovery and the error says the rollback failed, never that the
-/// data was kept. `recovering` is whether this was already a corrupt-store recovery.
+/// The worker's `pause_if_unwinding` guard already paused the store if the live data may have changed;
+/// the error claims only what that state shows. `recovering` is whether this was already a corrupt-store
+/// recovery, and `preservation` the safety copy or damaged-data folder.
 async fn restore_worker_panicked(
     state: &AppState,
     panic: &tauri::Error,
     recovering: bool,
+    preservation: &Path,
 ) -> StorageError {
     record_diagnostic(
         &state.diagnostics,
@@ -248,12 +255,13 @@ async fn restore_worker_panicked(
         Some(&panic.to_string()),
     )
     .await;
-    state.conversations.require_recovery();
-    if recovering {
-        StorageError::recovery_rollback_failed()
-    } else {
-        StorageError::restore_rollback_failed()
-    }
+    let preserved =
+        std::fs::read_dir(preservation).is_ok_and(|mut entries| entries.next().is_some());
+    panicked_restore_error(
+        state.conversations.is_recovery_required(),
+        recovering,
+        preserved,
+    )
 }
 
 /// Records an `error` diagnostic naming the copy that holds the user's data when a restore could not
