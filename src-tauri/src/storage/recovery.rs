@@ -17,12 +17,14 @@ use super::{
     automatic_backup::{automatic_backup_directory, managed_backups},
     backup::{
         copy_database, remove_database_files, remove_database_files_checked, remove_dir_checked,
-        restore_staging_path, validate_restore_source,
+        restore_staging_path, safety_copy_timestamp_ms, validate_restore_source,
     },
     fault_seam::{Fault, injected},
     now_ms,
     portable_backup::{extract_portable_payload, strip_portable_payload},
-    recovery_marker::{recovery_marker_exists, remove_recovery_marker, write_recovery_marker},
+    recovery_marker::{
+        marked_safety_copy, recovery_marker_exists, remove_recovery_marker, write_recovery_marker,
+    },
 };
 
 const DAMAGED_STORE_DIRECTORY_PREFIX: &str = "bottie-damaged-data";
@@ -45,7 +47,7 @@ pub(crate) struct StorageStartup {
 pub(crate) enum StorageRecoveryState {
     /// The conversation store passed startup integrity and is available normally.
     Ready,
-    /// SQLite reported corruption and only native recovery actions are available.
+    /// SQLite reported corruption, or a restore did not finish, and only native recovery actions are available.
     RecoveryRequired,
 }
 
@@ -55,9 +57,10 @@ pub(crate) enum StorageRecoveryState {
 pub(crate) struct StorageRecoveryStatus {
     /// Current conversation-store availability.
     pub(crate) state: StorageRecoveryState,
-    /// Number of valid automatic snapshots Bottie can restore without a file picker.
+    /// Number of valid recovery points Bottie can restore without a file picker: automatic snapshots, plus the safety
+    /// copy of a restore that did not finish (#283). The name predates the safety copy.
     pub(crate) automatic_backup_count: usize,
-    /// Creation timestamp of the newest valid automatic snapshot, when one exists.
+    /// Creation timestamp of the newest valid recovery point, when one exists.
     pub(crate) latest_automatic_backup_at_ms: Option<i64>,
 }
 
@@ -99,7 +102,7 @@ impl ConversationStore {
             });
         }
         // An unreadable folder shows as no snapshots here; startup records why via the folder warning (#228).
-        let backups = self.valid_automatic_backups().unwrap_or_default();
+        let backups = self.recovery_points().unwrap_or_default();
         Ok(StorageRecoveryStatus {
             state: StorageRecoveryState::RecoveryRequired,
             automatic_backup_count: backups.len(),
@@ -120,7 +123,7 @@ impl ConversationStore {
     /// the in-memory pause holds either way, and the restore commands report the gap through `recovery_pause_saved`.
     pub(crate) fn require_recovery(&self) {
         self.recovery_required.store(true, Ordering::Release);
-        let _ = write_recovery_marker(&self.path);
+        let _ = write_recovery_marker(&self.path, None);
     }
 
     /// Whether the recovery marker exists, so the next launch starts in recovery even if the database reads as healthy.
@@ -141,15 +144,20 @@ impl ConversationStore {
         }
     }
 
-    /// Passes a restore result through, pausing the store first when its rollback failed (#274).
+    /// Passes a restore result through, pausing the store when its rollback failed (#274), and otherwise clearing
+    /// the marker the restore wrote before changing the live store (#283).
     ///
     /// A failed rollback can leave part of the backup in the live store; only the safety copy holds the pre-restore data.
-    pub(super) fn require_recovery_after_failed_rollback<T>(
+    /// A marker that cannot be cleared makes the next launch ask for recovery; the command reports that mismatch
+    /// through `recovery_pause_saved`.
+    pub(super) fn settle_restore_pause<T>(
         &self,
         result: Result<T, StorageError>,
     ) -> Result<T, StorageError> {
         if matches!(&result, Err(error) if *error == StorageError::restore_rollback_failed()) {
             self.require_recovery();
+        } else {
+            let _ = remove_recovery_marker(&self.path);
         }
         result
     }
@@ -170,7 +178,7 @@ impl ConversationStore {
         )))
     }
 
-    /// Restores the newest verified automatic snapshot and returns its native creation timestamp.
+    /// Restores the newest verified recovery point (see `recovery_points`) and returns its native creation timestamp.
     pub(crate) fn restore_latest_automatic_backup(
         &self,
         preservation: &Path,
@@ -181,10 +189,10 @@ impl ConversationStore {
             ));
         }
         let (timestamp_ms, source) = self
-            .valid_automatic_backups()?
+            .recovery_points()?
             .into_iter()
             .next()
-            .ok_or_else(|| StorageError::invalid("No verified automatic backup is available."))?;
+            .ok_or_else(|| StorageError::invalid("No verified backup is available."))?;
         self.recover_corrupt_store(&source, preservation)?;
         Ok(timestamp_ms)
     }
@@ -304,18 +312,28 @@ impl ConversationStore {
         }
     }
 
-    /// Finds valid managed snapshots newest-first while ignoring malformed or corrupt lookalikes.
-    fn valid_automatic_backups(&self) -> Result<Vec<(i64, PathBuf)>, StorageError> {
+    /// Finds valid recovery points newest-first while ignoring malformed or corrupt lookalikes: the managed
+    /// automatic snapshots, plus the safety copy of a restore that did not finish, which the marker names (#283).
+    fn recovery_points(&self) -> Result<Vec<(i64, PathBuf)>, StorageError> {
+        let interrupted_restore = marked_safety_copy(&self.path).and_then(|path| {
+            let timestamp_ms = safety_copy_timestamp_ms(path.file_name()?.to_str()?)?;
+            Some((timestamp_ms, path))
+        });
         let directory = automatic_backup_directory(&self.path)?;
-        if !directory.exists() {
-            return Ok(Vec::new());
-        }
-        // Unreadable entries are skipped here; `automatic_backup_folder_warning` reports them at every startup.
-        let mut backups = managed_backups(&directory)?
-            .backups
+        let automatic = if directory.exists() {
+            // Unreadable entries are skipped here; `automatic_backup_folder_warning` reports them at every startup.
+            managed_backups(&directory)?
+                .backups
+                .into_iter()
+                .map(|backup| (backup.timestamp_ms, backup.path))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut backups = interrupted_restore
             .into_iter()
-            .filter(|backup| validate_restore_source(&backup.path).is_ok())
-            .map(|backup| (backup.timestamp_ms, backup.path))
+            .chain(automatic)
+            .filter(|(_, path)| validate_restore_source(path).is_ok())
             .collect::<Vec<_>>();
         backups.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
         Ok(backups)

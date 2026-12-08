@@ -172,7 +172,8 @@ pub(crate) async fn restore_conversation_store(
 }
 
 #[tauri::command]
-/// Restores the newest verified app-private automatic snapshot after native confirmation.
+/// Restores the newest verified recovery point (an automatic snapshot, or an unfinished restore's safety copy) after
+/// native confirmation.
 pub(crate) async fn restore_latest_automatic_backup(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -186,7 +187,7 @@ pub(crate) async fn restore_latest_automatic_backup(
     let confirmed = app
         .dialog()
         .message(
-            "Restore the latest verified automatic backup? Bottie will preserve the damaged database files first.",
+            "Restore the latest verified backup? Bottie will preserve the damaged database files first.",
         )
         .title("Recover Bottie local data")
         .kind(MessageDialogKind::Warning)
@@ -222,7 +223,7 @@ pub(crate) async fn restore_latest_automatic_backup(
     state.attachment_processing.wake();
     state.semantic_indexing.wake();
     Ok(restored(
-        "latest automatic backup".into(),
+        "latest verified backup".into(),
         &preservation,
         "Bottie preserved damaged data",
         missing_files,

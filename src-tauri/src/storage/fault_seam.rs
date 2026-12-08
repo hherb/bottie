@@ -21,6 +21,11 @@ pub(super) enum Fault {
     /// A checked removal (`remove_file_checked`, `remove_dir_checked`) reporting that its target stayed, as when
     /// a failed recovery cannot remove what it installed. The removal itself still runs.
     RemoveChecked,
+    /// Panics right after SQLite's restore changed the live database, standing in for a process killed mid-restore
+    /// (#283). Only meaningful without the command layer's unwind guard, as in the storage tests.
+    KillAfterLiveRestore,
+    /// Writing the recovery marker (`write_recovery_marker`).
+    WriteMarker,
 }
 
 #[cfg(test)]
@@ -37,11 +42,17 @@ pub(super) fn injected(fault: Fault) -> bool {
     false
 }
 
-/// Runs `body` with `faults` armed on this thread, then disarms them.
+/// Runs `body` with `faults` armed on this thread, then disarms them, also when `body` panics.
 #[cfg(test)]
 pub(super) fn with_faults<T>(faults: &[Fault], body: impl FnOnce() -> T) -> T {
+    /// Disarms on drop, so a panicking test leaves no fault armed for the next test on this thread.
+    struct Disarm;
+    impl Drop for Disarm {
+        fn drop(&mut self) {
+            ARMED.with(|armed| armed.borrow_mut().clear());
+        }
+    }
     ARMED.with(|armed| armed.borrow_mut().extend_from_slice(faults));
-    let result = body();
-    ARMED.with(|armed| armed.borrow_mut().clear());
-    result
+    let _disarm = Disarm;
+    body()
 }

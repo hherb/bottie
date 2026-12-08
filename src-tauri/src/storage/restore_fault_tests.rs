@@ -285,7 +285,7 @@ fn a_marker_pauses_a_healthy_database_at_startup() {
     // The half-restored case (#274): SQLite reads the file as healthy, but its contents are unknown.
     let path = tests::test_database_path();
     ConversationStore::initialize(path.clone()).expect("storage should initialize");
-    recovery_marker::write_recovery_marker(&path).expect("marker should be written");
+    recovery_marker::write_recovery_marker(&path, None).expect("marker should be written");
 
     let startup = ConversationStore::initialize_for_app(path).expect("startup should succeed");
 
@@ -361,4 +361,80 @@ fn a_pause_that_cannot_be_saved_still_pauses_and_reads_as_unsaved() {
         !store.recovery_pause_saved(),
         "#277: the restore commands warn from this mismatch"
     );
+}
+
+#[test]
+fn a_restore_killed_after_changing_the_live_store_relaunches_into_recovery_with_the_safety_copy() {
+    let (live, backup) = live_store_and_backup();
+    let safety = live.pre_restore_backup_path().expect("safety path");
+
+    // A panic with no unwind guard at this layer stands in for a kill: nothing after it runs (#283).
+    let killed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        with_faults(&[Fault::KillAfterLiveRestore], || {
+            live.restore_from(&backup, &safety)
+        })
+    }));
+    assert!(killed.is_err(), "the restore should stop part-way");
+    assert_eq!(
+        titles(&live),
+        ["Backed up"],
+        "the live store is half-restored"
+    );
+
+    let relaunched = ConversationStore::initialize_for_app(live.path.clone())
+        .expect("a half-restored store should start in recovery");
+    assert!(
+        relaunched.recovery_required,
+        "#283: it must not open as healthy"
+    );
+    let status = relaunched
+        .store
+        .recovery_status()
+        .expect("status should read");
+    assert_eq!(
+        status.automatic_backup_count, 1,
+        "the safety copy is offered"
+    );
+    let preservation = relaunched
+        .store
+        .restore_preservation_path()
+        .expect("damaged-data folder");
+    relaunched
+        .store
+        .restore_latest_automatic_backup(&preservation)
+        .expect("the safety copy should restore");
+    assert_eq!(
+        titles(&relaunched.store),
+        ["Live"],
+        "the pre-restore data is back"
+    );
+    assert!(!recovery_marker_exists(&live.path));
+}
+
+#[test]
+fn a_restore_that_completes_leaves_no_marker() {
+    let (live, backup) = live_store_and_backup();
+    let safety = live.pre_restore_backup_path().expect("safety path");
+
+    live.restore_from(&backup, &safety)
+        .expect("restore should succeed");
+
+    assert_eq!(titles(&live), ["Backed up"]);
+    assert!(!recovery_marker_exists(&live.path));
+}
+
+#[test]
+fn a_restore_that_cannot_save_its_marker_changes_nothing() {
+    let (live, backup) = live_store_and_backup();
+    let safety = live.pre_restore_backup_path().expect("safety path");
+
+    let error = with_faults(&[Fault::WriteMarker], || {
+        live.restore_from(&backup, &safety)
+    })
+    .expect_err("an unguarded restore must not start");
+
+    assert_eq!(error, StorageError::restore());
+    assert!(!live.is_recovery_required());
+    assert!(!recovery_marker_exists(&live.path));
+    assert_eq!(titles(&live), ["Live"]);
 }

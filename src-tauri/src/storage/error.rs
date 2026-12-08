@@ -245,7 +245,7 @@ impl StorageError {
     pub(crate) fn no_automatic_backup() -> Self {
         Self {
             code: "invalid_request",
-            message: "No verified automatic backup is available.".into(),
+            message: "No verified backup is available.".into(),
         }
     }
 }

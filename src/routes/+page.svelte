@@ -11,6 +11,7 @@
   import PythonApproval from "$lib/PythonApproval.svelte";
   import Sidebar from "$lib/Sidebar.svelte";
   import StorageRecovery from "$lib/StorageRecovery.svelte";
+  import StorageStartup from "$lib/StorageStartup.svelte";
   import { composerAttachmentNote } from "$lib/chat";
   import { createAppearanceController, type AppearanceController, type AppearancePreferences } from "$lib/appearance";
   import { webSearchProviderName } from "$lib/presentation";
@@ -213,7 +214,7 @@
 </svelte:head>
 
 {#if state.recovery.status === null}
-  <main class="storage-startup" aria-label="Checking local data">Checking local data…</main>
+  <StorageStartup error={state.recovery.startupError} />
 {:else if state.recovery.status.state === "recovery_required"}
   <StorageRecovery
     automaticBackupCount={state.recovery.status.automaticBackupCount}

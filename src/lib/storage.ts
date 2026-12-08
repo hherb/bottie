@@ -374,7 +374,7 @@ export async function getStorageRecoveryStatus(): Promise<StorageRecoveryStatus>
   return invoke<StorageRecoveryStatus>("get_storage_recovery_status");
 }
 
-/** Restores the newest verified app-private automatic backup through native confirmation. */
+/** Restores the newest verified recovery point (automatic snapshot or unfinished restore's safety copy) natively. */
 export async function restoreLatestAutomaticBackup(): Promise<RestoreOutcome> {
   if (!isTauri()) throw unavailableInBrowser();
   return invoke<RestoreOutcome>("restore_latest_automatic_backup");

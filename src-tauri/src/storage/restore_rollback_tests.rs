@@ -182,9 +182,7 @@ fn failed_rollback_pauses_the_store_for_recovery() {
     let live = ConversationStore::initialize(tests::test_database_path())
         .expect("live storage should initialize");
 
-    let result = live.require_recovery_after_failed_rollback(Err::<(), _>(
-        StorageError::restore_rollback_failed(),
-    ));
+    let result = live.settle_restore_pause(Err::<(), _>(StorageError::restore_rollback_failed()));
 
     assert_eq!(result, Err(StorageError::restore_rollback_failed()));
     assert!(live.is_recovery_required());
@@ -199,7 +197,7 @@ fn plain_restore_failure_leaves_the_store_usable() {
     let live = ConversationStore::initialize(tests::test_database_path())
         .expect("live storage should initialize");
 
-    let result = live.require_recovery_after_failed_rollback(Err::<(), _>(StorageError::restore()));
+    let result = live.settle_restore_pause(Err::<(), _>(StorageError::restore()));
 
     assert_eq!(result, Err(StorageError::restore()));
     assert!(!live.is_recovery_required());

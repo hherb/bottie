@@ -16,6 +16,7 @@ use super::portable_backup::{
     omitted_file_count, strip_portable_payload, strip_portable_payload_from_connection,
     validate_portable_payload,
 };
+use super::recovery_marker::write_recovery_marker;
 use super::staging_sweep::{StagingSweep, remove_stale_staging_files, stale_staging_cutoff};
 use super::{CURRENT_SCHEMA_VERSION, ConversationStore, StorageError, now_ms};
 
@@ -154,7 +155,7 @@ impl ConversationStore {
         remove_database_files(&staging);
         let _ = fs::remove_dir_all(&attachment_staging);
         let _ = fs::remove_dir_all(&generated_asset_staging);
-        self.require_recovery_after_failed_rollback(restore_result)
+        self.settle_restore_pause(restore_result)
     }
 
     /// Migrates an isolated copy before changing the live store, then restores it through SQLite's backup API.
@@ -176,6 +177,10 @@ impl ConversationStore {
         let safety_copy_skipped = self
             .backup_to(safety_copy)
             .map_err(|_| StorageError::restore_safety_copy())?;
+        // From here the live store changes. The marker, naming the safety copy, makes a process killed before
+        // `settle_restore_pause` relaunch into recovery that offers this copy (#283). Without it, nothing starts.
+        write_recovery_marker(&self.path, Some(safety_copy))
+            .map_err(|_| StorageError::restore())?;
         let attachment_rollback = if has_portable_payload {
             Some(install_attachment_staging(
                 attachment_staging,
@@ -206,10 +211,12 @@ impl ConversationStore {
                 return Err(StorageError::restore());
             }
         };
-        if injected(Fault::LiveRestore)
-            || live.restore(MAIN_DB, staging, None::<fn(_)>).is_err()
-            || validate_live_restore(&live).is_err()
-        {
+        let live_restored =
+            !injected(Fault::LiveRestore) && live.restore(MAIN_DB, staging, None::<fn(_)>).is_ok();
+        if injected(Fault::KillAfterLiveRestore) {
+            panic!("injected kill after the live restore");
+        }
+        if !live_restored || validate_live_restore(&live).is_err() {
             let database_rolled_back = roll_back_live_database(&mut live, safety_copy);
             let roots_rolled_back = self.roll_back_attachment_roots(
                 attachment_rollback.as_deref(),
@@ -244,6 +251,19 @@ impl ConversationStore {
         });
         generated.and(attachments)
     }
+}
+
+/// The creation time a safety copy's file name carries (`bottie-pre-restore-<ms>-<uuid>.sqlite3`), or `None` for any
+/// other name, so a marker can only ever point recovery at a safety copy.
+pub(super) fn safety_copy_timestamp_ms(file_name: &str) -> Option<i64> {
+    let rest = file_name
+        .strip_prefix(PRE_RESTORE_FILE_PREFIX)?
+        .strip_prefix('-')?;
+    rest.strip_suffix(".sqlite3")?
+        .split_once('-')?
+        .0
+        .parse()
+        .ok()
 }
 
 /// Returns whether two existing paths resolve to the same filesystem entry.
