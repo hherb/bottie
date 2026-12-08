@@ -184,6 +184,17 @@ impl StorageError {
         }
     }
 
+    /// Creates a failure for a corrupt-store recovery that could not put the moved damaged files back (#276),
+    /// so the live database path may be empty or hold only part of the damaged bundle.
+    pub(crate) fn recovery_rollback_failed() -> Self {
+        Self {
+            code: "internal",
+            message: "Bottie could not restore the local data backup, and could not put the damaged data files back. \
+                      They are kept in the damaged-data folder; do not delete it. Relaunch Bottie, then restore a backup."
+                .into(),
+        }
+    }
+
     /// Creates a failure when Bottie cannot preserve live data before restore.
     pub(crate) fn restore_safety_copy() -> Self {
         Self {

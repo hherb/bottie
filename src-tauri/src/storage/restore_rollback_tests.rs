@@ -103,6 +103,8 @@ fn restore_that_fails_at_the_live_step_rolls_back_and_reports_a_plain_failure() 
         .expect_err("a page-size mismatch should fail the live restore");
 
     assert_eq!(error, StorageError::restore());
+    // The rollback worked, so the store stays usable (#274).
+    assert!(!live.is_recovery_required());
     let titles: Vec<_> = live
         .list_conversations()
         .expect("live conversations should list")
@@ -173,4 +175,66 @@ fn rollback_failure_message_points_to_the_safety_copy() {
     assert_eq!(error.code, "internal");
     assert!(error.message.contains("safety copy"));
     assert_ne!(error, StorageError::restore());
+}
+
+#[test]
+fn failed_rollback_pauses_the_store_for_recovery() {
+    let live = ConversationStore::initialize(tests::test_database_path())
+        .expect("live storage should initialize");
+
+    let result = live.require_recovery_after_failed_rollback(Err::<(), _>(
+        StorageError::restore_rollback_failed(),
+    ));
+
+    assert_eq!(result, Err(StorageError::restore_rollback_failed()));
+    assert!(live.is_recovery_required());
+    let error = live
+        .list_conversations()
+        .expect_err("a half-restored store must not hand out connections (#274)");
+    assert_eq!(error.code, "recovery_required");
+}
+
+#[test]
+fn plain_restore_failure_leaves_the_store_usable() {
+    let live = ConversationStore::initialize(tests::test_database_path())
+        .expect("live storage should initialize");
+
+    let result = live.require_recovery_after_failed_rollback(Err::<(), _>(StorageError::restore()));
+
+    assert_eq!(result, Err(StorageError::restore()));
+    assert!(!live.is_recovery_required());
+    live.list_conversations()
+        .expect("a rolled-back store stays usable");
+}
+
+#[test]
+fn restoring_the_safety_copy_resumes_a_store_paused_after_a_failed_rollback() {
+    let live = ConversationStore::initialize(tests::test_database_path())
+        .expect("live storage should initialize");
+    live.create_conversation("Keep this conversation")
+        .expect("live conversation should be created");
+    let safety_path = live.path.with_file_name("bottie-pre-restore.sqlite3");
+    live.backup_to(&safety_path)
+        .expect("safety copy should be written");
+    live.create_conversation("Half-restored data")
+        .expect("half-restored conversation should be created");
+    live.require_recovery();
+    let preservation = live
+        .restore_preservation_path()
+        .expect("a damaged-data folder should be chosen");
+
+    live.restore_from(&safety_path, &preservation)
+        .expect("the safety copy should restore through recovery");
+
+    assert!(!live.is_recovery_required());
+    let titles: Vec<_> = live
+        .list_conversations()
+        .expect("restored conversations should list")
+        .into_iter()
+        .map(|conversation| conversation.title)
+        .collect();
+    assert_eq!(titles, ["Keep this conversation"]);
+    // The half-restored bundle is kept, not deleted, in case the user needs it.
+    let live_name = live.path.file_name().expect("live path should name a file");
+    assert!(preservation.join(live_name).exists());
 }

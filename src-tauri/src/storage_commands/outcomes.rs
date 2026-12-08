@@ -110,6 +110,14 @@ pub(super) fn rollback_failed_detail(safety_path: &Path) -> String {
     )
 }
 
+/// Path-free diagnostic detail naming the damaged-data folder after a recovery could not put its files back (#276).
+pub(super) fn recovery_rollback_failed_detail(preservation: &Path) -> String {
+    format!(
+        "The damaged data files are kept in {}; do not delete that folder. Relaunch Bottie, then restore a backup",
+        leaf_name(preservation, "damaged-data folder")
+    )
+}
+
 /// Builds the neutral outcome shared by restore picker and confirmation cancellation.
 pub(super) fn cancelled_restore() -> RestoreOutcome {
     RestoreOutcome {
@@ -268,6 +276,16 @@ mod tests {
         ));
 
         assert!(detail.contains("bottie-pre-restore-20261207.sqlite3"));
+        assert!(!detail.contains("/Users/alice"));
+    }
+
+    #[test]
+    fn recovery_rollback_failed_detail_names_the_folder_without_its_parent() {
+        let detail = recovery_rollback_failed_detail(Path::new(
+            "/Users/alice/Library/bottie/bottie-damaged-data-20261208-abc",
+        ));
+
+        assert!(detail.contains("bottie-damaged-data-20261208-abc"));
         assert!(!detail.contains("/Users/alice"));
     }
 
