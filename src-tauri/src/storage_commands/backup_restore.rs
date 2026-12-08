@@ -5,7 +5,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use super::outcomes::{
     BackupOutcome, RestoreOutcome, cancelled_backup, cancelled_restore, leaf_name, restored,
-    saved_backup, skipped_files_detail,
+    rollback_failed_detail, saved_backup, skipped_files_detail,
 };
 use crate::{
     AppState,
@@ -123,14 +123,26 @@ pub(crate) async fn restore_conversation_store(
     let safety_path = conversations.restore_preservation_path()?;
     let restore_path = path.clone();
     let worker_safety_path = safety_path.clone();
-    let (safety_copy_skipped, missing_files) = tauri::async_runtime::spawn_blocking(move || {
+    let restore = tauri::async_runtime::spawn_blocking(move || {
         let _processing_pause = attachment_processing.pause()?;
         let _semantic_pause = semantic_indexing.pause()?;
         let skipped = conversations.restore_from(&restore_path, &worker_safety_path)?;
         Ok::<_, StorageError>((skipped, conversations.missing_content_files()))
     })
     .await
-    .map_err(|_| StorageError::restore())??;
+    .map_err(|_| StorageError::restore())?;
+    if matches!(&restore, Err(error) if *error == StorageError::restore_rollback_failed()) {
+        // The live store may now hold part of the backup; the safety copy is the only intact copy (#272).
+        record_diagnostic(
+            &state.diagnostics,
+            "error",
+            "Restore failed and its rollback failed",
+            None,
+            Some(&rollback_failed_detail(&safety_path)),
+        )
+        .await;
+    }
+    let (safety_copy_skipped, missing_files) = restore?;
     if let Some(detail) = skipped_files_detail(safety_copy_skipped) {
         record_diagnostic(
             &state.diagnostics,

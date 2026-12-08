@@ -1,19 +1,19 @@
 # Bottie handover
 
-Last verified: 2026-12-07 (branch `fix/issue-269-safety-copy-skipped`).
+Last verified: 2026-12-07 (branch `fix/issue-272-rollback-failure`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-07, PRs up to #270 (version 0.10.0, macOS DMG pre-release) are merged;
-   the #269 fix is in review on `fix/issue-269-safety-copy-skipped`. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-07, PRs up to #271 (#269) are merged; the #272 fix is in review on
+   `fix/issue-272-rollback-failure`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #240 (voice test gaps), #247, #261 (split `page-state`/`conversation-state`), #272 (failed restore
-   rollback discarded) and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet".
+   Doable here: #240 (voice test gaps), #247, #261 (split `page-state`/`conversation-state`) and the follow-up audit
+   in `FIX_BOTTIE.md` "Not audited yet".
    #226's last bullet (spawners outside `SPAWN_LOCK`) is only worth doing if it shows up in practice.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
@@ -32,6 +32,14 @@ Last verified: 2026-12-07 (branch `fix/issue-269-safety-copy-skipped`).
        bytes, so rerun both DGX rebuilds and closures before relying on that evidence.
 
 ## Audit fixes done
+
+2026-12-07 (#272): a failed restore's rollback is no longer discarded. `roll_back_live_database` (in
+`storage/backup.rs`) opens the safety copy read-only, since `Connection::restore` would create a missing copy and
+roll back to an empty database. Any rollback failure returns `StorageError::restore_rollback_failed`, whose message
+points to the safety copy, and the command records an `error` diagnostic naming the file
+(`rollback_failed_detail`). The attachment and generated-asset root rollbacks (`rollback_attachment_install`,
+`install_attachment_staging`'s put-back) now report a failed put-back the same way. Follow-ups: #274 (block use of
+the half-restored store), #275 (worker panic), #276 (corrupt-store recovery put-back).
 
 2026-12-07 (#269): `restore_from` returns the pre-restore safety copy's `SkippedFiles` (none for a corrupt-store
 recovery). `RestoreOutcome` adds `safetyCopyMissingFiles`/`safetyCopyDamagedFiles`, the command records a `warn`
@@ -159,9 +167,9 @@ and git history.
 
 ## Validation (2026-12-07)
 
-- Rust: `cargo test` passes 941 library tests (42 ignored; the feature build was not rerun) plus the
-  updater, adapter and transport suites. `cargo fmt` is clean. `cargo clippy --all-targets` prints 71 `warning:` lines,
-  the same as `main` (style lints, none new).
+- Rust: `cargo test` passes 949 library tests (42 ignored; the feature build was not rerun) plus the
+  updater, adapter and transport suites. `cargo fmt` is clean. `cargo clippy --all-targets` prints 70 `warning:` lines
+  (style lints, none new; one fixed in `backup.rs`).
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1226),
   `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `page-state.svelte.ts` (1222),
   `conversation-state.svelte.ts` (592), `storage.ts` (575), `ProviderSettingsDialog.svelte` (539) and `+page.svelte`
