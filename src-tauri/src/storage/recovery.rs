@@ -101,6 +101,39 @@ impl ConversationStore {
         self.recovery_required.load(Ordering::Acquire)
     }
 
+    /// Pauses normal conversation access until a restore succeeds, as a corrupt store at startup does.
+    /// The pause is in memory only, so a relaunch lifts it (#277).
+    ///
+    /// Use when the live store's contents are unknown: `open()` then refuses connections, so nothing
+    /// (chat, background workers, automatic backups) can build on half-restored data (#274, #275).
+    pub(crate) fn require_recovery(&self) {
+        self.recovery_required.store(true, Ordering::Release);
+    }
+
+    /// Returns a guard that pauses the store if the restore worker unwinds once the safety copy exists (#275).
+    ///
+    /// Declare it after the background-worker pause guards: it drops first, so the store is paused before
+    /// they resume. Without a safety copy nothing live was changed yet, so the store stays usable.
+    pub(crate) fn pause_if_unwinding<'a>(&'a self, safety_copy: &'a Path) -> PauseIfUnwinding<'a> {
+        PauseIfUnwinding {
+            store: self,
+            safety_copy,
+        }
+    }
+
+    /// Passes a restore result through, pausing the store first when its rollback failed (#274).
+    ///
+    /// A failed rollback can leave part of the backup in the live store; only the safety copy holds the pre-restore data.
+    pub(super) fn require_recovery_after_failed_rollback<T>(
+        &self,
+        result: Result<T, StorageError>,
+    ) -> Result<T, StorageError> {
+        if matches!(&result, Err(error) if *error == StorageError::restore_rollback_failed()) {
+            self.require_recovery();
+        }
+        result
+    }
+
     /// Chooses an application-private preservation target appropriate to the store state.
     pub(crate) fn restore_preservation_path(&self) -> Result<PathBuf, StorageError> {
         if !self.recovery_required.load(Ordering::Acquire) {
@@ -159,7 +192,16 @@ impl ConversationStore {
         remove_database_files(&replacement);
         let _ = fs::remove_dir_all(&attachment_staging);
         let _ = fs::remove_dir_all(&generated_asset_staging);
-        result
+        // Removes the folder only when nothing is preserved in it, e.g. after a clean put-back.
+        let _ = fs::remove_dir(preservation);
+        // Shared restore steps report a kept "pre-restore safety copy", which recovery never makes.
+        result.map_err(|error| {
+            if error == StorageError::restore() {
+                StorageError::recovery_failed()
+            } else {
+                error
+            }
+        })
     }
 
     /// Builds the replacement independently, preserves the damaged bundle, and installs atomically by rename.
@@ -190,12 +232,12 @@ impl ConversationStore {
             preserve_content_root(&self.path, preservation, "generated-assets", &mut moved)?;
         }
         if fs::rename(replacement, &self.path).is_err() {
-            rollback_preserved_bundle(&moved);
+            rollback_preserved_bundle(&moved)?;
             return Err(StorageError::restore());
         }
         if has_portable_payload && fs::rename(attachment_staging, self.attachment_root()).is_err() {
             remove_database_files(&self.path);
-            rollback_preserved_bundle(&moved);
+            rollback_preserved_bundle(&moved)?;
             return Err(StorageError::restore());
         }
         if has_generated_asset_payload
@@ -205,7 +247,7 @@ impl ConversationStore {
             if has_portable_payload {
                 let _ = fs::remove_dir_all(self.attachment_root());
             }
-            rollback_preserved_bundle(&moved);
+            rollback_preserved_bundle(&moved)?;
             return Err(StorageError::restore());
         }
         if ConversationStore::initialize(self.path.clone()).is_err() {
@@ -216,7 +258,7 @@ impl ConversationStore {
             if has_generated_asset_payload {
                 let _ = fs::remove_dir_all(self.generated_asset_root());
             }
-            rollback_preserved_bundle(&moved);
+            rollback_preserved_bundle(&moved)?;
             return Err(StorageError::restore());
         }
         self.recovery_required.store(false, Ordering::Release);
@@ -238,6 +280,20 @@ impl ConversationStore {
             .collect::<Vec<_>>();
         backups.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
         Ok(backups)
+    }
+}
+
+/// Pauses its store when dropped during a panic after the safety copy was written; see `pause_if_unwinding`.
+pub(crate) struct PauseIfUnwinding<'a> {
+    store: &'a ConversationStore,
+    safety_copy: &'a Path,
+}
+
+impl Drop for PauseIfUnwinding<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() && self.safety_copy.exists() {
+            self.store.require_recovery();
+        }
     }
 }
 
@@ -297,23 +353,29 @@ fn preserve_database_bundle(
             .ok_or_else(StorageError::recovery_preservation)?;
         let destination = preservation.join(file_name);
         if fs::rename(&source, &destination).is_err() {
-            rollback_preserved_bundle(&moved);
+            rollback_preserved_bundle(&moved)?;
             let _ = fs::remove_dir(preservation);
             return Err(StorageError::recovery_preservation());
         }
         moved.push((source, destination));
     }
-    if moved.is_empty() {
-        let _ = fs::remove_dir(preservation);
-        return Err(StorageError::recovery_preservation());
-    }
+    // An empty bundle means an earlier failed put-back (#276) stranded it; a retry must still work.
     Ok(moved)
 }
 
 /// Restores a partially or fully preserved damaged bundle to its original filenames.
-fn rollback_preserved_bundle(moved: &[(PathBuf, PathBuf)]) {
+///
+/// Tries every file, newest move first, and fails if any stayed in the preservation folder: the
+/// live path may then be empty, which must not read as "nothing was replaced" (#276).
+pub(super) fn rollback_preserved_bundle(moved: &[(PathBuf, PathBuf)]) -> Result<(), StorageError> {
+    let mut all_put_back = true;
     for (source, destination) in moved.iter().rev() {
-        let _ = fs::rename(destination, source);
+        all_put_back &= fs::rename(destination, source).is_ok();
+    }
+    if all_put_back {
+        Ok(())
+    } else {
+        Err(StorageError::recovery_rollback_failed())
     }
 }
 
@@ -333,7 +395,7 @@ fn preserve_content_root(
     }
     let destination = preservation.join(directory_name);
     if fs::rename(&source, &destination).is_err() {
-        rollback_preserved_bundle(moved);
+        rollback_preserved_bundle(moved)?;
         let _ = fs::remove_dir(preservation);
         return Err(StorageError::recovery_preservation());
     }

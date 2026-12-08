@@ -1190,12 +1190,15 @@ export class PageState {
   /**
    * Restores a backup chosen in Settings. If the data was replaced but reloading it failed, the
    * pre-restore conversation is cleared from view: it may not exist in the restored data, and showing
-   * it would pass it off as the restored state (#260). A cancelled restore keeps the current view.
+   * it would pass it off as the restored state (#260). A cancelled restore keeps the current view. A failed
+   * restore re-reads the status, since a failed rollback or a stopped worker pauses the store natively and the
+   * recovery screen must show (#274, #275).
    */
   async restoreBackup(): Promise<void> {
     const messages = await this.history.restoreBackup();
     if (messages) this.messages = messages;
     else if (this.history.restoreReloadFailed) this.messages = [];
+    else if (this.history.backupFailed) await this.recovery.initialize();
   }
   /** Clears the active thread; its first submitted prompt creates durable storage. */
   async startNewChat(): Promise<void> {

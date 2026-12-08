@@ -153,7 +153,7 @@ impl ConversationStore {
         remove_database_files(&staging);
         let _ = fs::remove_dir_all(&attachment_staging);
         let _ = fs::remove_dir_all(&generated_asset_staging);
-        restore_result
+        self.require_recovery_after_failed_rollback(restore_result)
     }
 
     /// Migrates an isolated copy before changing the live store, then restores it through SQLite's backup API.

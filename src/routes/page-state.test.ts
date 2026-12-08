@@ -618,9 +618,24 @@ describe("PageState backup restore", () => {
     const state = new PageState();
     state.messages = stale;
     vi.spyOn(state.history, "restoreBackup").mockResolvedValue(null);
+    const recheck = vi.spyOn(state.recovery, "initialize").mockResolvedValue(true);
 
     await state.restoreBackup();
 
     expect(state.messages).toEqual(stale);
+    expect(recheck).not.toHaveBeenCalled();
+  });
+
+  it("re-checks recovery status after a failed restore, so a paused store shows the recovery screen (#274)", async () => {
+    const state = new PageState();
+    vi.spyOn(state.history, "restoreBackup").mockImplementation(async () => {
+      state.history.backupFailed = true;
+      return null;
+    });
+    const recheck = vi.spyOn(state.recovery, "initialize").mockResolvedValue(false);
+
+    await state.restoreBackup();
+
+    expect(recheck).toHaveBeenCalledOnce();
   });
 });

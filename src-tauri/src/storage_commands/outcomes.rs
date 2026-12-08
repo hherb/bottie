@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::storage::SkippedFiles;
+use crate::storage::{SkippedFiles, StorageError};
 
 /// Result of one native backup Save-dialog interaction without exposing a filesystem path.
 #[derive(Serialize)]
@@ -110,6 +110,31 @@ pub(super) fn rollback_failed_detail(safety_path: &Path) -> String {
     )
 }
 
+/// Path-free diagnostic detail naming the damaged-data folder after a recovery could not put its files back (#276).
+pub(super) fn recovery_rollback_failed_detail(preservation: &Path) -> String {
+    format!(
+        "The damaged data files are kept in {}; do not delete that folder. Restore a backup again before using Bottie further",
+        leaf_name(preservation, "damaged-data folder")
+    )
+}
+
+/// Chooses the error for a restore worker that panicked (#275), claiming only what the store state shows.
+///
+/// `paused` is whether the store now needs recovery, `recovering` whether it already did before the restore,
+/// and `preserved` whether the damaged-data folder holds moved files.
+pub(super) fn panicked_restore_error(
+    paused: bool,
+    recovering: bool,
+    preserved: bool,
+) -> StorageError {
+    match (paused, recovering, preserved) {
+        (false, _, _) => StorageError::restore_interrupted(),
+        (true, false, _) => StorageError::restore_rollback_failed(),
+        (true, true, true) => StorageError::recovery_rollback_failed(),
+        (true, true, false) => StorageError::recovery_failed(),
+    }
+}
+
 /// Builds the neutral outcome shared by restore picker and confirmation cancellation.
 pub(super) fn cancelled_restore() -> RestoreOutcome {
     RestoreOutcome {
@@ -163,7 +188,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::storage::StorageError;
 
     #[test]
     fn backup_and_restore_outcomes_serialize_only_leaf_metadata() {
@@ -268,6 +292,42 @@ mod tests {
         ));
 
         assert!(detail.contains("bottie-pre-restore-20261207.sqlite3"));
+        assert!(!detail.contains("/Users/alice"));
+    }
+
+    #[test]
+    fn a_panicked_restore_reports_only_what_is_known_about_the_live_store() {
+        // Paused, not recovering: the live store may hold part of the backup (#275).
+        assert_eq!(
+            panicked_restore_error(true, false, false),
+            StorageError::restore_rollback_failed()
+        );
+        // Recovering with damaged files moved away: they may not be back in place (#276).
+        assert_eq!(
+            panicked_restore_error(true, true, true),
+            StorageError::recovery_rollback_failed()
+        );
+        // Recovering with nothing moved yet: the damaged data is where it was.
+        assert_eq!(
+            panicked_restore_error(true, true, false),
+            StorageError::recovery_failed()
+        );
+        // Not paused: the store is either untouched or fully restored, never "rolled back".
+        for recovering in [false, true] {
+            assert_eq!(
+                panicked_restore_error(false, recovering, true),
+                StorageError::restore_interrupted()
+            );
+        }
+    }
+
+    #[test]
+    fn recovery_rollback_failed_detail_names_the_folder_without_its_parent() {
+        let detail = recovery_rollback_failed_detail(Path::new(
+            "/Users/alice/Library/bottie/bottie-damaged-data-20261208-abc",
+        ));
+
+        assert!(detail.contains("bottie-damaged-data-20261208-abc"));
         assert!(!detail.contains("/Users/alice"));
     }
 

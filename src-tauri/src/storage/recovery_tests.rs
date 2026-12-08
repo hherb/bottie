@@ -210,3 +210,109 @@ fn restoring_into_a_corrupt_store_reports_no_files_left_out_of_the_preserved_cop
         .list_conversations()
         .expect("conversation access should resume");
 }
+
+#[test]
+fn preserved_bundle_rollback_puts_every_file_back() {
+    let root = tests::test_database_path().with_file_name("put-back");
+    let preservation = root.join("bottie-damaged-data");
+    fs::create_dir_all(&preservation).expect("preservation folder should be created");
+    let moved = vec![
+        (
+            root.join("bottie.sqlite3"),
+            preservation.join("bottie.sqlite3"),
+        ),
+        (
+            root.join("bottie.sqlite3-wal"),
+            preservation.join("bottie.sqlite3-wal"),
+        ),
+    ];
+    for (_, destination) in &moved {
+        fs::write(destination, b"damaged").expect("preserved file should be written");
+    }
+
+    recovery::rollback_preserved_bundle(&moved).expect("put-back should succeed");
+
+    assert!(moved.iter().all(|(source, _)| source.exists()));
+}
+
+#[test]
+fn preserved_bundle_rollback_reports_a_failed_put_back_and_tries_the_rest() {
+    let root = tests::test_database_path().with_file_name("put-back");
+    let preservation = root.join("bottie-damaged-data");
+    fs::create_dir_all(&preservation).expect("preservation folder should be created");
+    let kept = (
+        root.join("bottie.sqlite3"),
+        preservation.join("bottie.sqlite3"),
+    );
+    fs::write(&kept.1, b"damaged").expect("preserved file should be written");
+    // Nothing at this destination, so its put-back rename fails, as a locked file would.
+    let lost = (
+        root.join("bottie.sqlite3-wal"),
+        preservation.join("bottie.sqlite3-wal"),
+    );
+
+    let error = recovery::rollback_preserved_bundle(&[kept.clone(), lost])
+        .expect_err("a failed put-back must not read as data left as it was (#276)");
+
+    assert_eq!(error, StorageError::recovery_rollback_failed());
+    assert!(kept.0.exists(), "the other files are still put back");
+}
+
+#[test]
+fn recovery_rollback_failure_message_points_to_the_damaged_data_folder() {
+    let error = StorageError::recovery_rollback_failed();
+
+    assert_eq!(error.code, "internal");
+    assert!(error.message.contains("damaged-data folder"));
+    assert_ne!(error, StorageError::restore());
+    assert_ne!(error, StorageError::restore_rollback_failed());
+}
+
+#[test]
+fn recovery_retry_works_when_a_failed_put_back_left_the_live_path_empty() {
+    let backup = tests::test_database_path();
+    let source = ConversationStore::initialize(backup.clone()).expect("backup should initialize");
+    source
+        .create_conversation("Backed up")
+        .expect("conversation should be created");
+    drop(source);
+    let live_path = tests::test_database_path();
+    fs::write(&live_path, b"damaged live store").expect("live store should be corrupted");
+    let startup = ConversationStore::initialize_for_app(live_path.clone())
+        .expect("corruption should become a recoverable startup state");
+    // A failed put-back (#276) strands the damaged files in their folder and leaves nothing here.
+    fs::remove_file(&live_path).expect("damaged file should be moved away");
+    let preservation = startup
+        .store
+        .restore_preservation_path()
+        .expect("a damaged-data folder should be chosen");
+
+    startup
+        .store
+        .restore_from(&backup, &preservation)
+        .expect("retrying in the same session must not dead-end");
+
+    let titles: Vec<_> = startup
+        .store
+        .list_conversations()
+        .expect("conversation access should resume")
+        .into_iter()
+        .map(|conversation| conversation.title)
+        .collect();
+    assert_eq!(titles, ["Backed up"]);
+}
+
+#[test]
+fn recovery_failures_never_claim_a_pre_restore_safety_copy() {
+    // Recovery preserves the damaged files instead of writing a safety copy.
+    for error in [
+        StorageError::recovery_failed(),
+        StorageError::recovery_rollback_failed(),
+    ] {
+        assert!(!error.message.contains("safety copy"), "{}", error.message);
+        assert!(
+            !error.message.contains("Relaunch"),
+            "a relaunch would start an empty store"
+        );
+    }
+}
