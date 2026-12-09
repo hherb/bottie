@@ -4,7 +4,7 @@ Last verified: 2026-12-09 (branch `fix/issue-294-cancel-paths`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-09, PRs up to #293 are merged; #294 (cancel paths) is in review on
+1. Check the PR list first. As of 2026-12-09, PRs up to #293 are merged; #294 (cancel paths) is in review as PR #295 on
    `fix/issue-294-cancel-paths`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
@@ -33,7 +33,7 @@ Last verified: 2026-12-09 (branch `fix/issue-294-cancel-paths`).
 
 ## Audit fixes done
 
-2026-12-09 (#294): a failed native cancel no longer locks Stop or fails a running reply. `sendNativeCancel(kind,
+2026-12-09 (#294, PR #295): a failed native cancel no longer locks Stop or fails a running reply. `sendNativeCancel(kind,
 runId)` (`generation-run.svelte.ts`) never throws: it logs a rejection and returns `false`. Every cancel goes through
 it: New chat's `retire`, and the late-accept cancels in `chat-run.ts` and `image-state.svelte.ts`. Stops go through
 `PageState.sendStop` → `GenerationRunState.cancelActive`. On failure these clear `cancellationRequested`, so Stop
