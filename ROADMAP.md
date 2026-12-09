@@ -4,7 +4,7 @@ This roadmap favors complete vertical slices over building every backend subsyst
 
 ## Current focus (2026-12-09)
 
-- PRs up to #292 are merged. #261 (split the frontend `PageState` and `ConversationState` below 500 lines) is in
+- PRs up to #292 are merged. #261 (split the frontend `PageState` and `ConversationState` below 500 lines) is PR #293
   review on `refactor/issue-261-split-state`.
 - `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #240, #247, the `lib.rs`
   split, then the follow-up audit listed in `FIX_BOTTIE.md`.
