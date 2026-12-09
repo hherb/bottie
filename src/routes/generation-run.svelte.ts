@@ -49,6 +49,12 @@ export class GenerationRunState {
    * cleared again when a cancel fails so Stop can be retried.
    */
   cancellationRequested = false;
+  /**
+   * True from the moment the active run is over (its terminal event, or a chat start that was rejected) until
+   * `finish`: only the history refresh is left. Stop does nothing then, so it cannot write over the run's final
+   * text (#296).
+   */
+  finalizing = false;
   kind: GenerationKind | null = null;
 
   /** Marks a new run of `kind` as active and returns its number. */
@@ -56,6 +62,7 @@ export class GenerationRunState {
     this.isGenerating = true;
     this.kind = kind;
     this.cancellationRequested = false;
+    this.finalizing = false;
     this.activeRunId = null;
     return ++this.generation;
   }
@@ -65,9 +72,15 @@ export class GenerationRunState {
     return run === this.generation;
   }
 
+  /** Records that `run`, if still the newest, is over and is only waiting to be finished. */
+  markFinalizing(run: number): void {
+    if (run === this.generation) this.finalizing = true;
+  }
+
   /** Clears transient state when the active generation ends. */
   finish(run: number): void {
     if (run !== this.generation) return;
+    this.finalizing = false;
     this.isGenerating = false;
     this.activeStage = IDLE_STAGE;
     this.activeRunId = null;
@@ -93,6 +106,7 @@ export class GenerationRunState {
     if (this.activeRunId && this.kind) void sendNativeCancel(this.kind, this.activeRunId);
     this.activeStage = IDLE_STAGE;
     this.generation += 1;
+    this.finalizing = false;
     this.isGenerating = false;
     this.activeRunId = null;
     this.activeAssistantId = null;
