@@ -26,6 +26,8 @@ pub(super) enum Fault {
     KillAfterLiveRestore,
     /// Writing the recovery marker (`write_recovery_marker`).
     WriteMarker,
+    /// Removing the recovery marker (`remove_recovery_marker`), as when antivirus holds the file open (#286).
+    RemoveMarker,
 }
 
 #[cfg(test)]

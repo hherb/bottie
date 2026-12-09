@@ -17,13 +17,14 @@ use super::{
     automatic_backup::{automatic_backup_directory, managed_backups},
     backup::{
         copy_database, remove_database_files, remove_database_files_checked, remove_dir_checked,
-        restore_staging_path, safety_copy_timestamp_ms, validate_restore_source,
+        restore_staging_path, validate_restore_source,
     },
     fault_seam::{Fault, injected},
     now_ms,
     portable_backup::{extract_portable_payload, strip_portable_payload},
     recovery_marker::{
-        marked_safety_copy, recovery_marker_exists, remove_recovery_marker, write_recovery_marker,
+        clear_recovery_marker, recovery_marker_exists, usable_marked_safety_copy,
+        write_recovery_marker,
     },
 };
 
@@ -62,6 +63,9 @@ pub(crate) struct StorageRecoveryStatus {
     pub(crate) automatic_backup_count: usize,
     /// Creation timestamp of the newest valid recovery point, when one exists.
     pub(crate) latest_automatic_backup_at_ms: Option<i64>,
+    /// Whether an unfinished restore's safety copy was expected but cannot be offered (#287), so the newest
+    /// recovery point may be older than the data that restore replaced.
+    pub(crate) interrupted_restore_copy_unavailable: bool,
 }
 
 impl ConversationStore {
@@ -99,6 +103,7 @@ impl ConversationStore {
                 state: StorageRecoveryState::Ready,
                 automatic_backup_count: 0,
                 latest_automatic_backup_at_ms: None,
+                interrupted_restore_copy_unavailable: false,
             });
         }
         let backups = self.recovery_points();
@@ -106,6 +111,7 @@ impl ConversationStore {
             state: StorageRecoveryState::RecoveryRequired,
             automatic_backup_count: backups.len(),
             latest_automatic_backup_at_ms: backups.first().map(|backup| backup.0),
+            interrupted_restore_copy_unavailable: self.interrupted_restore_copy_warning().is_some(),
         })
     }
 
@@ -123,6 +129,12 @@ impl ConversationStore {
     pub(crate) fn require_recovery(&self) {
         self.recovery_required.store(true, Ordering::Release);
         let _ = write_recovery_marker(&self.path, None);
+    }
+
+    /// Why the safety copy an unfinished restore left cannot be offered for recovery, for the startup diagnostic
+    /// (#287). `None` when the marker names no copy or the copy is usable.
+    pub(crate) fn interrupted_restore_copy_warning(&self) -> Option<&'static str> {
+        usable_marked_safety_copy(&self.path).err()
     }
 
     /// Whether the recovery marker exists, so the next launch starts in recovery even if the database reads as healthy.
@@ -156,7 +168,7 @@ impl ConversationStore {
         if matches!(&result, Err(error) if *error == StorageError::restore_rollback_failed()) {
             self.require_recovery();
         } else {
-            let _ = remove_recovery_marker(&self.path);
+            clear_recovery_marker(&self.path);
         }
         result
     }
@@ -281,7 +293,7 @@ impl ConversationStore {
         }
         // A marker that cannot be removed only makes the next launch ask for recovery again; the restore
         // command reports that mismatch through `recovery_pause_saved`.
-        let _ = remove_recovery_marker(&self.path);
+        clear_recovery_marker(&self.path);
         self.recovery_required.store(false, Ordering::Release);
         Ok(())
     }
@@ -314,25 +326,19 @@ impl ConversationStore {
     /// Finds valid recovery points newest-first while ignoring malformed or corrupt lookalikes: the managed
     /// automatic snapshots, plus the safety copy of a restore that did not finish, which the marker names (#283).
     fn recovery_points(&self) -> Vec<(i64, PathBuf)> {
-        let interrupted_restore = marked_safety_copy(&self.path).and_then(|path| {
-            let timestamp_ms = safety_copy_timestamp_ms(path.file_name()?.to_str()?)?;
-            // Like the snapshot listing, a link is never followed.
-            fs::symlink_metadata(&path)
-                .ok()?
-                .is_file()
-                .then_some((timestamp_ms, path))
-        });
+        // An unusable copy is left out here and reported through `interrupted_restore_copy_warning` (#287).
+        let interrupted_restore = usable_marked_safety_copy(&self.path).ok().flatten();
         // An unreadable folder counts as no snapshots (startup reports it, #228); it must not hide the marked copy.
         let automatic = automatic_backup_directory(&self.path)
             .and_then(|directory| managed_backups(&directory))
             .map(|listing| listing.backups)
             .unwrap_or_default()
             .into_iter()
-            .map(|backup| (backup.timestamp_ms, backup.path));
+            .map(|backup| (backup.timestamp_ms, backup.path))
+            .filter(|(_, path)| validate_restore_source(path).is_ok());
         let mut backups = interrupted_restore
             .into_iter()
             .chain(automatic)
-            .filter(|(_, path)| validate_restore_source(path).is_ok())
             .collect::<Vec<_>>();
         backups.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
         backups

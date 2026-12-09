@@ -288,6 +288,38 @@ fn restores_portable_attachment_bytes_and_preserves_the_previous_bytes_in_the_sa
 }
 
 #[test]
+fn a_portable_restore_that_cannot_save_its_marker_leaves_the_attachments_alone() {
+    // #289 (1): the marker must be written before the attachment folder is swapped, or a kill in between would
+    // leave swapped attachments, the old database and no pause.
+    let live = ConversationStore::initialize(tests::test_database_path())
+        .expect("live storage should initialize");
+    let previous = ingest_backup_fixture(&live, "previous.txt", b"previous local bytes");
+    let backup_source = ConversationStore::initialize(
+        live.path
+            .with_file_name("marker-backup-source")
+            .join("bottie.sqlite3"),
+    )
+    .expect("backup source should initialize");
+    ingest_backup_fixture(&backup_source, "restored.txt", b"restored portable bytes");
+    let backup_path = live.path.with_file_name("marker-portable-backup.sqlite3");
+    backup_source
+        .backup_to(&backup_path)
+        .expect("portable backup should be created");
+    let safety_path = live.pre_restore_backup_path().expect("safety path");
+
+    super::fault_seam::with_faults(&[super::fault_seam::Fault::WriteMarker], || {
+        live.restore_from(&backup_path, &safety_path)
+    })
+    .expect_err("an unguarded restore must not start");
+
+    assert_eq!(
+        fs::read(live.attachment_blob_path(&previous.sha256))
+            .expect("the previous attachment bytes should still be live"),
+        b"previous local bytes"
+    );
+}
+
+#[test]
 fn rejects_a_backup_with_tampered_portable_bytes_without_changing_live_state() {
     let live_path = tests::test_database_path();
     let backup_path = live_path.with_file_name("tampered-portable-backup.sqlite3");

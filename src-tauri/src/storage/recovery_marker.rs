@@ -11,7 +11,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::fault_seam::{Fault, injected};
+use super::{
+    backup::{safety_copy_timestamp_ms, validate_restore_source},
+    fault_seam::{Fault, injected},
+};
 
 /// Kept beside the live database, like the attachment and generated-asset folders.
 const RECOVERY_MARKER_FILE: &str = ".bottie-recovery-required";
@@ -41,6 +44,11 @@ pub(super) fn write_recovery_marker(live: &Path, safety_copy: Option<&Path>) -> 
         None if marker.try_exists()? => return Ok(()),
         None => &[],
     };
+    replace_marker(&marker, name)
+}
+
+/// Atomically replaces the marker's contents with `name`; see `write_recovery_marker`.
+fn replace_marker(marker: &Path, name: &[u8]) -> io::Result<()> {
     let temporary =
         marker.with_file_name(format!("{RECOVERY_MARKER_FILE}-{}", uuid::Uuid::new_v4()));
     let written = (|| {
@@ -50,7 +58,7 @@ pub(super) fn write_recovery_marker(live: &Path, safety_copy: Option<&Path>) -> 
             .open(&temporary)?;
         file.write_all(name)?;
         file.sync_all()?;
-        fs::rename(&temporary, &marker)
+        fs::rename(&temporary, marker)
     })();
     let _ = fs::remove_file(&temporary);
     written?;
@@ -63,18 +71,74 @@ pub(super) fn write_recovery_marker(live: &Path, safety_copy: Option<&Path>) -> 
 
 /// Removes the marker after a successful recovery; a marker that is already gone counts as removed.
 pub(super) fn remove_recovery_marker(live: &Path) -> io::Result<()> {
+    if injected(Fault::RemoveMarker) {
+        return Err(io::Error::other("injected marker removal failure"));
+    }
     match fs::remove_file(recovery_marker_path(live)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         result => result,
     }
 }
 
-/// The safety copy the marker names, if any. Only a bare file name is accepted, joined to the database's folder.
-pub(super) fn marked_safety_copy(live: &Path) -> Option<PathBuf> {
-    let name = fs::read_to_string(recovery_marker_path(live)).ok()?;
-    let name = Path::new(name.trim());
-    (name.file_name() == Some(name.as_os_str()))
-        .then(|| recovery_marker_path(live).with_file_name(name))
+/// Removes the marker once the restore or recovery it guarded has settled, and returns whether it is gone.
+///
+/// If it stays, it is rewritten without a name (#286): the next launch still asks for recovery, but must not offer
+/// the safety copy, since restoring it would undo the finished restore and everything done after it.
+pub(super) fn clear_recovery_marker(live: &Path) -> bool {
+    remove_recovery_marker(live).is_ok() || {
+        let _ = replace_marker(&recovery_marker_path(live), &[]);
+        false
+    }
+}
+
+/// The file name the marker holds, joined to the database's folder: `Ok(None)` when there is no marker or it names
+/// nothing (a plain pause), `Err` with a path-free reason when it cannot be read or names something other than a
+/// bare file name.
+pub(super) fn marked_safety_copy(live: &Path) -> Result<Option<PathBuf>, &'static str> {
+    let marker = recovery_marker_path(live);
+    let bytes = match fs::read(&marker) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("the recovery marker could not be read"),
+        Ok(bytes) => bytes,
+    };
+    let name = std::str::from_utf8(&bytes)
+        .map_err(|_| "the recovery marker does not hold a file name")?
+        .trim();
+    if name.is_empty() {
+        return Ok(None);
+    }
+    let name = Path::new(name);
+    if name.file_name() != Some(name.as_os_str()) {
+        return Err("the recovery marker names a file outside Bottie's data folder");
+    }
+    Ok(Some(marker.with_file_name(name)))
+}
+
+/// The marked safety copy and its creation time when recovery can offer it (#283), or the path-free reason it cannot
+/// (#287). It must carry a safety copy's name, be a plain file (a link is never followed) and pass restore validation.
+pub(super) fn usable_marked_safety_copy(
+    live: &Path,
+) -> Result<Option<(i64, PathBuf)>, &'static str> {
+    let Some(path) = marked_safety_copy(live)? else {
+        return Ok(None);
+    };
+    let timestamp_ms = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(safety_copy_timestamp_ms)
+        .ok_or("the recovery marker does not name a pre-restore safety copy")?;
+    match fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err("the pre-restore safety copy is missing");
+        }
+        Err(_) => return Err("the pre-restore safety copy could not be read"),
+        Ok(metadata) if !metadata.is_file() => {
+            return Err("the pre-restore safety copy is not a plain file");
+        }
+        Ok(_) => {}
+    }
+    validate_restore_source(&path).map_err(|_| "the pre-restore safety copy failed its check")?;
+    Ok(Some((timestamp_ms, path)))
 }
 
 /// Whether the marker exists. A check that itself fails counts as a marker, so a failing disk keeps the pause.
@@ -93,7 +157,7 @@ mod tests {
         assert!(!recovery_marker_exists(&live));
         write_recovery_marker(&live, None).expect("marker should be written");
         assert!(recovery_marker_exists(&live));
-        assert_eq!(marked_safety_copy(&live), None);
+        assert_eq!(marked_safety_copy(&live), Ok(None));
         remove_recovery_marker(&live).expect("marker should be removed");
         assert!(!recovery_marker_exists(&live));
         remove_recovery_marker(&live).expect("a missing marker counts as removed");
@@ -107,7 +171,7 @@ mod tests {
         write_recovery_marker(&live, Some(&safety)).expect("marker should be written");
         write_recovery_marker(&live, None).expect("a later pause should keep the name");
 
-        assert_eq!(marked_safety_copy(&live), Some(safety));
+        assert_eq!(marked_safety_copy(&live), Ok(Some(safety)));
     }
 
     #[test]
@@ -119,7 +183,7 @@ mod tests {
         write_recovery_marker(&live, Some(&earlier)).expect("marker should be written");
         write_recovery_marker(&live, Some(&later)).expect("marker should be rewritten");
 
-        assert_eq!(marked_safety_copy(&live), Some(later));
+        assert_eq!(marked_safety_copy(&live), Ok(Some(later)));
     }
 
     #[test]
@@ -133,7 +197,64 @@ mod tests {
         ] {
             fs::write(recovery_marker_path(&live), name).expect("marker should be written");
 
-            assert_eq!(marked_safety_copy(&live), None, "{name}");
+            assert!(marked_safety_copy(&live).is_err(), "{name}");
         }
+    }
+
+    #[test]
+    fn a_marker_that_cannot_be_removed_forgets_the_safety_copy_it_named() {
+        let live = super::super::tests::test_database_path();
+        let safety = live.with_file_name("bottie-pre-restore-1-x.sqlite3");
+        write_recovery_marker(&live, Some(&safety)).expect("marker should be written");
+
+        let cleared = super::super::fault_seam::with_faults(&[Fault::RemoveMarker], || {
+            clear_recovery_marker(&live)
+        });
+
+        assert!(!cleared);
+        assert!(
+            recovery_marker_exists(&live),
+            "the pause must survive a relaunch"
+        );
+        assert_eq!(marked_safety_copy(&live), Ok(None));
+        assert!(clear_recovery_marker(&live));
+        assert!(!recovery_marker_exists(&live));
+    }
+
+    #[test]
+    fn a_marked_copy_that_cannot_be_offered_says_why() {
+        let live = super::super::tests::test_database_path();
+        let unreadable_name = [0xff, 0xfe];
+        fs::write(recovery_marker_path(&live), unreadable_name).expect("marker should be written");
+        assert_eq!(
+            usable_marked_safety_copy(&live),
+            Err("the recovery marker does not hold a file name")
+        );
+
+        write_recovery_marker(&live, Some(&live.with_file_name("notes.sqlite3")))
+            .expect("marker should be written");
+        assert_eq!(
+            usable_marked_safety_copy(&live),
+            Err("the recovery marker does not name a pre-restore safety copy")
+        );
+
+        let missing = live.with_file_name(format!(
+            "bottie-pre-restore-1-{}.sqlite3",
+            uuid::Uuid::new_v4()
+        ));
+        write_recovery_marker(&live, Some(&missing)).expect("marker should be written");
+        assert_eq!(
+            usable_marked_safety_copy(&live),
+            Err("the pre-restore safety copy is missing")
+        );
+
+        fs::write(&missing, b"not sqlite").expect("damaged copy should be written");
+        assert_eq!(
+            usable_marked_safety_copy(&live),
+            Err("the pre-restore safety copy failed its check")
+        );
+
+        remove_recovery_marker(&live).expect("marker should be removed");
+        assert_eq!(usable_marked_safety_copy(&live), Ok(None));
     }
 }

@@ -4,6 +4,8 @@
   type Props = {
     automaticBackupCount: number;
     latestAutomaticBackupAtMs: number | null;
+    /** A restore did not finish and its safety copy cannot be used, so it is not among the points offered (#287). */
+    interruptedRestoreCopyUnavailable?: boolean;
     isRestoring: boolean;
     feedback: string | null;
     failed: boolean;
@@ -18,6 +20,7 @@
   let {
     automaticBackupCount,
     latestAutomaticBackupAtMs,
+    interruptedRestoreCopyUnavailable = false,
     isRestoring,
     feedback,
     failed,
@@ -65,6 +68,13 @@
           <small>Choose a manual Bottie backup to continue.</small>
         </span>
       </div>
+    {/if}
+
+    {#if interruptedRestoreCopyUnavailable}
+      <p class="recovery-feedback warning" role="status">
+        A restore did not finish, and the copy of your data it saved first is missing or damaged, so it is not offered
+        here. The backups shown may be older than the data that restore replaced.
+      </p>
     {/if}
 
     <button class="manual-recovery" type="button" disabled={isRestoring || locked} onclick={onrestoremanual}>

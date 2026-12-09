@@ -9,7 +9,14 @@ import type { ConversationState } from "./conversation-state.svelte";
 /** Owns startup integrity status and coordinates restoration before normal conversation access resumes. */
 export class RecoveryState {
   status = $state<StorageRecoveryStatus | null>(
-    isTauri() ? null : { state: "ready", automaticBackupCount: 0, latestAutomaticBackupAtMs: null },
+    isTauri()
+      ? null
+      : {
+          state: "ready",
+          automaticBackupCount: 0,
+          latestAutomaticBackupAtMs: null,
+          interruptedRestoreCopyUnavailable: false,
+        },
   );
   /**
    * A restore replaced the data but reloading or re-checking it failed (#235, #254). Restoring again would overwrite
@@ -21,6 +28,14 @@ export class RecoveryState {
    * with this message and a retry button instead of showing a chat UI whose every command would fail (#284).
    */
   startupError = $state<string | null>(null);
+
+  /**
+   * Whether the store is known to be usable. While the status is unread, failed (#284) or paused, the startup or
+   * recovery screen is up and app shortcuts must not reach the store behind it (#288).
+   */
+  get isReady(): boolean {
+    return this.status?.state === "ready";
+  }
 
   /** Loads path-redacted native integrity state and reports whether normal startup may continue. */
   async initialize(): Promise<boolean> {

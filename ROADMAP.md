@@ -2,13 +2,13 @@
 
 This roadmap favors complete vertical slices over building every backend subsystem in isolation. Each milestone should leave the desktop application usable and preserve the Rust/WebView security boundary.
 
-## Current focus (2026-12-08)
+## Current focus (2026-12-09)
 
-- PRs up to #282 (the recovery pause survives a relaunch) are merged; #283 and #284 (a restore killed part-way
-  relaunches into recovery offering its safety copy; a failed startup status check blocks startup) are in review as
-  #285.
-- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #286-#289 (#285 review
-  follow-ups), #240, #247, #261, then the follow-up audit listed in `FIX_BOTTIE.md`.
+- PRs up to #285 are merged. The #285 review follow-ups (#286-#289: a stuck marker never offers an undo, an unusable
+  marked safety copy is reported, shortcuts stay off behind the blocking screens, test gaps) are in review on
+  `fix/issues-286-289`.
+- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #240, #247, #261, then
+  the follow-up audit listed in `FIX_BOTTIE.md`.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime
   image and closure evidence (8.4) predate it, so rebuild and re-pin both before relying on them.
 
