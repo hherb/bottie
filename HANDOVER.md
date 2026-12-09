@@ -12,9 +12,9 @@ Last verified: 2026-12-09 (branch `fix/issue-294-cancel-paths`).
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #240 (voice test gaps), #247 and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". `lib.rs` (1242 lines) needs a split too; its recovery
-   startup diagnostics are a natural first piece to move out. #226's last bullet (spawners outside `SPAWN_LOCK`) is
-   only worth doing if it shows up in practice.
+   Doable here: #240 (voice test gaps), #247 and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". `lib.rs`
+   (1242 lines) needs a split too; its recovery startup diagnostics are a natural first piece to move out. #226's last
+   bullet (spawners outside `SPAWN_LOCK`) is only worth doing if it shows up in practice.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. #237
@@ -33,12 +33,14 @@ Last verified: 2026-12-09 (branch `fix/issue-294-cancel-paths`).
 
 ## Audit fixes done
 
-2026-12-09 (#294, PR #295): a failed native cancel no longer locks Stop or fails a running reply. `sendNativeCancel(kind,
-runId)` (`generation-run.svelte.ts`) never throws: it logs a rejection and returns `false`. Every cancel goes through
-it: New chat's `retire`, and the late-accept cancels in `chat-run.ts` and `image-state.svelte.ts`. Stops go through
-`PageState.sendStop` → `GenerationRunState.cancelActive`. On failure these clear `cancellationRequested`, so Stop
-works again, and set the reply's meta to "Could not stop · press Stop to try again". A failed deferred stop-time
-cancel no longer lands in the provider-error catch. Four tests in `page-state-runs.test.ts` (570 → 574).
+2026-12-09 (#294, PR #295): a failed native cancel no longer locks Stop or fails a running reply.
+`sendNativeCancel(kind, runId)` (`generation-run.svelte.ts`) never throws: it logs a rejection and returns `false`.
+Every cancel goes through it: New chat's `retire`, and the late-accept cancels in `chat-run.ts` and
+`image-state.svelte.ts`. Stops go through `PageState.sendStop` → `GenerationRunState.cancelActive`. On failure these
+clear `cancellationRequested`, so Stop works again, and show "Could not stop · press Stop to try again" in a chat
+reply's meta or the Image tab's feedback line (the next image progress event replaces it). A failed deferred
+stop-time cancel no longer lands in the provider-error catch. Nine tests in `page-state-runs.test.ts` cover chat,
+new and retried image runs, and `retire` (570 → 579).
 
 2026-12-09 (#261, PR #293): `PageState` (1235 → 424 lines) and `ConversationState` (594 → 460) were split by
 verbatim moves, with no behaviour change. `PageState` now owns `run` (`GenerationRunState`: the shared chat/image run
@@ -244,7 +246,7 @@ and git history.
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1242),
   `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `storage.ts` (583),
   `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next touch it.
-- Frontend: `npm test` passes 574 tests; `npm run check` is clean.
+- Frontend: `npm test` passes 579 tests; `npm run check` is clean.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 

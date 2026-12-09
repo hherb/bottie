@@ -13,8 +13,8 @@ export type GenerationKind = "chat" | "image";
  * Asks the native `kind` command family to cancel one run, and never throws.
  *
  * A rejected cancel is logged and returned as `false`, so a caller can let the user retry Stop instead of
- * treating the still-running generation as failed. A resolved `false` from the native side only means the run
- * had already ended, so it counts as sent.
+ * treating the still-running generation as failed. A resolved `false` means no matching native run was registered
+ * (normally because it had already ended, or outside Tauri), so it counts as sent.
  */
 export async function sendNativeCancel(kind: GenerationKind, runId: string): Promise<boolean> {
   try {
@@ -44,7 +44,10 @@ export class GenerationRunState {
   activeAssistantId = $state<number | null>(null);
   /** Number of the newest run; any other number belongs to a retired run. */
   generation = 0;
-  /** Set when the user asked to stop before the native run id was known, so the stop is sent once it is. */
+  /**
+   * Set on Stop. It blocks repeat presses, tells a run whose native id arrives later to send its stop then, and is
+   * cleared again when a cancel fails so Stop can be retried.
+   */
   cancellationRequested = false;
   kind: GenerationKind | null = null;
 

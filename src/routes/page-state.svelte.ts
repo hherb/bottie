@@ -343,12 +343,18 @@ export class PageState {
     if (reply) reply.meta = "Stopping · saving partial response";
     if (runId) void this.sendStop(runId);
   }
-  /** Sends the stop for the active run; if the cancel fails, Stop works again and the reply says so. */
+  /**
+   * Sends the stop for the active run. If the cancel fails, Stop works again and the run says so: a chat run in
+   * its reply's meta, an image run in the Image tab's feedback line.
+   */
   async sendStop(runId: string): Promise<void> {
+    const run = this.run.generation;
     const assistantId = this.run.activeAssistantId;
-    if (await this.run.cancelActive(runId)) return;
+    if ((await this.run.cancelActive(runId)) || !this.run.isCurrent(run)) return;
+    const notice = "Could not stop · press Stop to try again";
+    if (this.run.kind === "image") this.image.imageFeedback = notice;
     const reply = this.messages.find((message) => message.id === assistantId);
-    if (reply && this.run.activeAssistantId === assistantId) reply.meta = "Could not stop · press Stop to try again";
+    if (reply && this.run.activeAssistantId === assistantId) reply.meta = notice;
   }
   /** Interrupts active Bottie output before starting one explicit local voice capture. */
   async startMicrophoneCapture(): Promise<void> {
