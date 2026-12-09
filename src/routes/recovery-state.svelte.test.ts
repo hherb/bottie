@@ -76,17 +76,18 @@ describe("RecoveryState.restore", () => {
 });
 
 describe("RecoveryState.recheckAfterFailedRestore", () => {
+  const ROLLBACK_FAILED =
+    "Bottie could not restore the local data backup, and could not put your previous data back. " +
+    "It is kept in the pre-restore safety copy; restore that file before using Bottie further.";
+
+  /** The slice of ConversationState a failed restore leaves for the re-check to read. */
+  function failedRestore(backupFeedback: string | null): ConversationState {
+    return { backupFeedback, backupFailed: true } as unknown as ConversationState;
+  }
+
   beforeEach(() => {
     storage.getStorageRecoveryStatus.mockReset();
   });
-
-  /** The slice of ConversationState a failed restore leaves for the re-check to extend. */
-  function failedRestore(): ConversationState {
-    return {
-      backupFeedback: "Bottie could not restore the local data backup.",
-      backupFailed: true,
-    } as unknown as ConversationState;
-  }
 
   it("shows the recovery screen when the store is now paused (#274)", async () => {
     storage.getStorageRecoveryStatus.mockResolvedValue({
@@ -96,28 +97,46 @@ describe("RecoveryState.recheckAfterFailedRestore", () => {
       interruptedRestoreCopyUnavailable: false,
     });
     const recovery = new RecoveryState();
-    const conversations = failedRestore();
 
-    await recovery.recheckAfterFailedRestore(conversations);
+    await recovery.recheckAfterFailedRestore(failedRestore(null));
 
     expect(recovery.status?.state).toBe("recovery_required");
-    expect(conversations.backupFeedback).toBe("Bottie could not restore the local data backup.");
+    expect(recovery.startupError).toBeNull();
   });
 
-  it("warns instead of treating the store as ready when the re-check fails (#280)", async () => {
+  it("blocks the chat UI and shortcuts when the re-check fails (#280, #291)", async () => {
+    storage.getStorageRecoveryStatus.mockResolvedValueOnce({
+      state: "ready",
+      automaticBackupCount: 0,
+      latestAutomaticBackupAtMs: null,
+      interruptedRestoreCopyUnavailable: false,
+    });
+    const recovery = new RecoveryState();
+    await recovery.initialize();
+    expect(recovery.isReady).toBe(true);
+    storage.getStorageRecoveryStatus.mockRejectedValue(new Error("bridge down."));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await recovery.recheckAfterFailedRestore(failedRestore(ROLLBACK_FAILED));
+
+    // The store may be paused, so it must no longer read as ready: null status shows StorageStartup.
+    expect(recovery.status).toBeNull();
+    expect(recovery.isReady).toBe(false);
+    // The chat UI that showed the restore message is gone, so its instructions must reach the startup screen.
+    expect(recovery.startupError).toBe(
+      "bridge down after a failed restore (Bottie could not restore the local data backup, and could not put your " +
+        "previous data back. It is kept in the pre-restore safety copy; restore that file before using Bottie further)",
+    );
+  });
+
+  it("names only the re-check failure when the restore left no message", async () => {
     storage.getStorageRecoveryStatus.mockRejectedValue(new Error("bridge down."));
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const recovery = new RecoveryState();
-    const before = recovery.status;
-    const conversations = failedRestore();
 
-    await recovery.recheckAfterFailedRestore(conversations);
+    await recovery.recheckAfterFailedRestore(failedRestore(null));
 
-    expect(recovery.status).toBe(before);
-    expect(conversations.backupFeedback).toContain("Bottie could not restore the local data backup.");
-    expect(conversations.backupFeedback).toContain("Checking local data failed: bridge down.");
-    expect(conversations.backupFeedback).toContain("may need recovery");
-    expect(conversations.backupFeedback).toContain("Relaunch Bottie");
+    expect(recovery.startupError).toBe("bridge down after a failed restore");
   });
 });
 
