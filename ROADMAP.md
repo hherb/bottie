@@ -4,10 +4,10 @@ This roadmap favors complete vertical slices over building every backend subsyst
 
 ## Current focus (2026-12-09)
 
-- PRs up to #290 are merged. #291 (a failed re-check after a failed restore now blocks the app behind the
-  startup-error screen) is in review as #292 on `fix/issue-291-recheck-blocks-ui`.
-- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #240, #247, #261, then
-  the follow-up audit listed in `FIX_BOTTIE.md`.
+- PRs up to #292 are merged. #261 (split the frontend `PageState` and `ConversationState` below 500 lines) is in
+  review as PR #293 on `refactor/issue-261-split-state`.
+- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #240, #247, #294, the
+  `lib.rs` split, then the follow-up audit listed in `FIX_BOTTIE.md`.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime
   image and closure evidence (8.4) predate it, so rebuild and re-pin both before relying on them.
 

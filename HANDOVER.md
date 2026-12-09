@@ -1,21 +1,21 @@
 # Bottie handover
 
-Last verified: 2026-12-09 (branch `fix/issue-291-recheck-blocks-ui`).
+Last verified: 2026-12-09 (branch `refactor/issue-261-split-state`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-09, PRs up to #290 are merged; the #291 fix is in review as #292 on
-   `fix/issue-291-recheck-blocks-ui`. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-09, PRs up to #292 are merged; the #261 split is in review as PR #293
+   on `refactor/issue-261-split-state`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #240 (voice test gaps), #247, #261 (split `page-state`/`conversation-state`) and the follow-up
-   audit in `FIX_BOTTIE.md` "Not audited yet". `lib.rs` (1242 lines) needs a split too; its recovery startup
-   diagnostics are a natural first piece to move out.
-   #226's last bullet (spawners outside `SPAWN_LOCK`) is only worth doing if it shows up in practice.
+   Doable here: #240 (voice test gaps), #247, #294 (frontend cancel paths swallow failures and can lock Stop) and
+   the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". `lib.rs` (1242 lines) needs a split too; its recovery
+   startup diagnostics are a natural first piece to move out. #226's last bullet (spawners outside `SPAWN_LOCK`) is
+   only worth doing if it shows up in practice.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. #237
@@ -33,6 +33,17 @@ Last verified: 2026-12-09 (branch `fix/issue-291-recheck-blocks-ui`).
        bytes, so rerun both DGX rebuilds and closures before relying on that evidence.
 
 ## Audit fixes done
+
+2026-12-09 (#261, PR #293): `PageState` (1235 → 424 lines) and `ConversationState` (594 → 460) were split by
+verbatim moves, with no behaviour change. `PageState` now owns `run` (`GenerationRunState`: the shared chat/image run
+counter, native cancel and retire), `provider` (`ProviderSelectionState`: models, provider status/error/settings, tool
+availability), `image` (`ImageState`: Image tab options, image runs, generated-image actions) and `voiceTurn`
+(`VoiceTurnState`: hands-free turn decisions); chat streaming is `startChatGeneration` in `chat-run.ts`.
+`ConversationState` owns `backups` (`BackupState`: export, backup, restore and their feedback). Callers use the new
+paths, for example `state.image.imageMode` and `state.history.backups.restoreBackup()`. Review follow-up: the test
+count went from 563 to 570, with 7 tests that pin the wiring between the new modules (`page-state-runs.test.ts`:
+stream events, stale-run drop, stop by run kind, provider change, local-image readiness; plus restore clearing search
+and New chat clearing export feedback). Silent cancel-path failures in the moved code, already on `main`, are #294.
 
 2026-12-09 (#291, PR #292): when the status re-read after a failed restore also fails, `recheckAfterFailedRestore` now
 drops `status` to null and sets `startupError` ("… after a failed restore"). The #284 startup-error screen replaces
@@ -225,10 +236,9 @@ and git history.
   updater, adapter and transport suites. `cargo fmt` is clean. `cargo clippy --all-targets` prints 70 `warning:` lines
   (style lints, none new).
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1242),
-  `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `page-state.svelte.ts` (1235),
-  `conversation-state.svelte.ts` (594), `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte`
-  (510). Split each one when you next touch it. The two state classes are #261.
-- Frontend: `npm test` passes 563 tests; `npm run check` is clean.
+  `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `storage.ts` (583),
+  `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next touch it.
+- Frontend: `npm test` passes 570 tests; `npm run check` is clean.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 

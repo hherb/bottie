@@ -39,9 +39,9 @@ describe("PageState message submission", () => {
     const state = new PageState();
     state.prompt = "Send this once";
     state.attachment.items = [];
-    state.providerStatus = "available";
-    state.models = [LOCAL_MODEL];
-    state.selectedModelKey = modelKey(LOCAL_MODEL);
+    state.provider.providerStatus = "available";
+    state.provider.models = [LOCAL_MODEL];
+    state.provider.selectedModelKey = modelKey(LOCAL_MODEL);
     state.speech.status = {
       phase: "speaking",
       selectedVoiceId: "local-voice-001",
@@ -75,27 +75,27 @@ describe("PageState image execution", () => {
   it("clears both composer drafts when starting a new conversation", async () => {
     const state = new PageState();
     state.prompt = "Old chat";
-    state.toggleImageMode();
+    state.image.toggleImageMode();
     state.prompt = "Old image";
     vi.spyOn(state.history, "startNew").mockResolvedValue();
     await state.startNewChat();
     expect(state.prompt).toBe("");
-    state.toggleImageMode();
+    state.image.toggleImageMode();
     expect(state.prompt).toBe("");
   });
   it("keeps tab drafts independent and prevents switching during submission", () => {
     const state = new PageState();
     state.prompt = "Chat draft";
-    state.toggleImageMode();
+    state.image.toggleImageMode();
     expect(state.prompt).toBe("");
     state.prompt = "Image draft";
-    state.toggleImageMode();
+    state.image.toggleImageMode();
     expect(state.prompt).toBe("Chat draft");
-    state.toggleImageMode();
+    state.image.toggleImageMode();
     expect(state.prompt).toBe("Image draft");
     state.isPersistingMessage = true;
-    state.toggleImageMode();
-    expect(state.imageMode).toBe(true);
+    state.image.toggleImageMode();
+    expect(state.image.imageMode).toBe(true);
   });
   it("binds a local request to the model disclosed before asynchronous prompt persistence", async () => {
     const runtime = globalThis as typeof globalThis & { isTauri?: boolean };
@@ -107,12 +107,12 @@ describe("PageState image execution", () => {
     });
     try {
       const state = new PageState();
-      state.imageMode = true;
-      state.imageExecution = "local";
+      state.image.imageMode = true;
+      state.image.imageExecution = "local";
       state.prompt = "A blue robot";
-      state.imageSize = "landscape";
-      state.imageResolution = "medium";
-      state.localImageAvailability = {
+      state.image.imageSize = "landscape";
+      state.image.imageResolution = "medium";
+      state.image.localImageAvailability = {
         modelId: "ddalcu/Qwen-Image-2.1-MLX-Serve-8bit",
         packageId: "ddalcu/Qwen-Image-2.1-MLX-Serve-8bit",
         runtimeId: "mlx-serve@external",
@@ -124,12 +124,15 @@ describe("PageState image execution", () => {
         availability: "ready",
       };
       vi.spyOn(state.history, "persistUserMessage").mockImplementation(async () => {
-        state.imageSize = "portrait";
-        state.imageResolution = "large";
-        state.localImageAvailability = { ...state.localImageAvailability!, modelId: "Qwen/Qwen-Image-2512" };
+        state.image.imageSize = "portrait";
+        state.image.imageResolution = "large";
+        state.image.localImageAvailability = {
+          ...state.image.localImageAvailability!,
+          modelId: "Qwen/Qwen-Image-2512",
+        };
         return { conversationId: "conversation", requestMessageId: "request" };
       });
-      await state.generateImage();
+      await state.image.generateImage();
       expect(imageInference.startImageGeneration).toHaveBeenCalledWith(
         {
           conversationId: "conversation",
@@ -150,8 +153,8 @@ describe("PageState image execution", () => {
   });
   it("routes unmodified Enter through the explicit image action", () => {
     const state = new PageState();
-    state.imageMode = true;
-    const generateImage = vi.spyOn(state, "generateImage").mockResolvedValue();
+    state.image.imageMode = true;
+    const generateImage = vi.spyOn(state.image, "generateImage").mockResolvedValue();
     const sendMessage = vi.spyOn(state, "sendMessage").mockResolvedValue(true);
     const event = {
       key: "Enter",
@@ -173,9 +176,9 @@ describe("PageState image execution", () => {
 
     try {
       const state = new PageState();
-      state.imageMode = true;
-      state.imageExecution = "local";
-      state.localImageAvailability = {
+      state.image.imageMode = true;
+      state.image.imageExecution = "local";
+      state.image.localImageAvailability = {
         modelId: "Qwen/Qwen-Image-2512",
         packageId: "qwen-image-2512",
         runtimeId: "local-image-worker",
@@ -189,10 +192,10 @@ describe("PageState image execution", () => {
       state.prompt = "Draw Bottie locally";
       const persist = vi.spyOn(state.history, "persistUserMessage").mockResolvedValue(null);
 
-      await state.generateImage();
+      await state.image.generateImage();
 
       expect(persist).toHaveBeenCalledWith("Draw Bottie locally", []);
-      expect(state.imageFeedback).toBe("The image prompt could not be saved.");
+      expect(state.image.imageFeedback).toBe("The image prompt could not be saved.");
     } finally {
       if (previousIsTauri === undefined) Reflect.deleteProperty(tauriRuntime, "isTauri");
       else tauriRuntime.isTauri = previousIsTauri;
@@ -211,10 +214,10 @@ describe("PageState image execution", () => {
 
     try {
       const state = new PageState();
-      state.imageMode = true;
-      state.imageExecution = "cloud";
-      state.imageSize = "landscape";
-      state.imageCount = 2;
+      state.image.imageMode = true;
+      state.image.imageExecution = "cloud";
+      state.image.imageSize = "landscape";
+      state.image.imageCount = 2;
       state.prompt = "Make these images nocturnal";
       state.attachment.items = [readyImage("source-b"), readyImage("source-a")];
       const persist = vi.spyOn(state.history, "persistUserMessage").mockResolvedValue({
@@ -222,7 +225,7 @@ describe("PageState image execution", () => {
         requestMessageId: "request",
       });
 
-      await state.generateImage();
+      await state.image.generateImage();
 
       expect(persist).toHaveBeenCalledWith("Make these images nocturnal", ["source-b", "source-a"]);
       expect(imageInference.startImageEditing).toHaveBeenCalledWith(
@@ -264,18 +267,18 @@ describe("PageState image execution", () => {
 
     try {
       const state = new PageState();
-      state.imageMode = true;
-      state.imageExecution = "cloud";
+      state.image.imageMode = true;
+      state.image.imageExecution = "cloud";
       state.prompt = "Use the prior composition";
       state.attachment.items = [];
       state.messages = [completedGeneratedMessage("generated-source")];
-      state.toggleGeneratedImageSource("generated-source");
+      state.image.toggleGeneratedImageSource("generated-source");
       const persist = vi.spyOn(state.history, "persistUserMessage").mockResolvedValue({
         conversationId: "conversation",
         requestMessageId: "request",
       });
 
-      await state.generateImage();
+      await state.image.generateImage();
 
       expect(persist).toHaveBeenCalledWith("Use the prior composition", []);
       expect(imageInference.startImageEditing).toHaveBeenCalledWith(
@@ -284,7 +287,7 @@ describe("PageState image execution", () => {
         }),
         expect.any(Function),
       );
-      expect(state.selectedGeneratedImageSources).toEqual([]);
+      expect(state.image.selectedGeneratedImageSources).toEqual([]);
     } finally {
       imageInference.startImageEditing.mockReset();
       imageInference.validateQwenImageConfiguration.mockReset();
@@ -306,22 +309,22 @@ describe("PageState image execution", () => {
 
     try {
       const state = new PageState();
-      state.imageMode = true;
-      state.imageExecution = "cloud";
+      state.image.imageMode = true;
+      state.image.imageExecution = "cloud";
       state.prompt = "Keep this exact edit draft";
       state.attachment.items = [readyImage("attachment-source")];
       state.messages = [completedGeneratedMessage("generated-source")];
-      state.toggleGeneratedImageSource("generated-source");
+      state.image.toggleGeneratedImageSource("generated-source");
       vi.spyOn(state.history, "persistUserMessage").mockResolvedValue({
         conversationId: "conversation",
         requestMessageId: "request",
       });
 
-      await state.generateImage();
+      await state.image.generateImage();
 
       expect(state.prompt).toBe("Keep this exact edit draft");
       expect(state.attachment.items.map(({ id }) => id)).toEqual(["attachment-source"]);
-      expect(state.selectedGeneratedImageSourceIds).toEqual(["generated-source"]);
+      expect(state.image.selectedGeneratedImageSourceIds).toEqual(["generated-source"]);
       expect(state.isGenerating).toBe(false);
     } finally {
       imageInference.startImageEditing.mockReset();
@@ -472,9 +475,9 @@ describe("PageState captured-audio choices", () => {
 describe("PageState transcript text fallback", () => {
   it("keeps a copied transcript editable when no provider or model is available", () => {
     const state = new PageState();
-    state.providerStatus = "offline";
-    state.models = [];
-    state.selectedModelKey = "";
+    state.provider.providerStatus = "offline";
+    state.provider.models = [];
+    state.provider.selectedModelKey = "";
     state.microphone.status = {
       ...state.microphone.status,
       phase: "captured",
@@ -493,7 +496,7 @@ describe("PageState transcript text fallback", () => {
 
   it("keeps an existing offline draft editable but does not open an empty unavailable composer", () => {
     const state = new PageState();
-    state.providerStatus = "offline";
+    state.provider.providerStatus = "offline";
 
     expect(state.canCompose).toBe(false);
     state.prompt = "Keep editing locally";
@@ -561,8 +564,7 @@ describe("PageState transcript text fallback", () => {
 describe("PageState new chat", () => {
   it("retires the old run before awaiting speech shutdown", async () => {
     const state = new PageState();
-    const run = state as unknown as { generationRun: number };
-    run.generationRun = 4;
+    state.run.generation = 4;
     state.isGenerating = true;
     state.messages = [{ id: 1, role: "user", text: "old" } as never];
     state.speech.status = {
@@ -579,7 +581,7 @@ describe("PageState new chat", () => {
 
     const started = state.startNewChat();
 
-    expect(run.generationRun).toBe(5);
+    expect(state.run.generation).toBe(5);
     expect(state.isGenerating).toBe(false);
     expect(state.messages).toEqual([]);
     resolveStop();
@@ -594,7 +596,7 @@ describe("PageState backup restore", () => {
   it("shows the restored conversation after a successful restore", async () => {
     const state = new PageState();
     state.messages = stale;
-    vi.spyOn(state.history, "restoreBackup").mockResolvedValue(restored);
+    vi.spyOn(state.history.backups, "restoreBackup").mockResolvedValue(restored);
 
     await state.restoreBackup();
 
@@ -604,8 +606,8 @@ describe("PageState backup restore", () => {
   it("clears the pre-restore view when reloading the restored data fails (#260)", async () => {
     const state = new PageState();
     state.messages = stale;
-    vi.spyOn(state.history, "restoreBackup").mockImplementation(async () => {
-      state.history.restoreReloadFailed = true;
+    vi.spyOn(state.history.backups, "restoreBackup").mockImplementation(async () => {
+      state.history.backups.restoreReloadFailed = true;
       return null;
     });
 
@@ -617,7 +619,7 @@ describe("PageState backup restore", () => {
   it("keeps the current view when the restore is cancelled or fails before replacing data", async () => {
     const state = new PageState();
     state.messages = stale;
-    vi.spyOn(state.history, "restoreBackup").mockResolvedValue(null);
+    vi.spyOn(state.history.backups, "restoreBackup").mockResolvedValue(null);
     const recheck = vi.spyOn(state.recovery, "recheckAfterFailedRestore").mockResolvedValue();
 
     await state.restoreBackup();
@@ -628,8 +630,8 @@ describe("PageState backup restore", () => {
 
   it("re-checks recovery status after a failed restore, so a paused store shows the recovery screen (#274)", async () => {
     const state = new PageState();
-    vi.spyOn(state.history, "restoreBackup").mockImplementation(async () => {
-      state.history.backupFailed = true;
+    vi.spyOn(state.history.backups, "restoreBackup").mockImplementation(async () => {
+      state.history.backups.backupFailed = true;
       return null;
     });
     const recheck = vi.spyOn(state.recovery, "recheckAfterFailedRestore").mockResolvedValue();
@@ -657,7 +659,7 @@ describe("PageState.initialize", () => {
       await state.initialize();
 
       expect(history).not.toHaveBeenCalled();
-      expect(state.providerStatus).toBe("offline");
+      expect(state.provider.providerStatus).toBe("offline");
     } finally {
       if (original === undefined) Reflect.deleteProperty(runtime, "isTauri");
       else runtime.isTauri = original;

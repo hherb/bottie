@@ -147,11 +147,11 @@ describe("ConversationState.restoreBackup", () => {
     storage.loadLastOpenConversation.mockResolvedValue(null);
     const state = new ConversationState();
 
-    expect(await state.restoreBackup(source)).toEqual([]);
+    expect(await state.backups.restoreBackup(source)).toEqual([]);
 
-    expect(state.backupFailed).toBe(false);
-    expect(state.backupWarning).toBe(true);
-    expect(state.backupFeedback).toBe(
+    expect(state.backups.backupFailed).toBe(false);
+    expect(state.backups.backupWarning).toBe(true);
+    expect(state.backups.backupFeedback).toBe(
       "Restored backup.sqlite3 · preserved current data as preserved.sqlite3 · Restart Bottie to finish processing restored data",
     );
   });
@@ -172,10 +172,10 @@ describe("ConversationState.restoreBackup", () => {
     storage.loadLastOpenConversation.mockResolvedValue(null);
     const state = new ConversationState();
 
-    await state.restoreBackup("automatic");
+    await state.backups.restoreBackup("automatic");
 
-    expect(state.backupWarning).toBe(true);
-    expect(state.backupFeedback).toContain("ask for recovery again at the next launch");
+    expect(state.backups.backupWarning).toBe(true);
+    expect(state.backups.backupFeedback).toContain("ask for recovery again at the next launch");
   });
 
   it("marks a clean restore as neither failed nor a warning", async () => {
@@ -194,10 +194,10 @@ describe("ConversationState.restoreBackup", () => {
     storage.loadLastOpenConversation.mockResolvedValue(null);
     const state = new ConversationState();
 
-    await state.restoreBackup();
+    await state.backups.restoreBackup();
 
-    expect(state.backupFailed).toBe(false);
-    expect(state.backupWarning).toBe(false);
+    expect(state.backups.backupFailed).toBe(false);
+    expect(state.backups.backupWarning).toBe(false);
   });
 
   // Each count alone must raise the warning, so a check on just one of them fails here.
@@ -220,12 +220,12 @@ describe("ConversationState.restoreBackup", () => {
     storage.loadLastOpenConversation.mockResolvedValue(null);
     const state = new ConversationState();
 
-    await state.restoreBackup();
+    await state.backups.restoreBackup();
 
     // Rolling back to the safety copy would lose these files, so the user must hear of them (#269).
-    expect(state.backupFailed).toBe(false);
-    expect(state.backupWarning).toBe(true);
-    expect(state.backupFeedback).toBe(
+    expect(state.backups.backupFailed).toBe(false);
+    expect(state.backups.backupWarning).toBe(true);
+    expect(state.backups.backupFeedback).toBe(
       "Restored backup.sqlite3 · preserved current data as preserved.sqlite3 · 2 missing or damaged attachment or image files not included in the safety copy; see Recent diagnostics in Settings",
     );
   });
@@ -246,11 +246,11 @@ describe("ConversationState.restoreBackup", () => {
     storage.loadLastOpenConversation.mockResolvedValue(null);
     const state = new ConversationState();
 
-    await state.restoreBackup();
+    await state.backups.restoreBackup();
 
-    expect(state.backupFailed).toBe(false);
-    expect(state.backupWarning).toBe(true);
-    expect(state.backupFeedback).toBe(
+    expect(state.backups.backupFailed).toBe(false);
+    expect(state.backups.backupWarning).toBe(true);
+    expect(state.backups.backupFeedback).toBe(
       "Restored backup.sqlite3 · preserved current data as preserved.sqlite3 · Missing attachment or image files could not be checked; see Recent diagnostics in Settings",
     );
   });
@@ -277,32 +277,48 @@ describe("ConversationState.restoreBackup", () => {
     state.conversations = [{ id: "pre-restore" } as never];
     state.branches = [{ id: "pre-restore-branch" } as never];
     state.conversationAttachments = [{ id: "pre-restore-attachment" } as never];
+    state.searchQuery = "pre-restore query";
+    state.searchResults = [{ conversationId: "pre-restore" } as never];
 
-    expect(await state.restoreBackup()).toBeNull();
+    expect(await state.backups.restoreBackup()).toBeNull();
+
+    expect(state.searchQuery).toBe("");
+    expect(state.searchResults).toEqual([]);
 
     expect(state.activeConversationId).toBeNull();
     expect(state.currentBranchId).toBeNull();
     expect(state.branches).toEqual([]);
     expect(state.conversations).toEqual([]);
     expect(state.conversationAttachments).toEqual([]);
-    expect(state.backupFailed).toBe(false);
-    expect(state.backupWarning).toBe(true);
+    expect(state.backups.backupFailed).toBe(false);
+    expect(state.backups.backupWarning).toBe(true);
     expect(state.storageError).not.toBeNull();
-    expect(state.restoreReloadFailed).toBe(true);
-    expect(state.backupFeedback).toBe(
+    expect(state.backups.restoreReloadFailed).toBe(true);
+    expect(state.backups.backupFeedback).toBe(
       `Restored backup.sqlite3 · preserved current data as preserved.sqlite3 · Reloading the restored data failed: Storage is unavailable. Relaunch Bottie to check again.`,
     );
   });
 
+  it("drops the previous conversation's export feedback when a new chat starts", async () => {
+    const state = new ConversationState();
+    state.backups.exportFeedback = "Export failed: disk full.";
+    state.backups.exportFailed = true;
+
+    await state.startNew();
+
+    expect(state.backups.exportFeedback).toBeNull();
+    expect(state.backups.exportFailed).toBe(false);
+  });
+
   it("does not carry an earlier failed reload into a restore that never ran", async () => {
     const state = new ConversationState();
-    state.restoreReloadFailed = true;
+    state.backups.restoreReloadFailed = true;
     state.isManaging = true;
 
-    expect(await state.restoreBackup()).toBeNull();
+    expect(await state.backups.restoreBackup()).toBeNull();
 
     // PageState clears the view whenever this flag is set, so a stale true would wipe a live conversation.
-    expect(state.restoreReloadFailed).toBe(false);
+    expect(state.backups.restoreReloadFailed).toBe(false);
   });
 
   it("ends a raw reload error with one period before the relaunch hint", async () => {
@@ -321,19 +337,19 @@ describe("ConversationState.restoreBackup", () => {
     storage.loadLastOpenConversation.mockResolvedValue(null);
     const state = new ConversationState();
 
-    expect(await state.restoreBackup()).toBeNull();
+    expect(await state.backups.restoreBackup()).toBeNull();
 
-    expect(state.backupFeedback).toContain("Reloading the restored data failed: bridge down. Relaunch Bottie");
+    expect(state.backups.backupFeedback).toContain("Reloading the restored data failed: bridge down. Relaunch Bottie");
   });
 
   it("clears the reload-failure flag when a later restore is cancelled before replacing data", async () => {
     storage.restoreConversationStore.mockResolvedValue({ status: "cancelled" });
     const state = new ConversationState();
-    state.restoreReloadFailed = true;
+    state.backups.restoreReloadFailed = true;
 
-    expect(await state.restoreBackup()).toBeNull();
+    expect(await state.backups.restoreBackup()).toBeNull();
 
-    expect(state.restoreReloadFailed).toBe(false);
+    expect(state.backups.restoreReloadFailed).toBe(false);
   });
 });
 
@@ -353,10 +369,10 @@ describe("ConversationState.backup", () => {
       });
       const state = new ConversationState();
 
-      await state.backup();
+      await state.backups.backup();
 
-      expect(state.backupFailed).toBe(false);
-      expect(state.backupWarning).toBe(warning);
+      expect(state.backups.backupFailed).toBe(false);
+      expect(state.backups.backupWarning).toBe(warning);
     },
   );
 
@@ -369,9 +385,9 @@ describe("ConversationState.backup", () => {
     });
     const state = new ConversationState();
 
-    await state.backup();
+    await state.backups.backup();
 
-    expect(state.backupFeedback).toBe(
+    expect(state.backups.backupFeedback).toBe(
       "Backed up backup.sqlite3 · 1 missing attachment or image file not included" +
         " · 2 damaged attachment or image files not included; see Recent diagnostics in Settings",
     );

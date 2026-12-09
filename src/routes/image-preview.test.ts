@@ -28,7 +28,7 @@ describe("image preview", () => {
 it("discloses the MOSS image model and its native runtime in the development fixture", () => {
   const state = new PageState();
   expect(applyImagePreview(state, "?image=moss")).toBe(true);
-  expect(state.imageExecution).toBe("local");
-  expect(state.localImageAvailability?.modelId).toBe("mlx-community/MOSS-Image-SFT-bf16");
-  expect(state.imageMode).toBe(true);
+  expect(state.image.imageExecution).toBe("local");
+  expect(state.image.localImageAvailability?.modelId).toBe("mlx-community/MOSS-Image-SFT-bf16");
+  expect(state.image.imageMode).toBe(true);
 });
