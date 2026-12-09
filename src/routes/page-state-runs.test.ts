@@ -398,6 +398,40 @@ describe("PageState run wiring", () => {
     state.dispose();
   });
 
+  // `readyPage` stubs the history refresh to return nothing, so the reply shown is the one the run handlers wrote.
+  it("drops the Stop text from a reply whose run then fails (#298)", async () => {
+    const state = readyPage();
+    const emit = await sendChat(state);
+
+    state.stopGenerating();
+    expect(state.messages.at(-1)?.meta).toBe("Stopping · saving partial response");
+    emit({ type: "failed", runId: "chat-run", error: { code: "server", message: "boom", retryable: true } });
+    await vi.waitFor(() => expect(state.isGenerating).toBe(false));
+
+    expect(state.messages.at(-1)).toMatchObject({ content: "boom", error: true });
+    expect(state.messages.at(-1)?.meta).toBeUndefined();
+    state.dispose();
+  });
+
+  it("drops the Stop text from a reply whose start is rejected after Stop (#298)", async () => {
+    let refuse: (error: Error) => void = () => {};
+    inference.startChat.mockImplementation(() => new Promise<{ runId: string }>((_, reject) => (refuse = reject)));
+    const state = readyPage();
+    state.prompt = "Hello";
+    const sent = state.sendMessage(); // settles only once the native start is answered
+    await vi.waitFor(() => expect(inference.startChat).toHaveBeenCalled());
+
+    state.stopGenerating(); // before the native run id is known
+    expect(state.messages.at(-1)?.meta).toBe("Stopping · saving partial response");
+    refuse(new Error("start refused"));
+    await sent;
+    await vi.waitFor(() => expect(state.isGenerating).toBe(false));
+
+    expect(state.messages.at(-1)?.error).toBe(true);
+    expect(state.messages.at(-1)?.meta).toBeUndefined();
+    state.dispose();
+  });
+
   it("turns off memory, web and email tools when the provider changes", async () => {
     runtime.isTauri = false; // skip model discovery; only the synchronous reset is under test
     const state = readyPage();

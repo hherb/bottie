@@ -72,6 +72,7 @@ export async function startChatGeneration(page: ChatRunHost, runContext: Provide
     const reply = page.messages.find((message) => message.id === assistantId);
     if (reply) {
       reply.content = normalized.message;
+      reply.meta = undefined; // drop a Stop text written before the start was refused (#298)
       reply.error = true;
       reply.retryable = normalized.retryable;
     }
@@ -114,6 +115,9 @@ function handleStreamEvent(
     reply.retryable = true;
     void page.finalizeNativeGeneration(run);
   } else if (event.type === "failed") {
+    // A failed run has no closing line of its own, so drop a Stop text ("Stopping…", "Could not stop…") that a
+    // Stop pressed before the failure left here. Without this it stays if the history refresh returns nothing (#298).
+    reply.meta = undefined;
     reply.error = true;
     reply.retryable = event.error.retryable;
     reply.content = reply.content
