@@ -4,8 +4,8 @@ Last verified: 2026-12-09 (branch `refactor/issue-261-split-state`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-09, PRs up to #292 are merged; the #261 split is in review on
-   `refactor/issue-261-split-state`. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-09, PRs up to #292 are merged; the #261 split is in review as PR #293
+   on `refactor/issue-261-split-state`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -33,7 +33,7 @@ Last verified: 2026-12-09 (branch `refactor/issue-261-split-state`).
 
 ## Audit fixes done
 
-2026-12-09 (#261): `PageState` (1235 → 424 lines) and `ConversationState` (594 → 460) were split by verbatim moves,
+2026-12-09 (#261, PR #293): `PageState` (1235 → 424 lines) and `ConversationState` (594 → 460) were split by verbatim moves,
 with no behaviour change. `PageState` now owns `run` (`GenerationRunState`: the shared chat/image run counter, stop
 and retire), `provider` (`ProviderSelectionState`: models, provider status/error/settings, tool availability),
 `image` (`ImageState`: Image tab options, image runs, generated-image actions) and `voiceTurn` (`VoiceTurnState`:
