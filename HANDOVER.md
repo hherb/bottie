@@ -4,7 +4,7 @@ Last verified: 2026-12-09 (branch `fix/issues-286-289`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-09, PRs up to #285 are merged; the #286-#289 fixes are in review on
+1. Check the PR list first. As of 2026-12-09, PRs up to #285 are merged; the #286-#289 fixes are in review as #290 on
    `fix/issues-286-289`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
@@ -34,7 +34,7 @@ Last verified: 2026-12-09 (branch `fix/issues-286-289`).
 
 ## Audit fixes done
 
-2026-12-09 (#286-#289): a finished restore or recovery now clears its marker through `clear_recovery_marker`; if the
+2026-12-09 (#286-#289, PR #290): a finished restore or recovery now clears its marker through `clear_recovery_marker`; if the
 file cannot be removed it is rewritten without a name, so the next launch still pauses but never offers the safety
 copy as an undo (#286). `usable_marked_safety_copy` (in `recovery_marker.rs`) checks the marked copy's name, type
 and validity and returns a path-free reason when it cannot be offered; startup records it as a `warn` diagnostic,

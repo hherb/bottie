@@ -5,7 +5,7 @@ This roadmap favors complete vertical slices over building every backend subsyst
 ## Current focus (2026-12-09)
 
 - PRs up to #285 are merged. The #285 review follow-ups (#286-#289: a stuck marker never offers an undo, an unusable
-  marked safety copy is reported, shortcuts stay off behind the blocking screens, test gaps) are in review on
+  marked safety copy is reported, shortcuts stay off behind the blocking screens, test gaps) are in review as #290 on
   `fix/issues-286-289`.
 - `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #240, #247, #261, then
   the follow-up audit listed in `FIX_BOTTIE.md`.
