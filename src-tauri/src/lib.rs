@@ -1060,14 +1060,30 @@ pub fn run() {
                         Some("SQLite integrity failed or an earlier restore did not finish; conversation access is paused"),
                     )
                     .await;
-                    // Rotation is skipped in recovery, so check the folder recovery restores from here.
-                    let folder_warning = tauri::async_runtime::spawn_blocking(move || {
-                        recovery_conversations.automatic_backup_folder_warning()
-                    })
-                    .await
-                    .ok()
-                    .flatten();
+                    // Rotation is skipped in recovery, so check the folder recovery restores from here, and
+                    // whether an unfinished restore's safety copy is missing from the recovery points (#287).
+                    let (folder_warning, copy_warning) =
+                        tauri::async_runtime::spawn_blocking(move || {
+                            (
+                                recovery_conversations.automatic_backup_folder_warning(),
+                                recovery_conversations.interrupted_restore_copy_warning(),
+                            )
+                        })
+                        .await
+                        .unwrap_or((None, Some("its safety copy could not be checked")));
                     record_backup_folder_warning(&recovery_diagnostics, folder_warning).await;
+                    if let Some(reason) = copy_warning {
+                        record_diagnostic(
+                            &recovery_diagnostics,
+                            "warn",
+                            "Unfinished restore's safety copy not offered",
+                            None,
+                            Some(&format!(
+                                "A restore may not have finished, and {reason}; any backup recovery offers may be older"
+                            )),
+                        )
+                        .await;
+                    }
                 });
             } else {
                 schedule_automatic_backup(conversations.clone(), diagnostics.clone());

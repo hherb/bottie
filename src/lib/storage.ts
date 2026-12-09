@@ -97,6 +97,8 @@ export type StorageRecoveryStatus = {
   state: "ready" | "recovery_required";
   automaticBackupCount: number;
   latestAutomaticBackupAtMs: number | null;
+  /** An unfinished restore's safety copy was expected but cannot be offered, so the latest point may be older (#287). */
+  interruptedRestoreCopyUnavailable: boolean;
 };
 
 /** Path-free native extraction metadata that deliberately omits extracted text. */
@@ -369,7 +371,12 @@ export async function restoreConversationStore(): Promise<RestoreOutcome> {
 /** Reads corruption state and verified automatic-backup availability without receiving native paths. */
 export async function getStorageRecoveryStatus(): Promise<StorageRecoveryStatus> {
   if (!isTauri()) {
-    return { state: "ready", automaticBackupCount: 0, latestAutomaticBackupAtMs: null };
+    return {
+      state: "ready",
+      automaticBackupCount: 0,
+      latestAutomaticBackupAtMs: null,
+      interruptedRestoreCopyUnavailable: false,
+    };
   }
   return invoke<StorageRecoveryStatus>("get_storage_recovery_status");
 }

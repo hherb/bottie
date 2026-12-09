@@ -30,6 +30,7 @@ describe("RecoveryState.restore", () => {
       state: "ready",
       automaticBackupCount: 1,
       latestAutomaticBackupAtMs: 1,
+      interruptedRestoreCopyUnavailable: false,
     });
     const recovery = new RecoveryState();
 
@@ -92,6 +93,7 @@ describe("RecoveryState.recheckAfterFailedRestore", () => {
       state: "recovery_required",
       automaticBackupCount: 0,
       latestAutomaticBackupAtMs: null,
+      interruptedRestoreCopyUnavailable: false,
     });
     const recovery = new RecoveryState();
     const conversations = failedRestore();
@@ -119,6 +121,31 @@ describe("RecoveryState.recheckAfterFailedRestore", () => {
   });
 });
 
+describe("RecoveryState.isReady", () => {
+  it("is false until the store reads as ready, so app shortcuts stay off behind the blocking screens (#288)", async () => {
+    const recovery = new RecoveryState();
+    expect(recovery.isReady).toBe(false);
+
+    storage.getStorageRecoveryStatus.mockResolvedValue({
+      state: "recovery_required",
+      automaticBackupCount: 0,
+      latestAutomaticBackupAtMs: null,
+      interruptedRestoreCopyUnavailable: false,
+    });
+    await recovery.initialize();
+    expect(recovery.isReady).toBe(false);
+
+    storage.getStorageRecoveryStatus.mockResolvedValue({
+      state: "ready",
+      automaticBackupCount: 0,
+      latestAutomaticBackupAtMs: null,
+      interruptedRestoreCopyUnavailable: false,
+    });
+    await recovery.initialize();
+    expect(recovery.isReady).toBe(true);
+  });
+});
+
 describe("RecoveryState.initialize", () => {
   beforeEach(() => {
     storage.getStorageRecoveryStatus.mockReset();
@@ -129,6 +156,7 @@ describe("RecoveryState.initialize", () => {
       state: "ready",
       automaticBackupCount: 0,
       latestAutomaticBackupAtMs: null,
+      interruptedRestoreCopyUnavailable: false,
     });
     const recovery = new RecoveryState();
 

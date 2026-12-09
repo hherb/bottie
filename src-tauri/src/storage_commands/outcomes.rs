@@ -131,7 +131,8 @@ pub(super) fn recovery_pause_mismatch_detail(paused: bool, saved: bool) -> Optio
              Restore a backup before relaunching Bottie",
         ),
         (false, true) => Some(
-            "Bottie could not remove its recovery marker, so it will ask for recovery again at the next launch",
+            "Bottie could not clear its recovery marker, so it will ask for recovery again at the next launch; \
+             the latest recovery point it offers may undo this restore",
         ),
         _ => None,
     }

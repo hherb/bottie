@@ -182,13 +182,7 @@
 
   /** Handles exact app-shell shortcuts without crossing an active modal boundary. */
   function handleWindowKeydown(event: KeyboardEvent): void {
-    if (
-      state.commandPalette.open ||
-      state.showSettings ||
-      state.pythonApproval.approval ||
-      state.firstRun.requiresSetup(state.providerSettings)
-    )
-      return;
+    if (state.shortcutsBlocked) return;
     if (isCommandPaletteShortcut(event)) {
       event.preventDefault();
       openCommandPalette(event.target instanceof HTMLElement ? event.target : null);
@@ -219,6 +213,7 @@
   <StorageRecovery
     automaticBackupCount={state.recovery.status.automaticBackupCount}
     latestAutomaticBackupAtMs={state.recovery.status.latestAutomaticBackupAtMs}
+    interruptedRestoreCopyUnavailable={state.recovery.status.interruptedRestoreCopyUnavailable}
     isRestoring={state.history.isRestoring}
     feedback={state.history.backupFeedback}
     failed={state.history.backupFailed}

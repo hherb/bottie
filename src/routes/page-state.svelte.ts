@@ -189,6 +189,16 @@ export class PageState {
       (this.imageMode || this.canSend || this.prompt.length > 0 || canUseTranscriptAsText(this.microphone.status))
     );
   }
+  /** Whether app-shell shortcuts must stay off: a blocking screen or modal is up, or storage is not ready (#288). */
+  get shortcutsBlocked(): boolean {
+    return (
+      !this.recovery.isReady ||
+      this.commandPalette.open ||
+      this.showSettings ||
+      Boolean(this.pythonApproval.approval) ||
+      this.firstRun.requiresSetup(this.providerSettings)
+    );
+  }
   /** Whether the explicit selected image route and any ordered draft sources are ready. */
   get canGenerateImage(): boolean {
     return (

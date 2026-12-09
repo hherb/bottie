@@ -68,4 +68,23 @@ describe("StorageRecovery", () => {
 
     expect(locked.match(/<button[^>]*disabled/g)).toHaveLength(2);
   });
+
+  it("says when an unfinished restore's safety copy cannot be offered (#287)", () => {
+    const props = {
+      automaticBackupCount: 1,
+      latestAutomaticBackupAtMs: 1_777_000_000_000,
+      isRestoring: false,
+      feedback: null,
+      failed: false,
+      onrestoreautomatic: vi.fn(),
+      onrestoremanual: vi.fn(),
+    };
+
+    const missing = render(StorageRecovery, { props: { ...props, interruptedRestoreCopyUnavailable: true } }).body;
+    const usual = render(StorageRecovery, { props }).body;
+
+    expect(missing).toContain("A restore may not have finished");
+    expect(missing).toContain("may be older");
+    expect(usual).not.toContain("A restore may not have finished");
+  });
 });

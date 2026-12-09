@@ -16,7 +16,7 @@ use super::portable_backup::{
     omitted_file_count, strip_portable_payload, strip_portable_payload_from_connection,
     validate_portable_payload,
 };
-use super::recovery_marker::{remove_recovery_marker, write_recovery_marker};
+use super::recovery_marker::{clear_recovery_marker, write_recovery_marker};
 use super::staging_sweep::{StagingSweep, remove_stale_staging_files, stale_staging_cutoff};
 use super::{CURRENT_SCHEMA_VERSION, ConversationStore, StorageError, now_ms};
 
@@ -180,7 +180,7 @@ impl ConversationStore {
         // From here the live store changes. The marker, naming the safety copy, makes a process killed before
         // `settle_restore_pause` relaunch into recovery that offers this copy (#283). Without it, nothing starts.
         write_recovery_marker(&self.path, Some(safety_copy))
-            .map_err(|_| StorageError::restore())?;
+            .map_err(|error| StorageError::restore_not_started(error.kind()))?;
         let attachment_rollback = if has_portable_payload {
             Some(install_attachment_staging(
                 attachment_staging,
@@ -229,7 +229,7 @@ impl ConversationStore {
                 .unwrap_or_else(StorageError::restore));
         }
         // The live store is final: a kill while the old folders are deleted must not relaunch into recovery.
-        let _ = remove_recovery_marker(&self.path);
+        clear_recovery_marker(&self.path);
         if let Some(rollback) = attachment_rollback {
             let _ = fs::remove_dir_all(rollback);
         }

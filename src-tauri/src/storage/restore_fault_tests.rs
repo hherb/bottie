@@ -11,7 +11,7 @@ use super::recovery_marker::recovery_marker_exists;
 use super::*;
 
 /// A live store holding one conversation, plus a backup file holding a different one.
-fn live_store_and_backup() -> (ConversationStore, std::path::PathBuf) {
+pub(super) fn live_store_and_backup() -> (ConversationStore, std::path::PathBuf) {
     let backup = tests::test_database_path();
     let source = ConversationStore::initialize(backup.clone()).expect("backup should initialize");
     source
@@ -38,7 +38,7 @@ fn corrupt_startup_and_backup() -> (ConversationStore, std::path::PathBuf) {
 }
 
 /// Lists conversation titles, or panics if access is paused.
-fn titles(store: &ConversationStore) -> Vec<String> {
+pub(super) fn titles(store: &ConversationStore) -> Vec<String> {
     store
         .list_conversations()
         .expect("conversations should list")
@@ -442,7 +442,12 @@ fn a_restore_that_cannot_save_its_marker_changes_nothing() {
     })
     .expect_err("an unguarded restore must not start");
 
-    assert_eq!(error, StorageError::restore());
+    // #287: the message says nothing changed and names the cause, unlike a restore that rolled back.
+    assert_eq!(
+        error,
+        StorageError::restore_not_started(std::io::ErrorKind::Other)
+    );
+    assert!(error.message.contains("other error"), "{}", error.message);
     assert!(!live.is_recovery_required());
     assert!(!recovery_marker_exists(&live.path));
     assert_eq!(titles(&live), ["Live"]);

@@ -639,3 +639,47 @@ describe("PageState backup restore", () => {
     expect(recheck).toHaveBeenCalledExactlyOnceWith(state.history);
   });
 });
+
+describe("PageState.initialize", () => {
+  it("stops before loading conversations when the recovery status blocks startup (#284)", async () => {
+    const runtime = globalThis as typeof globalThis & { isTauri?: boolean };
+    const original = runtime.isTauri;
+    runtime.isTauri = true;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const state = new PageState();
+      vi.spyOn(state.attachment, "listenForProcessingUpdates").mockResolvedValue();
+      vi.spyOn(state.kastellan, "listen").mockResolvedValue();
+      vi.spyOn(state.localImageAcquisition, "initialize").mockResolvedValue();
+      vi.spyOn(state.recovery, "initialize").mockResolvedValue(false);
+      const history = vi.spyOn(state.history, "initialize");
+
+      await state.initialize();
+
+      expect(history).not.toHaveBeenCalled();
+      expect(state.providerStatus).toBe("offline");
+    } finally {
+      if (original === undefined) Reflect.deleteProperty(runtime, "isTauri");
+      else runtime.isTauri = original;
+    }
+  });
+});
+
+describe("PageState.shortcutsBlocked", () => {
+  it("blocks app shortcuts while the storage status is unread, failed or paused (#288)", () => {
+    const state = new PageState();
+    vi.spyOn(state.firstRun, "requiresSetup").mockReturnValue(false);
+    const status = {
+      automaticBackupCount: 0,
+      latestAutomaticBackupAtMs: null,
+      interruptedRestoreCopyUnavailable: false,
+    };
+
+    state.recovery.status = null;
+    expect(state.shortcutsBlocked).toBe(true);
+    state.recovery.status = { ...status, state: "recovery_required" };
+    expect(state.shortcutsBlocked).toBe(true);
+    state.recovery.status = { ...status, state: "ready" };
+    expect(state.shortcutsBlocked).toBe(false);
+  });
+});

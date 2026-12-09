@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-08 (branch `fix/issues-283-284`).
+Last verified: 2026-12-09 (branch `fix/issues-286-289`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-08, PRs up to #282 (#277, #279-#281) are merged; the #283/#284 fix is in
-   review as #285 on `fix/issues-283-284`. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-09, PRs up to #285 are merged; the #286-#289 fixes are in review as #290 on
+   `fix/issues-286-289`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -13,7 +13,8 @@ Last verified: 2026-12-08 (branch `fix/issues-283-284`).
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
    Doable here: #240 (voice test gaps), #247, #261 (split `page-state`/`conversation-state`) and the follow-up
-   audit in `FIX_BOTTIE.md` "Not audited yet".
+   audit in `FIX_BOTTIE.md` "Not audited yet". `lib.rs` (1242 lines) needs a split too; its recovery startup
+   diagnostics are a natural first piece to move out.
    #226's last bullet (spawners outside `SPAWN_LOCK`) is only worth doing if it shows up in practice.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
@@ -33,21 +34,25 @@ Last verified: 2026-12-08 (branch `fix/issues-283-284`).
 
 ## Audit fixes done
 
-2026-12-08 (#283, #284, PR #285): a restore killed part-way now relaunches into recovery. `restore_through_staging`
-writes the recovery marker, naming the safety copy, right after saving that copy and before the first live change;
-it refuses to start if the marker cannot be written. `settle_restore_pause` (was
-`require_recovery_after_failed_rollback`) clears it when the restore finishes or rolls back. In recovery,
-`recovery_points` offers that safety copy beside the automatic snapshots (`marked_safety_copy`,
-`safety_copy_timestamp_ms`), so "Restore latest" brings back the pre-restore data; the UI now says "latest verified
-backup". A pause keeps a name already in the marker. The marker is written atomically (temporary file and rename; an
-append-mode truncate would fail on Windows) and cleared as soon as the restored store validates, before the old
-folders are deleted. A marked copy must have a UUID in its name and be a plain file, and an unreadable snapshot
-folder no longer hides it. Review follow-ups: #286 (a marker left after a successful restore offers an undo), #287
-(an unusable marked copy or a failed marker write is not explained), #288 (shortcuts behind the blocking screens),
-#289 (test gaps). New faults: `KillAfterLiveRestore` (a panic standing in for a
-kill) and `WriteMarker`; `with_faults` disarms on unwind. A failed startup status read no longer shows the chat UI
-over a paused store: `RecoveryState.startupError` blocks startup with the reason and a "Check again" reload
-(`StorageStartup.svelte`).
+2026-12-09 (#286-#289, PR #290): a finished restore or recovery now clears its marker through
+`clear_recovery_marker`. A file that cannot be removed is rewritten as settled (`:settled`), atomically or else in
+place, and a settled marker pauses nothing, so the next launch opens the healthy store instead of offering the
+safety copy as an undo (#286). If all three fail, the restore result warns that the latest recovery point offered
+may undo the restore. `usable_marked_safety_copy` (in `recovery_marker.rs`) checks the marked copy's name, type
+and validity and returns a path-free reason when it cannot be offered; startup records it as a `warn` diagnostic,
+and `StorageRecoveryStatus.interruptedRestoreCopyUnavailable` makes the recovery screen say the backups shown may be
+older (#287). A failed marker write now reads `StorageError::restore_not_started(io::ErrorKind)`: "Your current
+data was not changed". App shortcuts return early while `PageState.shortcutsBlocked`, which includes
+`!RecoveryState.isReady` (#288); a failed re-check after a failed restore still reads ready (#291). New faults:
+`RemoveMarker`, `ReplaceMarker`, `OverwriteMarker`. #289's four tests are in `restore_marker_tests.rs`,
+`backup_tests.rs` and `page-state.test.ts`.
+
+2026-12-08 (#283, #284, PR #285): a restore killed part-way relaunches into recovery. `restore_through_staging`
+writes the marker, naming the safety copy, after saving that copy and before the first live change, and refuses to
+start if it cannot. `settle_restore_pause` clears it. `recovery_points` offers the marked copy beside the automatic
+snapshots, so "Restore latest" brings back the pre-restore data. The marker is written atomically. Faults
+`KillAfterLiveRestore` and `WriteMarker`. A failed startup status read blocks startup (`RecoveryState.startupError`,
+`StorageStartup.svelte`).
 
 2026-12-08 (#277, #279, #280, #281): the recovery pause now survives a relaunch. `require_recovery` also writes
 `.bottie-recovery-required` beside the database (`storage/recovery_marker.rs`, flushed with its folder on Unix), and
@@ -208,16 +213,16 @@ and git history.
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,
   `assemblyEligible`, and `distributionReviewed` are false. No bundle assembly, profile, signing, or release exists.
 
-## Validation (2026-12-08)
+## Validation (2026-12-09)
 
-- Rust: `cargo test` passes 989 library tests (42 ignored; the feature build was not rerun) plus the
+- Rust: `cargo test` passes 998 library tests (42 ignored; the feature build was not rerun) plus the
   updater, adapter and transport suites. `cargo fmt` is clean. `cargo clippy --all-targets` prints 70 `warning:` lines
   (style lints, none new).
-- Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1226),
-  `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `page-state.svelte.ts` (1225),
-  `conversation-state.svelte.ts` (594), `storage.ts` (576), `ProviderSettingsDialog.svelte` (539) and `+page.svelte`
-  (515). Split each one when you next touch it. The two state classes are #261.
-- Frontend: `npm test` passes 558 tests; `npm run check` is clean.
+- Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1242),
+  `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `page-state.svelte.ts` (1235),
+  `conversation-state.svelte.ts` (594), `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte`
+  (510). Split each one when you next touch it. The two state classes are #261.
+- Frontend: `npm test` passes 562 tests; `npm run check` is clean.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 

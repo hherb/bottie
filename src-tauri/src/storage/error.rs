@@ -224,6 +224,17 @@ impl StorageError {
         }
     }
 
+    /// Creates a failure for a restore that stopped before changing anything, naming a path-free cause such as an
+    /// `io::ErrorKind`, so a full disk and a permission problem read differently (#287).
+    pub(crate) fn restore_not_started(cause: impl std::fmt::Display) -> Self {
+        Self {
+            code: "internal",
+            message: format!(
+                "Bottie could not start the restore ({cause}). Your current data was not changed."
+            ),
+        }
+    }
+
     /// Creates a failure when Bottie cannot preserve live data before restore.
     pub(crate) fn restore_safety_copy() -> Self {
         Self {
