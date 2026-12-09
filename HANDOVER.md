@@ -4,7 +4,7 @@ Last verified: 2026-12-09 (branch `fix/issue-291-recheck-blocks-ui`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-09, PRs up to #290 are merged; the #291 fix is in review on
+1. Check the PR list first. As of 2026-12-09, PRs up to #290 are merged; the #291 fix is in review as #292 on
    `fix/issue-291-recheck-blocks-ui`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
@@ -34,7 +34,7 @@ Last verified: 2026-12-09 (branch `fix/issue-291-recheck-blocks-ui`).
 
 ## Audit fixes done
 
-2026-12-09 (#291): when the status re-read after a failed restore also fails, `recheckAfterFailedRestore` now
+2026-12-09 (#291, PR #292): when the status re-read after a failed restore also fails, `recheckAfterFailedRestore` now
 drops `status` to null and sets `startupError` ("… after a failed restore"). The #284 startup-error screen replaces
 the chat UI, `isReady` turns false so shortcuts stop, and "Check again" reruns startup, which shows the recovery
 screen if the store is paused. It no longer rewrites the restore message.
