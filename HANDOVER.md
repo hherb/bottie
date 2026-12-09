@@ -35,10 +35,11 @@ Last verified: 2026-12-09 (branch `fix/issue-296-finalizing-cancel-notice`).
 ## Audit fixes done
 
 2026-12-09 (#296, PR #297): a finished run keeps its final text. `GenerationRunState.finalizing` is set by
-`finalizeNativeGeneration` (through `markFinalizing`) when a terminal event arrives, and cleared by `begin`, `finish`
-and `retire`. While it is set, `stopGenerating` does nothing and `sendStop` skips the "Could not stop" notice, so
-neither a Stop pressed during the history refresh nor a cancel rejected during it writes over the completion text.
-Three tests in `page-state-runs.test.ts` (579 → 582).
+`finalizeNativeGeneration` (through `markFinalizing`) when a terminal event arrives or a chat start is rejected, and
+cleared by `begin`, `finish` and `retire`. While it is set, `stopGenerating` does nothing and `sendStop` skips the
+"Could not stop" notice, so neither a Stop pressed during the history refresh nor a cancel rejected during it writes
+over the run's final text. Six tests in `page-state-runs.test.ts` and four in the new `generation-run.svelte.test.ts`
+(579 → 589); they also pin that Stop works again on the next run.
 
 2026-12-09 (#294, PR #295): a failed native cancel no longer locks Stop or fails a running reply.
 `sendNativeCancel(kind, runId)` (`generation-run.svelte.ts`) never throws: it logs a rejection and returns `false`.
@@ -253,7 +254,7 @@ and git history.
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1242),
   `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `storage.ts` (583),
   `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next touch it.
-- Frontend: `npm test` passes 582 tests; `npm run check` is clean.
+- Frontend: `npm test` passes 589 tests; `npm run check` is clean.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 

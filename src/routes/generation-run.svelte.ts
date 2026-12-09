@@ -50,8 +50,9 @@ export class GenerationRunState {
    */
   cancellationRequested = false;
   /**
-   * True from the active run's terminal event until `finish`: the run has ended natively and only the history
-   * refresh is left. Stop does nothing then, so it cannot write over the run's final text (#296).
+   * True from the moment the active run is over (its terminal event, or a chat start that was rejected) until
+   * `finish`: only the history refresh is left. Stop does nothing then, so it cannot write over the run's final
+   * text (#296).
    */
   finalizing = false;
   kind: GenerationKind | null = null;
@@ -71,7 +72,7 @@ export class GenerationRunState {
     return run === this.generation;
   }
 
-  /** Records that `run`, if still the newest, got its terminal event and is only waiting to be finished. */
+  /** Records that `run`, if still the newest, is over and is only waiting to be finished. */
   markFinalizing(run: number): void {
     if (run === this.generation) this.finalizing = true;
   }

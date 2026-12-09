@@ -61,6 +61,7 @@ describe("PageState run wiring", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks(); // console.warn is spied on per test
     if (originalIsTauri === undefined) Reflect.deleteProperty(runtime, "isTauri");
     else runtime.isTauri = originalIsTauri;
   });
@@ -302,54 +303,69 @@ describe("PageState run wiring", () => {
     return () => reject(new Error("native cancel failed"));
   }
 
-  it("keeps a finished reply's completion text when an in-flight cancel is rejected (#296)", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const state = readyPage();
-    const emit = await sendChat(state);
-    const releaseRefresh = holdRefresh(state);
-    const rejectCancel = holdCancel(inference.cancelChat);
+  const CHAT_ENDINGS: StreamEvent[] = [
+    { type: "completed", runId: "chat-run", usage: null },
+    { type: "cancelled", runId: "chat-run" },
+  ];
+  for (const ending of CHAT_ENDINGS) {
+    it(`keeps a ${ending.type} reply's final text when an in-flight cancel is rejected (#296)`, async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const state = readyPage();
+      const emit = await sendChat(state);
+      const releaseRefresh = holdRefresh(state);
+      const rejectCancel = holdCancel(inference.cancelChat);
 
-    state.stopGenerating(); // the cancel is now in flight
-    emit({ type: "completed", runId: "chat-run", usage: null }); // but the run finished first
-    const completionText = state.messages.at(-1)?.meta;
-    expect(completionText).not.toMatch(/stop/i);
-    rejectCancel();
-    await vi.waitFor(() => expect(warn).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 0)); // let sendStop continue past the rejected cancel
+      state.stopGenerating(); // the cancel is now in flight
+      emit(ending); // but the run ended first
+      const finalText = state.messages.at(-1)?.meta;
+      expect(finalText).not.toBe("Stopping · saving partial response");
+      rejectCancel();
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith("Could not cancel the chat run", expect.any(Error)));
+      await new Promise((resolve) => setTimeout(resolve, 0)); // let sendStop continue past the rejected cancel
 
-    expect(state.messages.at(-1)?.meta).toBe(completionText);
-    releaseRefresh();
-    await vi.waitFor(() => expect(state.isGenerating).toBe(false));
-    expect(state.messages.at(-1)?.meta).toBe(completionText);
-    state.dispose();
-  });
-
-  it("keeps a finished image run's feedback when an in-flight cancel is rejected (#296)", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    let emit: (event: ImageGenerationEvent) => void = () => {};
-    inference.retryImageGeneration.mockImplementation(async (_request, handler: typeof emit) => {
-      emit = handler;
-      return { runId: "image-run", message: imageResponse() };
+      expect(state.messages.at(-1)?.meta).toBe(finalText);
+      releaseRefresh();
+      await vi.waitFor(() => expect(state.isGenerating).toBe(false));
+      expect(state.messages.at(-1)?.meta).toBe(finalText);
+      state.dispose();
     });
-    const state = readyPage();
-    state.messages.push(failedImageReply());
-    await state.image.retryGeneratedImage(FAILED_IMAGE_REPLY_ID);
-    const releaseRefresh = holdRefresh(state);
-    const rejectCancel = holdCancel(inference.cancelImageGeneration);
+  }
 
-    state.stopGenerating(); // the cancel is now in flight
-    emit({ type: "completed", runId: "image-run", message: imageResponse() }); // but the run finished first
-    const completionText = state.image.imageFeedback;
-    expect(completionText).not.toMatch(/stop/i);
-    rejectCancel();
-    await vi.waitFor(() => expect(warn).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 0)); // let sendStop continue past the rejected cancel
+  const IMAGE_FAILURE = { code: "server", message: "The image provider failed.", retryable: true } as const;
+  const IMAGE_ENDINGS: [ImageGenerationEvent, string][] = [
+    [
+      { type: "completed", runId: "image-run", message: imageResponse() },
+      "Generated PNG bytes are stored privately on this device.",
+    ],
+    [{ type: "failed", runId: "image-run", message: null, error: IMAGE_FAILURE }, IMAGE_FAILURE.message],
+  ];
+  for (const [ending, finalText] of IMAGE_ENDINGS) {
+    it(`keeps a ${ending.type} image run's feedback when an in-flight cancel is rejected (#296)`, async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      let emit: (event: ImageGenerationEvent) => void = () => {};
+      inference.retryImageGeneration.mockImplementation(async (_request, handler: typeof emit) => {
+        emit = handler;
+        return { runId: "image-run", message: imageResponse() };
+      });
+      const state = readyPage();
+      state.messages.push(failedImageReply());
+      await state.image.retryGeneratedImage(FAILED_IMAGE_REPLY_ID);
+      const releaseRefresh = holdRefresh(state);
+      const rejectCancel = holdCancel(inference.cancelImageGeneration);
 
-    expect(state.image.imageFeedback).toBe(completionText);
-    releaseRefresh();
-    await vi.waitFor(() => expect(state.isGenerating).toBe(false));
-    state.dispose();
-  });
+      state.stopGenerating(); // the cancel is now in flight
+      emit(ending); // but the run ended first
+      expect(state.image.imageFeedback).toBe(finalText);
+      rejectCancel();
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith("Could not cancel the image run", expect.any(Error)));
+      await new Promise((resolve) => setTimeout(resolve, 0)); // let sendStop continue past the rejected cancel
+
+      expect(state.image.imageFeedback).toBe(finalText);
+      releaseRefresh();
+      await vi.waitFor(() => expect(state.isGenerating).toBe(false));
+      state.dispose();
+    });
+  }
 
   it("ignores Stop once the run's terminal event has arrived (#296)", async () => {
     const state = readyPage();
@@ -361,9 +377,24 @@ describe("PageState run wiring", () => {
     state.stopGenerating(); // Stop is still on screen until the history refresh returns
 
     expect(inference.cancelChat).not.toHaveBeenCalled();
+    expect(state.run.cancellationRequested).toBe(false);
     expect(state.messages.at(-1)?.meta).toBe(completionText);
     releaseRefresh();
     await vi.waitFor(() => expect(state.isGenerating).toBe(false));
+    state.dispose();
+  });
+
+  it("stops the run that follows a finished one (#296)", async () => {
+    const state = readyPage();
+    const emit = await sendChat(state);
+    emit({ type: "completed", runId: "chat-run", usage: null });
+    await vi.waitFor(() => expect(state.isGenerating).toBe(false));
+
+    await sendChat(state);
+    state.stopGenerating();
+
+    expect(inference.cancelChat).toHaveBeenCalledWith("chat-run");
+    expect(state.messages.at(-1)?.meta).toBe("Stopping · saving partial response");
     state.dispose();
   });
 
