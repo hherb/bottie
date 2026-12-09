@@ -13,8 +13,9 @@ export type GenerationKind = "chat" | "image";
  * Tracks the active run shared by chat and image generation.
  *
  * Every run gets a new number from `begin`. Event handlers capture that number and compare it with
- * `isCurrent`, so an event from a run that was retired (stopped, replaced or abandoned by "New chat")
- * is ignored instead of landing in the wrong conversation.
+ * `isCurrent`, so an event from a retired run (replaced by a newer run or abandoned by "New chat") is
+ * ignored instead of landing in the wrong conversation. Stopping does not retire a run: its `cancelled`
+ * event must still arrive to finish the partial reply.
  */
 export class GenerationRunState {
   isGenerating = $state(false);

@@ -216,7 +216,7 @@ export class PageState {
     }
   }
   /**
-   * Starts one provider-qualified chat stream and normalizes its events into message state.
+   * Saves the draft and hands it to the response path: Kastellan, or a chat run (`startChatGeneration`).
    *
    * Returns whether the draft was persisted and handed to the response path, so a caller that supplied the
    * prompt itself (voice mode) can recover when submission never began.

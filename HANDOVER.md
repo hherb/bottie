@@ -12,9 +12,10 @@ Last verified: 2026-12-09 (branch `refactor/issue-261-split-state`).
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #240 (voice test gaps), #247 and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet".
-   `lib.rs` (1242 lines) needs a split too; its recovery startup diagnostics are a natural first piece to move out.
-   #226's last bullet (spawners outside `SPAWN_LOCK`) is only worth doing if it shows up in practice.
+   Doable here: #240 (voice test gaps), #247, #294 (frontend cancel paths swallow failures and can lock Stop) and
+   the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". `lib.rs` (1242 lines) needs a split too; its recovery
+   startup diagnostics are a natural first piece to move out. #226's last bullet (spawners outside `SPAWN_LOCK`) is
+   only worth doing if it shows up in practice.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. #237
@@ -33,13 +34,16 @@ Last verified: 2026-12-09 (branch `refactor/issue-261-split-state`).
 
 ## Audit fixes done
 
-2026-12-09 (#261, PR #293): `PageState` (1235 → 424 lines) and `ConversationState` (594 → 460) were split by verbatim moves,
-with no behaviour change. `PageState` now owns `run` (`GenerationRunState`: the shared chat/image run counter, stop
-and retire), `provider` (`ProviderSelectionState`: models, provider status/error/settings, tool availability),
-`image` (`ImageState`: Image tab options, image runs, generated-image actions) and `voiceTurn` (`VoiceTurnState`:
-hands-free turn decisions); chat streaming is `startChatGeneration` in `chat-run.ts`. `ConversationState` owns
-`backups` (`BackupState`: export, backup, restore and their feedback). Callers use the new paths, for example
-`state.image.imageMode` and `state.history.backups.restoreBackup()`. Test count unchanged (563).
+2026-12-09 (#261, PR #293): `PageState` (1235 → 424 lines) and `ConversationState` (594 → 460) were split by
+verbatim moves, with no behaviour change. `PageState` now owns `run` (`GenerationRunState`: the shared chat/image run
+counter, native cancel and retire), `provider` (`ProviderSelectionState`: models, provider status/error/settings, tool
+availability), `image` (`ImageState`: Image tab options, image runs, generated-image actions) and `voiceTurn`
+(`VoiceTurnState`: hands-free turn decisions); chat streaming is `startChatGeneration` in `chat-run.ts`.
+`ConversationState` owns `backups` (`BackupState`: export, backup, restore and their feedback). Callers use the new
+paths, for example `state.image.imageMode` and `state.history.backups.restoreBackup()`. Review follow-up: the test
+count went from 563 to 570, with 7 tests that pin the wiring between the new modules (`page-state-runs.test.ts`:
+stream events, stale-run drop, stop by run kind, provider change, local-image readiness; plus restore clearing search
+and New chat clearing export feedback). Silent cancel-path failures in the moved code, already on `main`, are #294.
 
 2026-12-09 (#291, PR #292): when the status re-read after a failed restore also fails, `recheckAfterFailedRestore` now
 drops `status` to null and sets `startupError` ("… after a failed restore"). The #284 startup-error screen replaces
@@ -234,7 +238,7 @@ and git history.
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1242),
   `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `storage.ts` (583),
   `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next touch it.
-- Frontend: `npm test` passes 563 tests; `npm run check` is clean.
+- Frontend: `npm test` passes 570 tests; `npm run check` is clean.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 

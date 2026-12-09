@@ -277,8 +277,13 @@ describe("ConversationState.restoreBackup", () => {
     state.conversations = [{ id: "pre-restore" } as never];
     state.branches = [{ id: "pre-restore-branch" } as never];
     state.conversationAttachments = [{ id: "pre-restore-attachment" } as never];
+    state.searchQuery = "pre-restore query";
+    state.searchResults = [{ conversationId: "pre-restore" } as never];
 
     expect(await state.backups.restoreBackup()).toBeNull();
+
+    expect(state.searchQuery).toBe("");
+    expect(state.searchResults).toEqual([]);
 
     expect(state.activeConversationId).toBeNull();
     expect(state.currentBranchId).toBeNull();
@@ -292,6 +297,17 @@ describe("ConversationState.restoreBackup", () => {
     expect(state.backups.backupFeedback).toBe(
       `Restored backup.sqlite3 · preserved current data as preserved.sqlite3 · Reloading the restored data failed: Storage is unavailable. Relaunch Bottie to check again.`,
     );
+  });
+
+  it("drops the previous conversation's export feedback when a new chat starts", async () => {
+    const state = new ConversationState();
+    state.backups.exportFeedback = "Export failed: disk full.";
+    state.backups.exportFailed = true;
+
+    await state.startNew();
+
+    expect(state.backups.exportFeedback).toBeNull();
+    expect(state.backups.exportFailed).toBe(false);
   });
 
   it("does not carry an earlier failed reload into a restore that never ran", async () => {
