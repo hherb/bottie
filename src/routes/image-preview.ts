@@ -15,7 +15,7 @@ export function imagePreviewRequested(search: string): boolean {
 export function applyImagePreview(state: PageState, search: string): boolean {
   if (!imagePreviewRequested(search)) return false;
   if (new URLSearchParams(search).get("image") === "moss") {
-    state.localImageAvailability = {
+    state.image.localImageAvailability = {
       modelId: "mlx-community/MOSS-Image-SFT-bf16",
       packageId: "mlx-community/MOSS-Image-SFT-bf16",
       runtimeId: "moss-image-mlx@external",
@@ -26,8 +26,8 @@ export function applyImagePreview(state: PageState, search: string): boolean {
       requiredMemoryBytes: 0,
       availability: "ready",
     };
-    state.imageMode = true;
-    state.setImageExecution("local");
+    state.image.imageMode = true;
+    state.image.setImageExecution("local");
     state.attachment.clear();
     state.prompt =
       '{"summary":{"caption":"A cream poster with the title BOTTIE"},"items":[],"bbox_coord_space":"abs_centralized","bbox_format":"yxyx"}';

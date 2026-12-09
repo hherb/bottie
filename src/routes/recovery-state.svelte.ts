@@ -62,7 +62,7 @@ export class RecoveryState {
     } catch (error) {
       console.warn("Could not re-check local data after a failed restore", error);
       const reason = storageErrorFromUnknown(error).message.replace(/\.$/, "");
-      const restore = history.backupFeedback?.replace(/\.$/, "");
+      const restore = history.backups.backupFeedback?.replace(/\.$/, "");
       this.startupError = `${reason} after a failed restore${restore ? ` (${restore})` : ""}`;
       this.status = null;
     }
@@ -75,11 +75,11 @@ export class RecoveryState {
   async restore(
     history: ConversationState,
     source: "manual" | "automatic",
-  ): Promise<Awaited<ReturnType<ConversationState["restoreBackup"]>>> {
-    const messages = await history.restoreBackup(source);
+  ): Promise<Awaited<ReturnType<ConversationState["backups"]["restoreBackup"]>>> {
+    const messages = await history.backups.restoreBackup(source);
     if (messages === null) {
       // Only ever set: once restore is locked, only a relaunch may unlock it.
-      if (history.restoreReloadFailed) this.recheckFailed = true;
+      if (history.backups.restoreReloadFailed) this.recheckFailed = true;
       return null;
     }
     try {
@@ -88,9 +88,9 @@ export class RecoveryState {
       // The data was already replaced, so keep the restore message and add why the screen stayed.
       console.warn("Could not re-check local data after restore", error);
       const reason = storageErrorFromUnknown(error).message.replace(/\.$/, "");
-      const restored = history.backupFeedback ?? "Restored local data";
-      history.backupFeedback = `${restored} · Checking the restored data failed: ${reason}. Relaunch Bottie to check again.`;
-      history.backupWarning = true;
+      const restored = history.backups.backupFeedback ?? "Restored local data";
+      history.backups.backupFeedback = `${restored} · Checking the restored data failed: ${reason}. Relaunch Bottie to check again.`;
+      history.backups.backupWarning = true;
       this.recheckFailed = true;
       return null;
     }

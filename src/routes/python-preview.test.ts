@@ -14,7 +14,7 @@ describe("Python approval preview", () => {
     const state = new PageState();
 
     expect(applyPythonApprovalPreview(state, "?python=approval-review")).toBe(true);
-    expect(state.providerStatus).toBe("browser");
+    expect(state.provider.providerStatus).toBe("browser");
     expect(state.messages).toHaveLength(2);
     expect(state.messages[1]?.toolInvocations).toHaveLength(1);
     expect(state.messages[1]?.toolInvocations?.[0]).toMatchObject({

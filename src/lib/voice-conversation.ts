@@ -206,7 +206,12 @@ export function voiceTurnAction(input: VoiceTurnInput): VoiceTurnAction {
   // into its own microphone. The reply drains on its own and the next poll re-evaluates.
   if (!speechSettled(input.speechProgress)) return "none";
   // Nothing heard, an empty recognition, or a failed one: the capture closed on its own and nothing will reopen it.
-  if (input.phase === "listening" && !input.turnSubmitted && !input.resumeRequested && captureSettled(input.microphone)) {
+  if (
+    input.phase === "listening" &&
+    !input.turnSubmitted &&
+    !input.resumeRequested &&
+    captureSettled(input.microphone)
+  ) {
     return "resume";
   }
   if (input.phase === "finalizing" && !input.pendingReply) return "resume";
@@ -220,7 +225,9 @@ export function voiceTurnAction(input: VoiceTurnInput): VoiceTurnAction {
 
 /** Whether the capture closed and its final recognition finished, successfully or not. */
 function captureSettled(status: MicrophoneStatus): boolean {
-  return status.phase === "captured" && (status.transcriptionPhase === "ready" || status.transcriptionPhase === "error");
+  return (
+    status.phase === "captured" && (status.transcriptionPhase === "ready" || status.transcriptionPhase === "error")
+  );
 }
 
 /** Whether playback finished (or never started) so capture may reopen. */

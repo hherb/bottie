@@ -70,7 +70,7 @@ export function applyVoicePreview(state: PageState, search: string): boolean {
     return true;
   }
   if (value === AUDIO_CONTENT_PREVIEW_VALUE) {
-    state.models = [
+    state.provider.models = [
       {
         providerId: "omlx",
         providerName: "oMLX",
@@ -81,9 +81,9 @@ export function applyVoicePreview(state: PageState, search: string): boolean {
         capabilities: { text: true, streaming: true, tools: false, vision: false, audio: true, embeddings: false },
       },
     ];
-    state.selectedProviderId = "omlx";
-    state.selectedModelKey = "omlx:fixture-audio-model";
-    state.providerStatus = "available";
+    state.provider.selectedProviderId = "omlx";
+    state.provider.selectedModelKey = "omlx:fixture-audio-model";
+    state.provider.providerStatus = "available";
     state.prompt = "Summarize this recording";
   }
   state.microphone.status = {

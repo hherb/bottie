@@ -91,7 +91,7 @@
     const messages = await state.recovery.restore(state.history, source);
     if (messages === null) return;
     state.messages = messages;
-    await state.refreshModels();
+    await state.provider.refreshModels();
   }
 
   /** Opens the palette while retaining the exact invoking control for Escape focus restoration. */
@@ -126,7 +126,7 @@
   /** Closes Settings, refreshes Email readiness, and restores the invoking control when possible. */
   async function closeSettings(): Promise<void> {
     state.showSettings = false;
-    void state.refreshEmailTools();
+    void state.provider.refreshEmailTools();
     await tick();
     if (settingsInvoker?.isConnected && getComputedStyle(settingsInvoker).visibility !== "hidden") {
       settingsInvoker.focus();
@@ -214,10 +214,10 @@
     automaticBackupCount={state.recovery.status.automaticBackupCount}
     latestAutomaticBackupAtMs={state.recovery.status.latestAutomaticBackupAtMs}
     interruptedRestoreCopyUnavailable={state.recovery.status.interruptedRestoreCopyUnavailable}
-    isRestoring={state.history.isRestoring}
-    feedback={state.history.backupFeedback}
-    failed={state.history.backupFailed}
-    warning={state.history.backupWarning}
+    isRestoring={state.history.backups.isRestoring}
+    feedback={state.history.backups.backupFeedback}
+    failed={state.history.backups.backupFailed}
+    warning={state.history.backups.backupWarning}
     locked={state.recovery.recheckFailed}
     onrestoreautomatic={() => void recoverStorage("automatic")}
     onrestoremanual={() => void recoverStorage("manual")}
@@ -263,53 +263,53 @@
 
     <main class="workspace">
       <ProviderToolbar
-        providerId={state.selectedProviderId}
-        selectedModelKey={state.selectedModelKey}
-        models={state.models}
-        providerStatus={state.providerStatus}
+        providerId={state.provider.selectedProviderId}
+        selectedModelKey={state.provider.selectedModelKey}
+        models={state.provider.models}
+        providerStatus={state.provider.providerStatus}
         isGenerating={state.isGenerating || state.isPersistingMessage || state.history.isManaging}
         reasoningEffort={state.reasoningEffort}
         showContext={state.showContext}
-        isLocalRoute={state.isLocalRoute}
+        isLocalRoute={state.provider.isLocalRoute}
         webEnabled={state.web.enabled}
-        webSearchProviderName={webSearchProviderName(state.providerSettings.webSearchProviderId)}
+        webSearchProviderName={webSearchProviderName(state.provider.providerSettings.webSearchProviderId)}
         canExport={Boolean(state.history.activeConversationId)}
         canBatchExport={canBatchExportConversations(state.history.conversations)}
         canBackup={state.runtime.version !== "preview"}
         canRestore={state.runtime.version !== "preview"}
-        isExporting={state.history.isExporting}
-        exportFeedback={state.history.exportFeedback}
-        exportFailed={state.history.exportFailed}
-        isBackingUp={state.history.isBackingUp}
-        isRestoring={state.history.isRestoring}
-        backupFeedback={state.history.backupFeedback}
-        backupFailed={state.history.backupFailed}
-        backupWarning={state.history.backupWarning}
-        onproviderchange={(providerId) => void state.changeProvider(providerId)}
-        onmodelchange={(modelKey) => void state.changeModel(modelKey)}
+        isExporting={state.history.backups.isExporting}
+        exportFeedback={state.history.backups.exportFeedback}
+        exportFailed={state.history.backups.exportFailed}
+        isBackingUp={state.history.backups.isBackingUp}
+        isRestoring={state.history.backups.isRestoring}
+        backupFeedback={state.history.backups.backupFeedback}
+        backupFailed={state.history.backups.backupFailed}
+        backupWarning={state.history.backups.backupWarning}
+        onproviderchange={(providerId) => void state.provider.changeProvider(providerId)}
+        onmodelchange={(modelKey) => void state.provider.changeModel(modelKey)}
         ontogglereasoning={() => state.toggleReasoning()}
         onopensidebar={() => (state.showSidebar = true)}
         onopencommands={(invoker) => openCommandPalette(invoker)}
         commandPaletteShortcut={state.commandPalette.shortcutLabel()}
         ontogglecontext={() => (state.showContext = !state.showContext)}
-        onexport={() => void state.history.exportMarkdown()}
-        onexportjson={() => void state.history.exportJson()}
-        onexportbatchjson={() => void state.history.exportBatchJson()}
-        onbackup={() => void state.history.backup()}
+        onexport={() => void state.history.backups.exportMarkdown()}
+        onexportjson={() => void state.history.backups.exportJson()}
+        onexportbatchjson={() => void state.history.backups.exportBatchJson()}
+        onbackup={() => void state.history.backups.backup()}
         onrestore={() => void state.restoreBackup()}
       />
 
       <ConversationView
         messages={state.messages}
-        providerStatus={state.providerStatus}
-        providerError={state.providerError}
-        selectedModel={state.selectedModel}
-        activeStage={state.activeStage}
+        providerStatus={state.provider.providerStatus}
+        providerError={state.provider.providerError}
+        selectedModel={state.provider.selectedModel}
+        activeStage={state.run.activeStage}
         inferenceStages={inferenceStages(
-          state.isLocalRoute,
+          state.provider.isLocalRoute,
           state.web.enabled,
-          state.selectedModel?.providerName,
-          webSearchProviderName(state.providerSettings.webSearchProviderId),
+          state.provider.selectedModel?.providerName,
+          webSearchProviderName(state.provider.providerSettings.webSearchProviderId),
           state.reasoningEffort,
         )}
         isGenerating={state.isGenerating || state.isPersistingMessage || state.history.isManaging}
@@ -323,21 +323,21 @@
         microphoneCapturing={state.microphone.status.phase === "starting" ||
           state.microphone.status.phase === "recording"}
         imageEditing={{
-          active: state.imageMode,
-          execution: state.imageExecution,
-          selectedSourceIds: state.selectedGeneratedImageSourceIds,
-          canSelectSource: state.canSelectGeneratedImageSource,
+          active: state.image.imageMode,
+          execution: state.image.imageExecution,
+          selectedSourceIds: state.image.selectedGeneratedImageSourceIds,
+          canSelectSource: state.image.canSelectGeneratedImageSource,
         }}
-        onretry={() => void state.refreshModels()}
+        onretry={() => void state.provider.refreshModels()}
         onselectbranch={(branchId) => void state.selectConversationBranch(branchId)}
         oneditmessage={(message, text) => void state.editAndRegenerate(message, text)}
         onregenerate={(responseId) => void state.regenerateResponse(responseId)}
         onretryresponse={(responseId) => void state.regenerateResponse(responseId, true)}
-        onretryimage={(responseId) => void state.retryGeneratedImage(responseId)}
-        onopenasset={(assetId) => void state.openGeneratedImage(assetId)}
-        onexportasset={(assetId) => void state.exportGeneratedImage(assetId)}
-        ondeleteasset={(assetId) => void state.deleteGeneratedImage(assetId)}
-        ontoggleimagesource={(assetId) => state.toggleGeneratedImageSource(assetId)}
+        onretryimage={(responseId) => void state.image.retryGeneratedImage(responseId)}
+        onopenasset={(assetId) => void state.image.openGeneratedImage(assetId)}
+        onexportasset={(assetId) => void state.image.exportGeneratedImage(assetId)}
+        ondeleteasset={(assetId) => void state.image.deleteGeneratedImage(assetId)}
+        ontoggleimagesource={(assetId) => state.image.toggleGeneratedImageSource(assetId)}
         onrateresponse={(responseId, rating) => void state.history.rateResponse(state.messages, responseId, rating)}
         onremoveattachment={(messageId, attachmentId) => void state.removeMessageAttachment(messageId, attachmentId)}
         onspeakresponse={(messageId, markdown) => void state.speech.speak(messageId, markdown)}
@@ -352,34 +352,34 @@
         prompt={state.prompt}
         isGenerating={state.isGenerating}
         canCompose={state.canCompose}
-        canSend={state.imageMode
-          ? state.canGenerateImage
+        canSend={state.image.imageMode
+          ? state.image.canGenerateImage
           : state.canSend && !state.microphone.isActive && state.attachmentsCanSubmit && state.audioCanSubmit}
-        attachmentNote={state.imageMode
-          ? state.imageAttachmentNote
+        attachmentNote={state.image.imageMode
+          ? state.image.imageAttachmentNote
           : composerAttachmentNote(
               nextRequestAttachments(state.attachment.items, state.history.conversationAttachments),
-              state.selectedModel,
+              state.provider.selectedModel,
             )}
-        providerStatus={state.providerStatus}
-        memoryAvailable={state.memoryAvailable}
+        providerStatus={state.provider.providerStatus}
+        memoryAvailable={state.provider.memoryAvailable}
         memoryEnabled={state.memory.enabled}
-        webAvailable={state.webAvailable}
+        webAvailable={state.provider.webAvailable}
         webEnabled={state.web.enabled}
-        emailAvailable={state.emailAvailable}
+        emailAvailable={state.provider.emailAvailable}
         emailEnabled={state.email.enabled}
-        emailBoundaryNote={state.emailBoundaryNote}
-        emailUnavailableReason={state.emailUnavailableReason}
-        imageMode={state.imageMode}
-        imageExecution={state.imageExecution}
-        imageSize={state.imageSize}
-        imageResolution={state.selectedImageResolution}
+        emailBoundaryNote={state.provider.emailBoundaryNote}
+        emailUnavailableReason={state.provider.emailUnavailableReason}
+        imageMode={state.image.imageMode}
+        imageExecution={state.image.imageExecution}
+        imageSize={state.image.imageSize}
+        imageResolution={state.image.selectedImageResolution}
         modeSwitchDisabled={state.isPersistingMessage || state.microphone.isActive}
-        imageCount={state.imageCount}
-        generatedImageSourceCount={state.selectedGeneratedImageSources.length}
-        imageFeedback={state.imageFeedback}
-        localImageAvailability={state.localImageAvailability}
-        localImageAvailabilityFailed={state.localImageAvailabilityFailed || state.localImageAcquisition.failed}
+        imageCount={state.image.imageCount}
+        generatedImageSourceCount={state.image.selectedGeneratedImageSources.length}
+        imageFeedback={state.image.imageFeedback}
+        localImageAvailability={state.image.localImageAvailability}
+        localImageAvailabilityFailed={state.image.localImageAvailabilityFailed || state.localImageAcquisition.failed}
         localImageAcquisitionStatus={state.localImageAcquisition.status}
         localImageAcquisitionFeedback={state.localImageAcquisition.feedback}
         localImageWorkerImporting={state.localImageWorkerImport.active}
@@ -398,7 +398,7 @@
         microphoneTranscriptDraftError={state.microphoneTranscriptDraftError}
         voiceConversationStatus={state.voice.status}
         voiceConversationError={state.voice.error}
-        voiceConversationFeedback={state.voiceFeedback}
+        voiceConversationFeedback={state.voiceTurn.feedback}
         onprompt={(prompt) => (state.prompt = prompt)}
         oninput={() => state.interaction.resizeComposer()}
         onkeydown={(event) => state.handleComposerKeydown(event)}
@@ -406,17 +406,17 @@
         onadd={() => void state.attachment.openPicker()}
         onfiles={(event) => state.attachment.addBrowserFiles(event)}
         onremove={(id) => state.attachment.remove(id)}
-        ontogglememory={() => void state.toggleTool("memory")}
-        ontoggleweb={() => void state.toggleTool("web")}
-        ontoggleemail={() => void state.toggleTool("email")}
-        ontoggleimage={() => state.toggleImageMode()}
-        onimageexecution={(execution) => state.setImageExecution(execution)}
-        onimagesize={(size) => (state.imageSize = size)}
-        onimageresolution={(resolution) => (state.imageResolution = resolution)}
-        onimagecount={(count) => (state.imageCount = count)}
+        ontogglememory={() => void state.provider.toggleTool("memory")}
+        ontoggleweb={() => void state.provider.toggleTool("web")}
+        ontoggleemail={() => void state.provider.toggleTool("email")}
+        ontoggleimage={() => state.image.toggleImageMode()}
+        onimageexecution={(execution) => state.image.setImageExecution(execution)}
+        onimagesize={(size) => (state.image.imageSize = size)}
+        onimageresolution={(resolution) => (state.image.imageResolution = resolution)}
+        onimagecount={(count) => (state.image.imageCount = count)}
         oninstalllocalimage={() => void state.localImageAcquisition.start()}
         oncancellocalimage={() => void state.localImageAcquisition.cancel()}
-        onimportlocalimageworker={() => void state.importLocalImageWorker()}
+        onimportlocalimageworker={() => void state.image.importLocalImageWorker()}
         onstartmicrophone={() => void state.startMicrophoneCapture()}
         onstopmicrophone={() => void state.microphone.stop()}
         ondiscardmicrophone={() => void state.discardMicrophoneCapture()}
@@ -426,9 +426,9 @@
         onloadmicrophonedevices={() => void state.microphone.loadDevices()}
         onselectmicrophonedevice={(token) => void state.microphone.selectDevice(token)}
         onusemicrophonetranscript={() => state.useMicrophoneTranscriptAsText()}
-        onstartvoiceconversation={() => void state.startVoiceConversation()}
-        onendvoiceconversation={() => void state.endVoiceConversation()}
-        oninterruptvoiceconversation={() => void state.interruptVoiceTurn()}
+        onstartvoiceconversation={() => void state.voiceTurn.start()}
+        onendvoiceconversation={() => void state.voiceTurn.end()}
+        oninterruptvoiceconversation={() => void state.voiceTurn.interrupt()}
         oncomposerready={(element) => state.interaction.setComposer(element)}
         onattachmentinputready={(element) => state.attachment.setBrowserInput(element)}
       />
@@ -440,12 +440,15 @@
       conversationAttachments={state.history.conversationAttachments}
       messageAttachments={messageAttachmentAssociations(state.messages)}
       canKeepInConversation={Boolean(state.history.activeConversationId)}
-      selectedModel={state.selectedModel}
-      selectedProviderEndpoint={selectedProviderEndpoint(state.selectedProviderId, state.providerSettings)}
-      providerStatus={state.providerStatus}
-      isLocalRoute={state.isLocalRoute}
+      selectedModel={state.provider.selectedModel}
+      selectedProviderEndpoint={selectedProviderEndpoint(
+        state.provider.selectedProviderId,
+        state.provider.providerSettings,
+      )}
+      providerStatus={state.provider.providerStatus}
+      isLocalRoute={state.provider.isLocalRoute}
       webEnabled={state.web.enabled}
-      webSearchProviderName={webSearchProviderName(state.providerSettings.webSearchProviderId)}
+      webSearchProviderName={webSearchProviderName(state.provider.providerSettings.webSearchProviderId)}
       isAddingAttachments={state.attachment.isIngesting}
       attachmentFeedback={state.attachment.feedback}
       attachmentFailed={state.attachment.failed}
@@ -470,30 +473,30 @@
       />
     {/if}
 
-    {#if state.firstRun.requiresSetup(state.providerSettings) && !state.showSettings}
+    {#if state.firstRun.requiresSetup(state.provider.providerSettings) && !state.showSettings}
       <FirstRunSetup
-        providerName={state.selectedModel?.providerName ?? null}
-        modelName={state.selectedModel?.displayName ?? null}
-        providerEndpoint={selectedProviderEndpoint(state.selectedProviderId, state.providerSettings)}
-        isLocalRoute={state.isLocalRoute}
+        providerName={state.provider.selectedModel?.providerName ?? null}
+        modelName={state.provider.selectedModel?.displayName ?? null}
+        providerEndpoint={selectedProviderEndpoint(state.provider.selectedProviderId, state.provider.providerSettings)}
+        isLocalRoute={state.provider.isLocalRoute}
         canComplete={state.canSend}
         isSaving={state.firstRun.isSaving}
         error={state.firstRun.error}
         onopensettings={() => openSettings(null)}
         oncomplete={() =>
-          void state.firstRun.complete(state.canSend, (settings) => (state.providerSettings = settings))}
+          void state.firstRun.complete(state.canSend, (settings) => (state.provider.providerSettings = settings))}
       />
     {/if}
 
     {#if state.showSettings}
       <ProviderSettingsDialog
-        settings={state.providerSettings}
+        settings={state.provider.providerSettings}
         appearance={state.appearance}
         speech={state.speech}
         isGenerating={state.isGenerating || state.isPersistingMessage || state.history.isManaging}
         onappearancechange={updateAppearance}
         onclose={() => void closeSettings()}
-        onsaved={(settings) => state.applyProviderSettings(settings)}
+        onsaved={(settings) => state.provider.applyProviderSettings(settings)}
       />
     {/if}
 

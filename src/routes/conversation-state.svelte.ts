@@ -8,21 +8,11 @@ import { forgetConversation } from "$lib/conversation-forget";
 import {
   addConversationAttachments,
   appendConversationMessage,
-  backupConversationStore,
   branchConversationMessage,
   clearLastOpenConversation,
-  conversationExportFeedback,
-  missingFilesNote,
-  missingFilesUncheckedNote,
-  backgroundWorkNote,
-  safetyCopyNote,
-  recoveryMarkerNote,
   createConversation,
   deleteConversation,
   deleteGeneratedAsset,
-  exportConversationBatchJson,
-  exportConversationJson,
-  exportConversationMarkdown,
   exportGeneratedAsset,
   listConversations,
   loadConversation,
@@ -33,15 +23,12 @@ import {
   removeConversationMessageAttachment,
   renameConversation,
   restoreConversation,
-  restoreConversationStore,
-  restoreLatestAutomaticBackup,
   searchConversations,
   selectConversationBranch,
   setConversationArchived,
   storageErrorFromUnknown,
   storedAttachmentToPresentation,
   type ConversationBranch,
-  type ConversationExportFormat,
   type ConversationSearchResult,
   type ConversationSummary,
   type ProviderRunContext,
@@ -53,6 +40,7 @@ import {
 } from "$lib/storage";
 
 import { storedMessageToPresentation } from "./conversation-presentation";
+import { BackupState } from "./backup-state.svelte";
 
 /** Presentation and native request identity produced by one branch fork. */
 export type BranchedGeneration = {
@@ -72,17 +60,8 @@ export class ConversationState {
   searchQuery = $state("");
   searchResults = $state<ConversationSearchResult[]>([]);
   isSearching = $state(false);
-  isExporting = $state(false);
-  isBackingUp = $state(false);
-  isRestoring = $state(false);
-  exportFeedback = $state<string | null>(null);
-  exportFailed = $state(false);
-  backupFeedback = $state<string | null>(null);
-  backupFailed = $state(false);
-  /** The backup or restore succeeded but left something for the user to act on (missing files, restart). */
-  backupWarning = $state(false);
-  /** The last restore replaced the data but reloading it failed, so restoring again would overwrite it (#254). */
-  restoreReloadFailed = false;
+  /** Export, backup and restore runs and their Settings feedback. */
+  backups: BackupState = new BackupState(this);
 
   private searchSequence = 0;
   /** Bumped by every conversation load so a slower, superseded load cannot replace a newer selection. */
@@ -171,6 +150,23 @@ export class ConversationState {
     }
   }
 
+  /** Empties the search and discards any search still running, whose results would describe replaced data. */
+  clearSearch(): void {
+    this.searchSequence += 1;
+    this.searchQuery = "";
+    this.searchResults = [];
+    this.isSearching = false;
+  }
+
+  /** Clears the conversation list and selection from view, for data that may no longer exist after a restore. */
+  clearSelection(): void {
+    this.conversations = [];
+    this.activeConversationId = null;
+    this.branches = [];
+    this.currentBranchId = null;
+    this.conversationAttachments = [];
+  }
+
   /** Forks a visible user request and returns the new selected lineage plus generation context. */
   async branchFromUserMessage(messageId: string, text: string): Promise<BranchedGeneration | null> {
     if (!this.activeConversationId || this.isManaging) return null;
@@ -227,21 +223,6 @@ export class ConversationState {
     }
   }
 
-  /** Opens the native Save dialog for the selected lineage and reports only its leaf filename. */
-  async exportMarkdown(): Promise<void> {
-    await this.exportConversation("markdown");
-  }
-
-  /** Opens the native Save dialog for a portable selected-lineage JSON document. */
-  async exportJson(): Promise<void> {
-    await this.exportConversation("json");
-  }
-
-  /** Opens the native Save dialog for all active and archived selected lineages as JSON. */
-  async exportBatchJson(): Promise<void> {
-    await this.exportConversation("batch-json");
-  }
-
   /** Opens one selected generated image through the native default viewer. */
   async openGeneratedImage(assetId: string): Promise<GeneratedAssetActionOutcome | null> {
     try {
@@ -280,121 +261,6 @@ export class ConversationState {
       this.storageError = storageErrorFromUnknown(error);
       return null;
     } finally {
-      this.isManaging = false;
-    }
-  }
-
-  /** Runs one path-redacted native export flow and owns its shared presentation feedback. */
-  private async exportConversation(format: ConversationExportFormat): Promise<void> {
-    if ((format !== "batch-json" && !this.activeConversationId) || this.isManaging) return;
-    this.isManaging = true;
-    this.isExporting = true;
-    this.exportFeedback = null;
-    this.exportFailed = false;
-    this.backupFeedback = null;
-    this.backupFailed = false;
-    this.backupWarning = false;
-    try {
-      const outcome =
-        format === "batch-json"
-          ? await exportConversationBatchJson()
-          : format === "markdown"
-            ? await exportConversationMarkdown(this.activeConversationId!)
-            : await exportConversationJson(this.activeConversationId!);
-      if (outcome.status === "saved") {
-        this.exportFeedback = conversationExportFeedback(format, outcome.fileName);
-      }
-      this.storageError = null;
-    } catch (error) {
-      this.storageError = storageErrorFromUnknown(error);
-      this.exportFeedback = this.storageError.message;
-      this.exportFailed = true;
-    } finally {
-      this.isExporting = false;
-      this.isManaging = false;
-    }
-  }
-
-  /** Opens the native Save dialog for a complete SQLite snapshot and reports only its leaf filename. */
-  async backup(): Promise<void> {
-    if (this.isManaging) return;
-    this.isManaging = true;
-    this.isBackingUp = true;
-    this.backupFeedback = null;
-    this.backupFailed = false;
-    this.backupWarning = false;
-    this.exportFeedback = null;
-    this.exportFailed = false;
-    try {
-      const outcome = await backupConversationStore();
-      if (outcome.status === "saved") {
-        this.backupFeedback = `Backed up ${outcome.fileName ?? "local data"}${missingFilesNote(outcome.missingFiles, outcome.damagedFiles)}`;
-        this.backupWarning = outcome.missingFiles > 0 || outcome.damagedFiles > 0;
-      }
-      this.storageError = null;
-    } catch (error) {
-      this.storageError = storageErrorFromUnknown(error);
-      this.backupFeedback = this.storageError.message;
-      this.backupFailed = true;
-    } finally {
-      this.isBackingUp = false;
-      this.isManaging = false;
-    }
-  }
-
-  /** Restores one confirmed native recovery point, refreshes durable state, and reports preserved local data. */
-  async restoreBackup(source: "manual" | "automatic" = "manual"): Promise<Message[] | null> {
-    // Reset before the guard: PageState reads it after every call, so an earlier failure must not clear a live view.
-    this.restoreReloadFailed = false;
-    if (this.isManaging) return null;
-    this.isManaging = true;
-    this.isRestoring = true;
-    this.backupFeedback = null;
-    this.backupFailed = false;
-    this.backupWarning = false;
-    this.exportFeedback = null;
-    this.exportFailed = false;
-    try {
-      const outcome = source === "automatic" ? await restoreLatestAutomaticBackup() : await restoreConversationStore();
-      if (outcome.status !== "restored") return null;
-      this.searchSequence += 1;
-      this.searchQuery = "";
-      this.searchResults = [];
-      this.isSearching = false;
-      this.storageError = null;
-      const messages = await this.initialize();
-      // The native restore already replaced the data, so a failed reload must not hide the preserved copy's name.
-      const reloadError = this.storageError as StorageError | null;
-      this.restoreReloadFailed = reloadError !== null;
-      if (reloadError) {
-        // The pre-restore conversation may not exist in the restored data, so nothing may act on it (#260).
-        this.conversations = [];
-        this.activeConversationId = null;
-        this.branches = [];
-        this.currentBranchId = null;
-        this.conversationAttachments = [];
-      }
-      const reloadNote = reloadError
-        ? ` · Reloading the restored data failed: ${reloadError.message.replace(/\.$/, "")}. Relaunch Bottie to check again.`
-        : "";
-      const backupName = outcome.fileName ?? "local data";
-      const preservedName = outcome.preservedCopyName ?? "preserved local data";
-      this.backupFeedback = `Restored ${backupName} · preserved current data as ${preservedName}${missingFilesNote(outcome.missingFiles)}${missingFilesUncheckedNote(outcome.missingFilesUnchecked)}${backgroundWorkNote(outcome.backgroundWorkStopped)}${safetyCopyNote(outcome.safetyCopyMissingFiles, outcome.safetyCopyDamagedFiles)}${recoveryMarkerNote(outcome.recoveryMarkerLeft)}${reloadNote}`;
-      this.backupWarning =
-        outcome.missingFiles > 0 ||
-        outcome.missingFilesUnchecked ||
-        outcome.backgroundWorkStopped ||
-        outcome.safetyCopyMissingFiles + outcome.safetyCopyDamagedFiles > 0 ||
-        outcome.recoveryMarkerLeft ||
-        reloadError !== null;
-      return reloadError ? null : messages;
-    } catch (error) {
-      this.storageError = storageErrorFromUnknown(error);
-      this.backupFeedback = this.storageError.message;
-      this.backupFailed = true;
-      return null;
-    } finally {
-      this.isRestoring = false;
       this.isManaging = false;
     }
   }
@@ -501,8 +367,8 @@ export class ConversationState {
     this.branches = [];
     this.currentBranchId = null;
     this.conversationAttachments = [];
-    this.exportFeedback = null;
-    this.exportFailed = false;
+    this.backups.exportFeedback = null;
+    this.backups.exportFailed = false;
     try {
       await clearLastOpenConversation();
       this.storageError = null;
@@ -513,8 +379,8 @@ export class ConversationState {
 
   /** Applies one reconstructed native conversation to durable navigation state. */
   private applyConversation(conversation: StoredConversation): Message[] {
-    this.exportFeedback = null;
-    this.exportFailed = false;
+    this.backups.exportFeedback = null;
+    this.backups.exportFailed = false;
     this.activeConversationId = conversation.id;
     this.branches = conversation.branches;
     this.currentBranchId = conversation.currentBranchId;

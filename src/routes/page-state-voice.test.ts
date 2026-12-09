@@ -126,9 +126,9 @@ describe("PageState voice conversation turns", () => {
   /** Builds a page whose selected local model can answer, with native voice wrappers mocked. */
   function readyPage(): PageState {
     const state = new PageState();
-    state.providerStatus = "available";
-    state.models = [LOCAL_MODEL];
-    state.selectedModelKey = modelKey(LOCAL_MODEL);
+    state.provider.providerStatus = "available";
+    state.provider.models = [LOCAL_MODEL];
+    state.provider.selectedModelKey = modelKey(LOCAL_MODEL);
     state.microphone.status = { ...IDLE_MICROPHONE };
     return state;
   }
@@ -137,7 +137,7 @@ describe("PageState voice conversation turns", () => {
     vi.mocked(startVoiceConversation).mockResolvedValue(LISTENING);
     const state = readyPage();
 
-    await state.startVoiceConversation();
+    await state.voiceTurn.start();
 
     expect(startVoiceConversation).toHaveBeenCalledOnce();
     expect(state.voice.status.active).toBe(true);
@@ -154,7 +154,7 @@ describe("PageState voice conversation turns", () => {
       .spyOn(state.history, "persistUserMessage")
       .mockResolvedValue({ conversationId: "conversation", requestMessageId: "request" });
 
-    await state.startVoiceConversation();
+    await state.voiceTurn.start();
     vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
     await state.voice.refresh();
 
@@ -180,12 +180,12 @@ describe("PageState voice conversation turns", () => {
     const state = readyPage();
     const persist = vi.spyOn(state.history, "persistUserMessage");
 
-    await state.startVoiceConversation();
+    await state.voiceTurn.start();
     vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
     await state.voice.refresh();
     await vi.waitFor(() => expect(armVoiceReply).toHaveBeenCalledOnce());
 
-    const ending = state.endVoiceConversation();
+    const ending = state.voiceTurn.end();
     finishArm(THINKING);
     await ending;
 
@@ -199,7 +199,7 @@ describe("PageState voice conversation turns", () => {
   it("reopens listening once when a turn closed with nothing heard", async () => {
     const state = readyPage();
 
-    await state.startVoiceConversation();
+    await state.voiceTurn.start();
     vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT, transcriptSegments: [] });
     await state.voice.refresh();
 
@@ -215,7 +215,7 @@ describe("PageState voice conversation turns", () => {
   it("ends a session whose microphone failed and says why", async () => {
     const state = readyPage();
 
-    await state.startVoiceConversation();
+    await state.voiceTurn.start();
     vi.mocked(getMicrophoneStatus).mockResolvedValue({
       ...IDLE_MICROPHONE,
       phase: "error",
@@ -226,7 +226,7 @@ describe("PageState voice conversation turns", () => {
 
     await vi.waitFor(() => expect(endVoiceConversation).toHaveBeenCalledOnce());
     expect(resumeVoiceListening).not.toHaveBeenCalled();
-    expect(state.voiceFeedback).toBe(
+    expect(state.voiceTurn.feedback).toBe(
       "Microphone access was denied. Allow Bottie in system privacy settings, then try again.",
     );
     state.dispose();
@@ -238,14 +238,14 @@ describe("PageState voice conversation turns", () => {
     const state = new PageState();
     state.microphone.status = { ...IDLE_MICROPHONE };
 
-    await state.startVoiceConversation();
+    await state.voiceTurn.start();
     vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
     await state.voice.refresh();
 
     await vi.waitFor(() => expect(endVoiceConversation).toHaveBeenCalledOnce());
     expect(armVoiceReply).not.toHaveBeenCalled();
     expect(state.prompt).toContain(TRANSCRIPT);
-    expect(state.voiceFeedback).toBe(
+    expect(state.voiceTurn.feedback).toBe(
       "A voice turn needs a reachable provider and a selected model. The transcript stays in your draft.",
     );
     state.dispose();
@@ -255,14 +255,14 @@ describe("PageState voice conversation turns", () => {
     const state = readyPage();
     vi.spyOn(state.history, "persistUserMessage").mockResolvedValue(null);
 
-    await state.startVoiceConversation();
+    await state.voiceTurn.start();
     vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
     await state.voice.refresh();
 
     await vi.waitFor(() => expect(endVoiceConversation).toHaveBeenCalledOnce());
     expect(armVoiceReply).toHaveBeenCalledOnce();
     expect(state.prompt).toBe(TRANSCRIPT);
-    expect(state.voiceFeedback).toBe("The voice turn was not sent. The transcript stays in your draft.");
+    expect(state.voiceTurn.feedback).toBe("The voice turn was not sent. The transcript stays in your draft.");
     state.dispose();
   });
 
@@ -273,7 +273,7 @@ describe("PageState voice conversation turns", () => {
     state.isGenerating = true;
     state.microphone.status = { ...CAPTURED_TRANSCRIPT };
 
-    await state.startVoiceConversation();
+    await state.voiceTurn.start();
     await state.voice.refresh();
     await Promise.resolve();
 
@@ -288,7 +288,7 @@ describe("PageState voice conversation turns", () => {
     vi.mocked(resumeVoiceListening).mockResolvedValue(LISTENING);
     const state = readyPage();
 
-    await state.startVoiceConversation();
+    await state.voiceTurn.start();
     await state.voice.refresh();
     await Promise.resolve();
     expect(resumeVoiceListening).not.toHaveBeenCalled();
@@ -306,7 +306,7 @@ describe("PageState voice conversation turns", () => {
     vi.mocked(startVoiceConversation).mockResolvedValue(LISTENING);
     const state = readyPage();
 
-    await state.startVoiceConversation();
+    await state.voiceTurn.start();
     await state.startMicrophoneCapture();
 
     expect(state.microphone.status.phase).toBe("recording");

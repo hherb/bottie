@@ -26,7 +26,7 @@ describe("voice preview", () => {
     const state = new PageState();
 
     expect(applyVoicePreview(state, "?voice=final-transcript")).toBe(true);
-    expect(state.providerStatus).toBe("browser");
+    expect(state.provider.providerStatus).toBe("browser");
     expect(state.canSend).toBe(false);
     expect(state.canCompose).toBe(true);
     expect(state.prompt).toBe("");

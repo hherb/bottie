@@ -1,0 +1,163 @@
+/** Hands-free conversation turns: decides when a voice turn is sent and when listening reopens. */
+
+import { microphoneFeedback } from "$lib/microphone";
+import { voiceTurnAction, voiceTurnTranscript, type VoiceConversationStatus } from "$lib/voice-conversation";
+import type { PageState } from "./page-state.svelte";
+
+/** The parts of the page a voice turn reads and drives: capture, the draft and the ordinary send path. */
+export type VoiceTurnHost = Pick<
+  PageState,
+  | "voice"
+  | "microphone"
+  | "isGenerating"
+  | "isPersistingMessage"
+  | "canSend"
+  | "prompt"
+  | "sendMessage"
+  | "useMicrophoneTranscriptAsText"
+  | "clearMicrophoneTranscriptDraftFeedback"
+>;
+
+/** Turns the conversation session's status changes into one send or resume decision at a time. */
+export class VoiceTurnState {
+  /** Bounded orchestration guidance for a voice turn the page could not submit. */
+  feedback = $state("");
+  /** Set once the current conversation turn's transcript entered the ordinary send path. */
+  private voiceTurnSubmitted = false;
+  /** Keeps one reconciliation from re-entering itself through its own status observer. */
+  private voiceReconciling = false;
+  /** Set after a recovery resume so a stale capture status cannot request the same resume repeatedly. */
+  private voiceResumeRequested = false;
+
+  constructor(private readonly page: VoiceTurnHost) {}
+
+  /** Starts one explicit hands-free conversation over the selected microphone. */
+  async start(): Promise<void> {
+    if (this.page.microphone.isActive) return;
+    this.page.clearMicrophoneTranscriptDraftFeedback();
+    this.feedback = "";
+    this.voiceTurnSubmitted = false;
+    this.voiceResumeRequested = false;
+    await this.page.voice.start();
+    await this.page.microphone.refresh();
+  }
+  /** Ends the hands-free conversation and releases native capture. */
+  async end(): Promise<void> {
+    this.feedback = "";
+    this.voiceTurnSubmitted = false;
+    this.voiceResumeRequested = false;
+    await this.page.voice.end();
+  }
+  /** Interrupts the spoken reply and its generation, then reopens listening for the next turn. */
+  async interrupt(): Promise<void> {
+    this.feedback = "";
+    this.voiceTurnSubmitted = false;
+    this.voiceResumeRequested = false;
+    await this.page.voice.interrupt();
+  }
+  /**
+   * Takes at most one conversation turn decision from the latest native status.
+   *
+   * The native smoke path is fixed: arm the next reply, submit it through the ordinary send path, and reopen
+   * listening only after that reply drained or the turn lost its reply before dispatch.
+   */
+  async reconcile(status: VoiceConversationStatus): Promise<void> {
+    if (!status.active) {
+      this.voiceTurnSubmitted = false;
+      this.voiceResumeRequested = false;
+      return;
+    }
+    // A new capture belongs to a new turn, so the previous turn's markers must not suppress or repeat it.
+    if (this.page.microphone.isActive) {
+      this.voiceTurnSubmitted = false;
+      this.voiceResumeRequested = false;
+    }
+    // Acquire the re-entrancy guard before any await: two observer calls must never both decide to submit.
+    if (this.voiceReconciling) return;
+    this.voiceReconciling = true;
+    try {
+      // Conversation capture opens and closes natively, so the composer's own polling may be idle by now; read the
+      // native status before deciding, including the final transcript that arrives after capture stops.
+      await this.page.microphone.refresh();
+      const action = voiceTurnAction({
+        active: status.active,
+        phase: status.phase,
+        pendingReply: status.pendingReply,
+        speechProgress: status.speechProgress,
+        busy: this.page.isGenerating || this.page.isPersistingMessage,
+        capturing: this.page.microphone.isActive,
+        microphone: this.page.microphone.status,
+        turnSubmitted: this.voiceTurnSubmitted,
+        resumeRequested: this.voiceResumeRequested,
+      });
+      if (action === "resume") await this.resumeVoiceListening();
+      else if (action === "submit") await this.submitVoiceTurn();
+      else if (action === "end") {
+        // The conversation view replaces the microphone's own error line, so the failure is carried into voice feedback.
+        this.feedback = microphoneFeedback(this.page.microphone.status);
+        await this.page.voice.end();
+      }
+    } catch (error) {
+      console.warn("Could not advance the voice conversation turn", error);
+      await this.recoverVoiceTurn();
+    } finally {
+      this.voiceReconciling = false;
+    }
+  }
+  /** Reopens listening after a drained reply, falling back to ending an unusable session. */
+  private async resumeVoiceListening(): Promise<void> {
+    this.voiceResumeRequested = true;
+    if (await this.page.voice.resume()) return;
+    // A reply that is still draining is benign: clear the marker so the next status change retries.
+    if (this.page.voice.error === null) {
+      this.voiceResumeRequested = false;
+      return;
+    }
+    await this.recoverVoiceTurn();
+  }
+  /** Hands the finished voice turn to the ordinary send path, preserving it when it cannot be sent. */
+  private async submitVoiceTurn(): Promise<void> {
+    const transcript = voiceTurnTranscript(this.page.microphone.status);
+    if (transcript === null) return;
+    if (!this.page.canSend) {
+      this.feedback =
+        "A voice turn needs a reachable provider and a selected model. The transcript stays in your draft.";
+      this.page.useMicrophoneTranscriptAsText();
+      await this.page.voice.end();
+      return;
+    }
+    if (this.page.prompt.trim().length > 0) {
+      this.feedback = "Finish or clear your draft first · the voice turn was copied into it.";
+      this.page.useMicrophoneTranscriptAsText();
+      await this.page.voice.end();
+      return;
+    }
+    this.voiceTurnSubmitted = true;
+    this.voiceResumeRequested = false;
+    this.feedback = "";
+    if (!(await this.page.voice.armReply())) {
+      this.voiceTurnSubmitted = false;
+      // A capture that is still closing is benign and retried on the next status change; anything else ends a
+      // session that cannot speak.
+      if (this.page.voice.error === null) return;
+      await this.recoverVoiceTurn();
+      return;
+    }
+    this.page.prompt = transcript;
+    if (await this.page.sendMessage()) return;
+    this.voiceTurnSubmitted = false;
+    this.feedback = "The voice turn was not sent. The transcript stays in your draft.";
+    // The transcript is already the draft, so ending is the only recovery that cannot duplicate it.
+    await this.page.voice.end();
+  }
+  /** Returns to listening when possible, otherwise ends the session so no dead microphone stays armed. */
+  private async recoverVoiceTurn(): Promise<void> {
+    this.voiceTurnSubmitted = false;
+    if (!this.page.voice.status.active) return;
+    // Both recovery commands clear the store's error, so keep the reason the turn failed visible.
+    const reason = this.page.voice.error;
+    if (await this.page.voice.resume()) return;
+    await this.page.voice.end();
+    if (reason !== null && this.feedback === "") this.feedback = reason;
+  }
+}

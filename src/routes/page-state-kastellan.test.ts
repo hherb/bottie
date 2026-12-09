@@ -27,7 +27,7 @@ function offlinePage(prompt = ""): PageState {
   state.messages = [];
   state.prompt = prompt;
   state.attachment.items = [];
-  state.providerStatus = "offline";
+  state.provider.providerStatus = "offline";
   vi.spyOn(state.history, "persistUserMessage").mockResolvedValue(CONTEXT);
   return state;
 }
