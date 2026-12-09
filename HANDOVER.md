@@ -1,19 +1,19 @@
 # Bottie handover
 
-Last verified: 2026-12-10 (branch `fix/issue-298-failed-clears-stop-meta`).
+Last verified: 2026-12-10 (branch `refactor/split-lib-rs`, stacked on `fix/issue-298-failed-clears-stop-meta`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-10, PRs up to #297 are merged; #298 (a failed chat run kept its Stop text)
-   is in review as PR #299 on `fix/issue-298-failed-clears-stop-meta`. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-10, PRs up to #297 are merged. Two are in review; merge them in order:
+   PR #299 (#298, a failed chat run kept its Stop text) on `fix/issue-298-failed-clears-stop-meta`, then PR #300
+   (the `lib.rs` split) on `refactor/split-lib-rs`, which is stacked on #299. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #240 (voice test gaps), #247 and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". `lib.rs`
-   (1242 lines) needs a split too; its recovery startup diagnostics are a natural first piece to move out. #226's
+   Doable here: #240 (voice test gaps), #247 and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". #226's
    last bullet (spawners outside `SPAWN_LOCK`) is only worth doing if it shows up in practice.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
@@ -32,6 +32,13 @@ Last verified: 2026-12-10 (branch `fix/issue-298-failed-clears-stop-meta`).
        bytes, so rerun both DGX rebuilds and closures before relying on that evidence.
 
 ## Audit fixes done
+
+2026-12-10 (PR #300): `lib.rs` (1242 → 464 lines) was split by verbatim moves, with no behaviour change. It keeps
+the module list, `AppState`, `app_info`, `get_diagnostics` and `run()`. The Tauri commands moved to
+`provider_commands.rs` (settings, credentials, connection test, model discovery), `audio_commands.rs` (microphone,
+speech, voice conversation) and `local_image_commands.rs`. `startup_tasks.rs` holds `schedule_automatic_backup` and
+the new `record_recovery_startup`, which is the recovery branch's diagnostics task lifted out of `run()`. Moved
+items became `pub(crate)`; the test count is unchanged (998).
 
 2026-12-10 (#298, PR #299): a chat reply whose run fails no longer keeps a Stop text. Both failure paths in
 `chat-run.ts` now clear `reply.meta`: the `failed` event and a rejected start. Before, "Stopping · saving partial
@@ -252,11 +259,11 @@ and git history.
 
 ## Validation (2026-12-10)
 
-- Rust (rerun for #298, which changed no Rust): `cargo test` passes 998 library tests (42 ignored; the feature
-  build was not rerun) plus the updater, adapter and transport suites. `cargo fmt` is clean.
-  `cargo clippy --all-targets` prints 70 `warning:` lines (style lints, none new).
-- Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1242),
-  `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `storage.ts` (583),
+- Rust (rerun after the `lib.rs` split): `cargo test` passes 998 library tests (42 ignored; the feature build was not
+  rerun) plus the updater, adapter and transport suites. `cargo fmt` is clean. `cargo clippy --all-targets` prints 70
+  `warning:` lines (style lints, none new).
+- Over 500 lines: 14 Rust non-test files, all over the cap before this work. The largest are `speech/streaming.rs`
+  (983), `microphone/endpointing.rs` (670) and `inference/settings.rs` (562). Frontend: `storage.ts` (583),
   `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next touch it.
 - Frontend: `npm test` passes 591 tests; `npm run check` is clean. `page-state-runs.test.ts` is now 515 lines;
   split it when it is next touched.

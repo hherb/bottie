@@ -42,10 +42,10 @@ Grounded in the current tree:
   (`inference/provider.rs`). `ChannelSink` (`stream_channel.rs`) checkpoints each delta into the store and forwards it
   on the Tauri channel. The sink is constructed in `generation.rs` (~line 340) and passed to either
   `stream_native_tools` or `provider.stream_chat`.
-- **Admission and cancellation** — `lib.rs` `start_microphone_capture` takes `voice_interaction`, cancels all chats
-  and image runs, calls `speech.stop_before_microphone_capture()`, then starts capture. `generation.rs` re-checks
-  `microphone.is_capturing()` under the same lock and refuses to start a run during capture. `ActiveRuns` /
-  `append` / abort registration own cancellation.
+- **Admission and cancellation** — `audio_commands.rs` `start_microphone_capture` takes `voice_interaction`, cancels all
+  chats and image runs, calls `speech.stop_before_microphone_capture()`, then starts capture. `generation.rs` re-checks
+  `microphone.is_capturing()` under the same lock and refuses to start a run during capture. `ActiveRuns` / `append` /
+  abort registration own cancellation.
 - **Frontend** — `src/routes/page-state.svelte.ts` `sendMessage()` (line ~497) is the single send path, calling
   `startChat` (`src/lib/inference.ts:325`). Capture UI is `src/lib/MicrophoneControl.svelte` with state from
   `src/lib/microphone.ts`; speech UI is `src/lib/speech.ts` + `speech-state.svelte.ts`; `LocalSpeechSettings.svelte`

@@ -4,9 +4,10 @@ This roadmap favors complete vertical slices over building every backend subsyst
 
 ## Current focus (2026-12-10)
 
-- PRs up to #297 are merged. #298 (a failed chat run kept its Stop text) is in review as PR #299.
-- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #240, #247, the
-  `lib.rs` split, then the follow-up audit listed in `FIX_BOTTIE.md`.
+- PRs up to #297 are merged. In review: PR #299 (#298, a failed chat run kept its Stop text), then PR #300 (the
+  `lib.rs` split, 1242 → 464 lines), stacked on it.
+- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #240, #247, then
+  the follow-up audit listed in `FIX_BOTTIE.md`.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime
   image and closure evidence (8.4) predate it, so rebuild and re-pin both before relying on them.
 
