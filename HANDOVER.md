@@ -34,14 +34,18 @@ Last verified: 2026-12-09 (branch `fix/issues-286-289`).
 
 ## Audit fixes done
 
-2026-12-09 (#286-#289, PR #290): a finished restore or recovery now clears its marker through `clear_recovery_marker`; if the
-file cannot be removed it is rewritten without a name, so the next launch still pauses but never offers the safety
-copy as an undo (#286). `usable_marked_safety_copy` (in `recovery_marker.rs`) checks the marked copy's name, type
+2026-12-09 (#286-#289, PR #290): a finished restore or recovery now clears its marker through
+`clear_recovery_marker`. A file that cannot be removed is rewritten as settled (`:settled`), atomically or else in
+place, and a settled marker pauses nothing, so the next launch opens the healthy store instead of offering the
+safety copy as an undo (#286). If all three fail, the restore result warns that the latest recovery point offered
+may undo the restore. `usable_marked_safety_copy` (in `recovery_marker.rs`) checks the marked copy's name, type
 and validity and returns a path-free reason when it cannot be offered; startup records it as a `warn` diagnostic,
 and `StorageRecoveryStatus.interruptedRestoreCopyUnavailable` makes the recovery screen say the backups shown may be
 older (#287). A failed marker write now reads `StorageError::restore_not_started(io::ErrorKind)`: "Your current
-data was not changed". App shortcuts return early unless `RecoveryState.isReady` (#288). New fault:
-`RemoveMarker`. #289's four tests are in `restore_marker_tests.rs`, `backup_tests.rs` and `page-state.test.ts`.
+data was not changed". App shortcuts return early while `PageState.shortcutsBlocked`, which includes
+`!RecoveryState.isReady` (#288); a failed re-check after a failed restore still reads ready (#291). New faults:
+`RemoveMarker`, `ReplaceMarker`, `OverwriteMarker`. #289's four tests are in `restore_marker_tests.rs`,
+`backup_tests.rs` and `page-state.test.ts`.
 
 2026-12-08 (#283, #284, PR #285): a restore killed part-way relaunches into recovery. `restore_through_staging`
 writes the marker, naming the safety copy, after saving that copy and before the first live change, and refuses to
@@ -211,14 +215,14 @@ and git history.
 
 ## Validation (2026-12-09)
 
-- Rust: `cargo test` passes 996 library tests (42 ignored; the feature build was not rerun) plus the
+- Rust: `cargo test` passes 998 library tests (42 ignored; the feature build was not rerun) plus the
   updater, adapter and transport suites. `cargo fmt` is clean. `cargo clippy --all-targets` prints 70 `warning:` lines
   (style lints, none new).
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1242),
-  `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `page-state.svelte.ts` (1225),
-  `conversation-state.svelte.ts` (594), `storage.ts` (576), `ProviderSettingsDialog.svelte` (539) and `+page.svelte`
-  (515). Split each one when you next touch it. The two state classes are #261.
-- Frontend: `npm test` passes 561 tests; `npm run check` is clean.
+  `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `page-state.svelte.ts` (1235),
+  `conversation-state.svelte.ts` (594), `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte`
+  (510). Split each one when you next touch it. The two state classes are #261.
+- Frontend: `npm test` passes 562 tests; `npm run check` is clean.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 

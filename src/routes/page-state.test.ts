@@ -664,3 +664,22 @@ describe("PageState.initialize", () => {
     }
   });
 });
+
+describe("PageState.shortcutsBlocked", () => {
+  it("blocks app shortcuts while the storage status is unread, failed or paused (#288)", () => {
+    const state = new PageState();
+    vi.spyOn(state.firstRun, "requiresSetup").mockReturnValue(false);
+    const status = {
+      automaticBackupCount: 0,
+      latestAutomaticBackupAtMs: null,
+      interruptedRestoreCopyUnavailable: false,
+    };
+
+    state.recovery.status = null;
+    expect(state.shortcutsBlocked).toBe(true);
+    state.recovery.status = { ...status, state: "recovery_required" };
+    expect(state.shortcutsBlocked).toBe(true);
+    state.recovery.status = { ...status, state: "ready" };
+    expect(state.shortcutsBlocked).toBe(false);
+  });
+});

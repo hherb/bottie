@@ -72,8 +72,8 @@
 
     {#if interruptedRestoreCopyUnavailable}
       <p class="recovery-feedback warning" role="status">
-        A restore did not finish, and the copy of your data it saved first is missing or damaged, so it is not offered
-        here. The backups shown may be older than the data that restore replaced.
+        A restore may not have finished, and the copy of your data it saved first could not be found or checked, so it
+        is not offered here. Any backup shown may be older than the data that restore replaced.
       </p>
     {/if}
 

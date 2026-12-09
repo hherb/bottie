@@ -83,8 +83,8 @@ describe("StorageRecovery", () => {
     const missing = render(StorageRecovery, { props: { ...props, interruptedRestoreCopyUnavailable: true } }).body;
     const usual = render(StorageRecovery, { props }).body;
 
-    expect(missing).toContain("A restore did not finish");
+    expect(missing).toContain("A restore may not have finished");
     expect(missing).toContain("may be older");
-    expect(usual).not.toContain("A restore did not finish");
+    expect(usual).not.toContain("A restore may not have finished");
   });
 });

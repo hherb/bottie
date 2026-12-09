@@ -19,6 +19,10 @@ use super::{
 /// Kept beside the live database, like the attachment and generated-asset folders.
 const RECOVERY_MARKER_FILE: &str = ".bottie-recovery-required";
 
+/// Written over a marker that could not be removed once its restore or recovery settled (#286): the live store is
+/// final, so this marker pauses nothing and names no copy. A colon cannot start a safety copy's file name.
+const SETTLED: &[u8] = b":settled";
+
 /// The marker's path for the database at `live`.
 fn recovery_marker_path(live: &Path) -> PathBuf {
     live.parent()
@@ -41,7 +45,7 @@ pub(super) fn write_recovery_marker(live: &Path, safety_copy: Option<&Path>) -> 
             .file_name()
             .ok_or_else(|| io::Error::other("the safety copy has no file name"))?
             .as_encoded_bytes(),
-        None if marker.try_exists()? => return Ok(()),
+        None if marker_contents(live)?.is_some() => return Ok(()),
         None => &[],
     };
     replace_marker(&marker, name)
@@ -49,6 +53,9 @@ pub(super) fn write_recovery_marker(live: &Path, safety_copy: Option<&Path>) -> 
 
 /// Atomically replaces the marker's contents with `name`; see `write_recovery_marker`.
 fn replace_marker(marker: &Path, name: &[u8]) -> io::Result<()> {
+    if injected(Fault::ReplaceMarker) {
+        return Err(io::Error::other("injected marker replacement failure"));
+    }
     let temporary =
         marker.with_file_name(format!("{RECOVERY_MARKER_FILE}-{}", uuid::Uuid::new_v4()));
     let written = (|| {
@@ -69,7 +76,7 @@ fn replace_marker(marker: &Path, name: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-/// Removes the marker after a successful recovery; a marker that is already gone counts as removed.
+/// Deletes the marker; a marker that is already gone counts as removed. Callers use `clear_recovery_marker`.
 pub(super) fn remove_recovery_marker(live: &Path) -> io::Result<()> {
     if injected(Fault::RemoveMarker) {
         return Err(io::Error::other("injected marker removal failure"));
@@ -80,26 +87,49 @@ pub(super) fn remove_recovery_marker(live: &Path) -> io::Result<()> {
     }
 }
 
-/// Removes the marker once the restore or recovery it guarded has settled, and returns whether it is gone.
+/// Clears the marker once the restore or recovery it guarded has settled, and returns whether the next launch will
+/// start normally.
 ///
-/// If it stays, it is rewritten without a name (#286): the next launch still asks for recovery, but must not offer
-/// the safety copy, since restoring it would undo the finished restore and everything done after it.
+/// A marker that cannot be removed is marked settled (#286), atomically or else in place, which needs only write
+/// access to the file: otherwise the next launch would pause a healthy store and offer the safety copy, whose restore
+/// would undo the finished one and everything done after it. If all three fail, the marker stays as it was.
 pub(super) fn clear_recovery_marker(live: &Path) -> bool {
-    remove_recovery_marker(live).is_ok() || {
-        let _ = replace_marker(&recovery_marker_path(live), &[]);
-        false
+    let marker = recovery_marker_path(live);
+    remove_recovery_marker(live).is_ok()
+        || replace_marker(&marker, SETTLED).is_ok()
+        || overwrite_marker_in_place(&marker, SETTLED).is_ok()
+}
+
+/// Overwrites the marker's contents without replacing the file. A crash part-way leaves an empty or partial
+/// marker, which pauses the store but names no usable copy.
+fn overwrite_marker_in_place(marker: &Path, contents: &[u8]) -> io::Result<()> {
+    if injected(Fault::OverwriteMarker) {
+        return Err(io::Error::other("injected marker overwrite failure"));
+    }
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(marker)?;
+    file.write_all(contents)?;
+    file.sync_all()
+}
+
+/// The marker's contents: `None` when there is no marker or it is settled.
+fn marker_contents(live: &Path) -> io::Result<Option<Vec<u8>>> {
+    match fs::read(recovery_marker_path(live)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Ok(bytes) if bytes == SETTLED => Ok(None),
+        result => result.map(Some),
     }
 }
 
-/// The file name the marker holds, joined to the database's folder: `Ok(None)` when there is no marker or it names
-/// nothing (a plain pause), `Err` with a path-free reason when it cannot be read or names something other than a
-/// bare file name.
+/// The file name the marker holds, joined to the database's folder: `Ok(None)` when there is no marker, it is
+/// settled or it names nothing (a plain pause), `Err` with a path-free reason when it cannot be read or names
+/// something other than a bare file name.
 pub(super) fn marked_safety_copy(live: &Path) -> Result<Option<PathBuf>, &'static str> {
-    let marker = recovery_marker_path(live);
-    let bytes = match fs::read(&marker) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err("the recovery marker could not be read"),
-        Ok(bytes) => bytes,
+    let Some(bytes) = marker_contents(live).map_err(|_| "the recovery marker could not be read")?
+    else {
+        return Ok(None);
     };
     let name = std::str::from_utf8(&bytes)
         .map_err(|_| "the recovery marker does not hold a file name")?
@@ -111,7 +141,7 @@ pub(super) fn marked_safety_copy(live: &Path) -> Result<Option<PathBuf>, &'stati
     if name.file_name() != Some(name.as_os_str()) {
         return Err("the recovery marker names a file outside Bottie's data folder");
     }
-    Ok(Some(marker.with_file_name(name)))
+    Ok(Some(recovery_marker_path(live).with_file_name(name)))
 }
 
 /// The marked safety copy and its creation time when recovery can offer it (#283), or the path-free reason it cannot
@@ -141,9 +171,10 @@ pub(super) fn usable_marked_safety_copy(
     Ok(Some((timestamp_ms, path)))
 }
 
-/// Whether the marker exists. A check that itself fails counts as a marker, so a failing disk keeps the pause.
+/// Whether a marker that pauses the store exists (a settled one does not). A read that itself fails counts as a
+/// marker, so a failing disk keeps the pause.
 pub(super) fn recovery_marker_exists(live: &Path) -> bool {
-    recovery_marker_path(live).try_exists().unwrap_or(true)
+    !matches!(marker_contents(live), Ok(None))
 }
 
 #[cfg(test)]
@@ -197,28 +228,61 @@ mod tests {
         ] {
             fs::write(recovery_marker_path(&live), name).expect("marker should be written");
 
-            assert!(marked_safety_copy(&live).is_err(), "{name}");
+            assert_eq!(
+                marked_safety_copy(&live),
+                Err("the recovery marker names a file outside Bottie's data folder"),
+                "{name}"
+            );
         }
     }
 
     #[test]
-    fn a_marker_that_cannot_be_removed_forgets_the_safety_copy_it_named() {
+    fn a_marker_that_cannot_be_removed_is_settled_atomically_or_in_place() {
+        use super::super::fault_seam::with_faults;
+        let live = super::super::tests::test_database_path();
+        let safety = live.with_file_name("bottie-pre-restore-1-x.sqlite3");
+        for faults in [
+            &[Fault::RemoveMarker][..],
+            &[Fault::RemoveMarker, Fault::ReplaceMarker],
+        ] {
+            write_recovery_marker(&live, Some(&safety)).expect("marker should be written");
+
+            assert!(
+                with_faults(faults, || clear_recovery_marker(&live)),
+                "{faults:?}"
+            );
+            assert!(
+                !recovery_marker_exists(&live),
+                "{faults:?}: a settled marker pauses nothing"
+            );
+            assert_eq!(marked_safety_copy(&live), Ok(None), "{faults:?}");
+        }
+
+        write_recovery_marker(&live, None).expect("a later pause should be written");
+        assert!(
+            recovery_marker_exists(&live),
+            "a pause replaces a settled marker"
+        );
+        assert!(clear_recovery_marker(&live));
+        assert!(!recovery_marker_exists(&live));
+    }
+
+    #[test]
+    fn a_marker_that_cannot_be_settled_says_so_and_keeps_its_name() {
         let live = super::super::tests::test_database_path();
         let safety = live.with_file_name("bottie-pre-restore-1-x.sqlite3");
         write_recovery_marker(&live, Some(&safety)).expect("marker should be written");
 
-        let cleared = super::super::fault_seam::with_faults(&[Fault::RemoveMarker], || {
-            clear_recovery_marker(&live)
-        });
+        let faults = [
+            Fault::RemoveMarker,
+            Fault::ReplaceMarker,
+            Fault::OverwriteMarker,
+        ];
+        let cleared =
+            super::super::fault_seam::with_faults(&faults, || clear_recovery_marker(&live));
 
         assert!(!cleared);
-        assert!(
-            recovery_marker_exists(&live),
-            "the pause must survive a relaunch"
-        );
-        assert_eq!(marked_safety_copy(&live), Ok(None));
-        assert!(clear_recovery_marker(&live));
-        assert!(!recovery_marker_exists(&live));
+        assert_eq!(marked_safety_copy(&live), Ok(Some(safety)));
     }
 
     #[test]

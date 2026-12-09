@@ -159,8 +159,8 @@ impl ConversationStore {
     /// the marker the restore wrote before changing the live store (#283).
     ///
     /// A failed rollback can leave part of the backup in the live store; only the safety copy holds the pre-restore data.
-    /// A marker that cannot be cleared makes the next launch ask for recovery; the command reports that mismatch
-    /// through `recovery_pause_saved`.
+    /// A marker that can be neither removed nor marked settled makes the next launch ask for recovery; the command
+    /// reports that mismatch through `recovery_pause_saved`.
     pub(super) fn settle_restore_pause<T>(
         &self,
         result: Result<T, StorageError>,
@@ -291,8 +291,8 @@ impl ConversationStore {
                 has_generated_asset_payload,
             ));
         }
-        // A marker that cannot be removed only makes the next launch ask for recovery again; the restore
-        // command reports that mismatch through `recovery_pause_saved`.
+        // A marker that cannot be removed is marked settled; one that cannot be settled either makes the next
+        // launch ask for recovery again, and the restore command reports that through `recovery_pause_saved`.
         clear_recovery_marker(&self.path);
         self.recovery_required.store(false, Ordering::Release);
         Ok(())

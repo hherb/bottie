@@ -77,7 +77,7 @@ export function backgroundWorkNote(backgroundWorkStopped: boolean): string {
 /** Appends a warning to restore feedback when the recovery marker stayed, so the next launch pauses again (#277). */
 export function recoveryMarkerNote(recoveryMarkerLeft: boolean): string {
   return recoveryMarkerLeft
-    ? " · Bottie could not clear its recovery marker, so it will ask for recovery again at the next launch"
+    ? " · Bottie could not clear its recovery marker, so it will ask for recovery again at the next launch; the latest recovery point it offers may undo this restore"
     : "";
 }
 

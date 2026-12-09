@@ -6,7 +6,6 @@
 use std::fs;
 
 use super::fault_seam::{Fault, with_faults};
-use super::recovery_marker::recovery_marker_exists;
 use super::restore_fault_tests::{live_store_and_backup, titles};
 use super::*;
 
@@ -24,7 +23,7 @@ fn kill_a_restore(live: &ConversationStore, backup: &std::path::Path) -> std::pa
 }
 
 #[test]
-fn a_finished_restore_whose_marker_stays_never_offers_to_undo_it() {
+fn a_finished_restore_whose_marker_cannot_be_removed_relaunches_normally() {
     let (live, backup) = live_store_and_backup();
     let safety = live.pre_restore_backup_path().expect("safety path");
 
@@ -34,24 +33,41 @@ fn a_finished_restore_whose_marker_stays_never_offers_to_undo_it() {
     .expect("the restore itself succeeds");
 
     assert!(
-        recovery_marker_exists(&live.path),
-        "the removal failed, so the next launch asks for recovery"
+        !live.recovery_pause_saved(),
+        "the marker is settled, so no mismatch is reported"
     );
     let relaunched =
         ConversationStore::initialize_for_app(live.path.clone()).expect("startup should succeed");
-    assert!(relaunched.recovery_required);
-    let status = relaunched
-        .store
-        .recovery_status()
-        .expect("status should read");
-    assert_eq!(
-        status.automatic_backup_count, 0,
-        "#286: the safety copy would revert the finished restore"
-    );
     assert!(
-        !status.interrupted_restore_copy_unavailable,
-        "the marker no longer names a copy, so none is missing"
+        !relaunched.recovery_required,
+        "#286: a paused healthy store would offer the safety copy, undoing the finished restore"
     );
+    assert_eq!(titles(&relaunched.store), ["Backed up"]);
+}
+
+#[test]
+fn a_finished_recovery_whose_marker_cannot_be_removed_relaunches_normally() {
+    let (live, backup) = live_store_and_backup();
+    kill_a_restore(&live, &backup);
+    let relaunched = ConversationStore::initialize_for_app(live.path.clone())
+        .expect("startup should succeed")
+        .store;
+    let preservation = relaunched
+        .restore_preservation_path()
+        .expect("damaged-data folder");
+
+    with_faults(&[Fault::RemoveMarker], || {
+        relaunched.restore_latest_automatic_backup(&preservation)
+    })
+    .expect("recovery from the safety copy succeeds");
+
+    let again =
+        ConversationStore::initialize_for_app(live.path.clone()).expect("startup should succeed");
+    assert!(
+        !again.recovery_required,
+        "the copy recovery used must not be offered again as an undo"
+    );
+    assert_eq!(titles(&again.store), ["Live"]);
 }
 
 #[test]
@@ -71,6 +87,11 @@ fn a_killed_restore_whose_safety_copy_is_gone_says_so() {
     assert!(
         status.interrupted_restore_copy_unavailable,
         "#287: the screen must say the expected copy is not offered"
+    );
+    assert_eq!(
+        serde_json::to_value(&status).expect("status should serialize")["interruptedRestoreCopyUnavailable"],
+        true,
+        "the frontend reads this key"
     );
     assert_eq!(
         relaunched.store.interrupted_restore_copy_warning(),

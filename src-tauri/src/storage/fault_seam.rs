@@ -28,6 +28,11 @@ pub(super) enum Fault {
     WriteMarker,
     /// Removing the recovery marker (`remove_recovery_marker`), as when antivirus holds the file open (#286).
     RemoveMarker,
+    /// Atomically replacing the recovery marker's contents (`replace_marker`, so every marker write), as when the
+    /// folder turned read-only (#286).
+    ReplaceMarker,
+    /// Overwriting the recovery marker in place, the last way to mark it settled (#286).
+    OverwriteMarker,
 }
 
 #[cfg(test)]

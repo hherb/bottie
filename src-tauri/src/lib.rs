@@ -1070,7 +1070,7 @@ pub fn run() {
                             )
                         })
                         .await
-                        .unwrap_or_default();
+                        .unwrap_or((None, Some("its safety copy could not be checked")));
                     record_backup_folder_warning(&recovery_diagnostics, folder_warning).await;
                     if let Some(reason) = copy_warning {
                         record_diagnostic(
@@ -1079,7 +1079,7 @@ pub fn run() {
                             "Unfinished restore's safety copy not offered",
                             None,
                             Some(&format!(
-                                "A restore did not finish, but {reason}; recovery offers only older backups"
+                                "A restore may not have finished, and {reason}; any backup recovery offers may be older"
                             )),
                         )
                         .await;
