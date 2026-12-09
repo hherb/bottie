@@ -341,7 +341,14 @@ export class PageState {
     const runId = this.run.activeRunId;
     const reply = this.messages.find((message) => message.id === this.run.activeAssistantId);
     if (reply) reply.meta = "Stopping · saving partial response";
-    if (runId) this.run.cancelNative(runId);
+    if (runId) void this.sendStop(runId);
+  }
+  /** Sends the stop for the active run; if the cancel fails, Stop works again and the reply says so. */
+  async sendStop(runId: string): Promise<void> {
+    const assistantId = this.run.activeAssistantId;
+    if (await this.run.cancelActive(runId)) return;
+    const reply = this.messages.find((message) => message.id === assistantId);
+    if (reply && this.run.activeAssistantId === assistantId) reply.meta = "Could not stop · press Stop to try again";
   }
   /** Interrupts active Bottie output before starting one explicit local voice capture. */
   async startMicrophoneCapture(): Promise<void> {

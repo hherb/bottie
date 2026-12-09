@@ -1,19 +1,18 @@
 # Bottie handover
 
-Last verified: 2026-12-09 (branch `refactor/issue-261-split-state`).
+Last verified: 2026-12-09 (branch `fix/issue-294-cancel-paths`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-09, PRs up to #292 are merged; the #261 split is in review as PR #293
-   on `refactor/issue-261-split-state`. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-09, PRs up to #293 are merged; #294 (cancel paths) is in review on
+   `fix/issue-294-cancel-paths`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #240 (voice test gaps), #247, #294 (frontend cancel paths swallow failures and can lock Stop) and
-   the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". `lib.rs` (1242 lines) needs a split too; its recovery
+   Doable here: #240 (voice test gaps), #247 and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". `lib.rs` (1242 lines) needs a split too; its recovery
    startup diagnostics are a natural first piece to move out. #226's last bullet (spawners outside `SPAWN_LOCK`) is
    only worth doing if it shows up in practice.
 
@@ -33,6 +32,13 @@ Last verified: 2026-12-09 (branch `refactor/issue-261-split-state`).
        bytes, so rerun both DGX rebuilds and closures before relying on that evidence.
 
 ## Audit fixes done
+
+2026-12-09 (#294): a failed native cancel no longer locks Stop or fails a running reply. `sendNativeCancel(kind,
+runId)` (`generation-run.svelte.ts`) never throws: it logs a rejection and returns `false`. Every cancel goes through
+it: New chat's `retire`, and the late-accept cancels in `chat-run.ts` and `image-state.svelte.ts`. Stops go through
+`PageState.sendStop` → `GenerationRunState.cancelActive`. On failure these clear `cancellationRequested`, so Stop
+works again, and set the reply's meta to "Could not stop · press Stop to try again". A failed deferred stop-time
+cancel no longer lands in the provider-error catch. Four tests in `page-state-runs.test.ts` (570 → 574).
 
 2026-12-09 (#261, PR #293): `PageState` (1235 → 424 lines) and `ConversationState` (594 → 460) were split by
 verbatim moves, with no behaviour change. `PageState` now owns `run` (`GenerationRunState`: the shared chat/image run
@@ -238,7 +244,7 @@ and git history.
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1242),
   `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `storage.ts` (583),
   `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next touch it.
-- Frontend: `npm test` passes 570 tests; `npm run check` is clean.
+- Frontend: `npm test` passes 574 tests; `npm run check` is clean.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 

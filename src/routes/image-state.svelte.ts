@@ -4,7 +4,6 @@ import { isTauri } from "@tauri-apps/api/core";
 
 import type { LocalImageAcquisitionStatus, LocalImageAvailabilityMetadata } from "$lib/local-image";
 import {
-  cancelImageGeneration,
   providerErrorFromUnknown,
   startImageEditing as invokeImageEditing,
   startImageGeneration as invokeImageGeneration,
@@ -25,6 +24,7 @@ import { defaultImageResolution } from "$lib/image-options";
 import { nextMessageId, type GeneratedAsset } from "$lib/presentation";
 import type { ProviderRunContext, StoredMessage } from "$lib/storage";
 import { storedMessageToPresentation } from "./conversation-presentation";
+import { sendNativeCancel } from "./generation-run.svelte";
 import type { PageState } from "./page-state.svelte";
 
 /** The parts of the page an image run reads and changes: the shared timeline, draft, run and storage. */
@@ -43,6 +43,7 @@ export type ImageStateHost = Pick<
   | "localImageAcquisition"
   | "localImageWorkerImport"
   | "finalizeNativeGeneration"
+  | "sendStop"
 >;
 
 /** Owns the Image tab's options and the image runs started from it; the page owns the shared timeline. */
@@ -293,14 +294,14 @@ export class ImageState {
           );
       nativeAccepted = true;
       if (!this.page.run.isCurrent(run)) {
-        await cancelImageGeneration(accepted.runId);
+        await sendNativeCancel("image", accepted.runId);
         return false;
       }
       if (this.page.run.activeRunId === null) this.page.run.activeRunId = accepted.runId;
       if (!this.page.messages.some((message) => message.storageId === accepted.message.id)) {
         this.applyGeneratedMessage(accepted.message);
       }
-      if (this.page.run.cancellationRequested) await cancelImageGeneration(accepted.runId);
+      if (this.page.run.cancellationRequested) await this.page.sendStop(accepted.runId);
       return true;
     } catch (error) {
       if (!this.page.run.isCurrent(run)) return false;
@@ -373,14 +374,14 @@ export class ImageState {
         this.handleImageGenerationEvent(event, run),
       );
       if (!this.page.run.isCurrent(run)) {
-        await cancelImageGeneration(accepted.runId);
+        await sendNativeCancel("image", accepted.runId);
         return;
       }
       if (this.page.run.activeRunId === null) this.page.run.activeRunId = accepted.runId;
       if (!this.page.messages.some((message) => message.storageId === accepted.message.id)) {
         this.applyGeneratedMessage(accepted.message);
       }
-      if (this.page.run.cancellationRequested) await cancelImageGeneration(accepted.runId);
+      if (this.page.run.cancellationRequested) await this.page.sendStop(accepted.runId);
     } catch (error) {
       if (!this.page.run.isCurrent(run)) return;
       const normalized = providerErrorFromUnknown(error);

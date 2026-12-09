@@ -10,6 +10,23 @@ export const STREAMING_STAGE = 1;
 export type GenerationKind = "chat" | "image";
 
 /**
+ * Asks the native `kind` command family to cancel one run, and never throws.
+ *
+ * A rejected cancel is logged and returned as `false`, so a caller can let the user retry Stop instead of
+ * treating the still-running generation as failed. A resolved `false` from the native side only means the run
+ * had already ended, so it counts as sent.
+ */
+export async function sendNativeCancel(kind: GenerationKind, runId: string): Promise<boolean> {
+  try {
+    await (kind === "image" ? cancelImageGeneration(runId) : cancelChat(runId));
+    return true;
+  } catch (error) {
+    console.warn(`Could not cancel the ${kind} run`, error);
+    return false;
+  }
+}
+
+/**
  * Tracks the active run shared by chat and image generation.
  *
  * Every run gets a new number from `begin`. Event handlers capture that number and compare it with
@@ -56,15 +73,21 @@ export class GenerationRunState {
     this.kind = null;
   }
 
-  /** Sends the cancel for one native run to the command family that owns the active run. */
-  cancelNative(runId: string): void {
-    if (this.kind === "image") void cancelImageGeneration(runId);
-    else void cancelChat(runId);
+  /**
+   * Sends the stop for the active run's native `runId`. If the cancel fails while that run is still active,
+   * `cancellationRequested` is cleared so Stop can be pressed again. Resolves to whether the cancel was sent.
+   */
+  async cancelActive(runId: string): Promise<boolean> {
+    const run = this.generation;
+    const sent = await sendNativeCancel(this.kind ?? "chat", runId);
+    if (!sent && this.isCurrent(run)) this.cancellationRequested = false;
+    return sent;
   }
 
   /** Cancels any native run and retires it at once, so a late event from it is dropped. */
   retire(): void {
-    if (this.activeRunId) this.cancelNative(this.activeRunId);
+    // A failed cancel here is logged by `sendNativeCancel`; the retired run's later events are dropped anyway.
+    if (this.activeRunId && this.kind) void sendNativeCancel(this.kind, this.activeRunId);
     this.activeStage = IDLE_STAGE;
     this.generation += 1;
     this.isGenerating = false;
