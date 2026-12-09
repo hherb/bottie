@@ -322,6 +322,7 @@ export class PageState {
 
   /** Refreshes navigation after Rust has durably closed the response and provider run. */
   async finalizeNativeGeneration(run: number): Promise<void> {
+    this.run.markFinalizing(run);
     this.isPersistingMessage = true;
     const messages = await this.history.refreshAfterGeneration();
     if (messages) this.messages = messages;
@@ -336,7 +337,7 @@ export class PageState {
 
   /** Requests cancellation while native orchestration retains the latest durable checkpoint. */
   stopGenerating(): void {
-    if (this.run.cancellationRequested) return;
+    if (this.run.cancellationRequested || this.run.finalizing) return;
     this.run.cancellationRequested = true;
     const runId = this.run.activeRunId;
     const reply = this.messages.find((message) => message.id === this.run.activeAssistantId);
@@ -345,12 +346,13 @@ export class PageState {
   }
   /**
    * Sends the stop for the active run. If the cancel fails, Stop works again and the run says so: a chat run in
-   * its reply's meta, an image run in the Image tab's feedback line.
+   * its reply's meta, an image run in the Image tab's feedback line. A run that reached its terminal event while
+   * the cancel was in flight keeps its final text instead (#296).
    */
   async sendStop(runId: string): Promise<void> {
     const run = this.run.generation;
     const assistantId = this.run.activeAssistantId;
-    if ((await this.run.cancelActive(runId)) || !this.run.isCurrent(run)) return;
+    if ((await this.run.cancelActive(runId)) || !this.run.isCurrent(run) || this.run.finalizing) return;
     const notice = "Could not stop · press Stop to try again";
     if (this.run.kind === "image") this.image.imageFeedback = notice;
     const reply = this.messages.find((message) => message.id === assistantId);

@@ -19,7 +19,7 @@ vi.mock("$lib/microphone", async (importOriginal) => ({
 }));
 
 import { modelKey } from "$lib/chat";
-import type { ModelInfo, StreamEvent } from "$lib/inference";
+import type { ImageGenerationEvent, ModelInfo, StreamEvent } from "$lib/inference";
 import type { LocalImageAcquisitionStatus } from "$lib/local-image";
 import type { GeneratedAsset } from "$lib/presentation";
 import { PageState } from "./page-state.svelte";
@@ -285,6 +285,87 @@ describe("PageState run wiring", () => {
       state.dispose();
     });
   }
+
+  /** Holds the history refresh that follows a terminal event, so the run stays finalizing until `release`. */
+  function holdRefresh(state: PageState): () => void {
+    let release: () => void = () => {};
+    vi.spyOn(state.history, "refreshAfterGeneration").mockReturnValue(
+      new Promise((resolve) => (release = () => resolve(null))),
+    );
+    return release;
+  }
+
+  /** Makes the next `cancel` call stay in flight until the returned function rejects it. */
+  function holdCancel(cancel: typeof inference.cancelChat): () => void {
+    let reject: (error: Error) => void = () => {};
+    cancel.mockImplementationOnce(() => new Promise((_, fail) => (reject = fail)));
+    return () => reject(new Error("native cancel failed"));
+  }
+
+  it("keeps a finished reply's completion text when an in-flight cancel is rejected (#296)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const state = readyPage();
+    const emit = await sendChat(state);
+    const releaseRefresh = holdRefresh(state);
+    const rejectCancel = holdCancel(inference.cancelChat);
+
+    state.stopGenerating(); // the cancel is now in flight
+    emit({ type: "completed", runId: "chat-run", usage: null }); // but the run finished first
+    const completionText = state.messages.at(-1)?.meta;
+    expect(completionText).not.toMatch(/stop/i);
+    rejectCancel();
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0)); // let sendStop continue past the rejected cancel
+
+    expect(state.messages.at(-1)?.meta).toBe(completionText);
+    releaseRefresh();
+    await vi.waitFor(() => expect(state.isGenerating).toBe(false));
+    expect(state.messages.at(-1)?.meta).toBe(completionText);
+    state.dispose();
+  });
+
+  it("keeps a finished image run's feedback when an in-flight cancel is rejected (#296)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let emit: (event: ImageGenerationEvent) => void = () => {};
+    inference.retryImageGeneration.mockImplementation(async (_request, handler: typeof emit) => {
+      emit = handler;
+      return { runId: "image-run", message: imageResponse() };
+    });
+    const state = readyPage();
+    state.messages.push(failedImageReply());
+    await state.image.retryGeneratedImage(FAILED_IMAGE_REPLY_ID);
+    const releaseRefresh = holdRefresh(state);
+    const rejectCancel = holdCancel(inference.cancelImageGeneration);
+
+    state.stopGenerating(); // the cancel is now in flight
+    emit({ type: "completed", runId: "image-run", message: imageResponse() }); // but the run finished first
+    const completionText = state.image.imageFeedback;
+    expect(completionText).not.toMatch(/stop/i);
+    rejectCancel();
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0)); // let sendStop continue past the rejected cancel
+
+    expect(state.image.imageFeedback).toBe(completionText);
+    releaseRefresh();
+    await vi.waitFor(() => expect(state.isGenerating).toBe(false));
+    state.dispose();
+  });
+
+  it("ignores Stop once the run's terminal event has arrived (#296)", async () => {
+    const state = readyPage();
+    const emit = await sendChat(state);
+    const releaseRefresh = holdRefresh(state);
+
+    emit({ type: "completed", runId: "chat-run", usage: null });
+    const completionText = state.messages.at(-1)?.meta;
+    state.stopGenerating(); // Stop is still on screen until the history refresh returns
+
+    expect(inference.cancelChat).not.toHaveBeenCalled();
+    expect(state.messages.at(-1)?.meta).toBe(completionText);
+    releaseRefresh();
+    await vi.waitFor(() => expect(state.isGenerating).toBe(false));
+    state.dispose();
+  });
 
   it("turns off memory, web and email tools when the provider changes", async () => {
     runtime.isTauri = false; // skip model discovery; only the synchronous reset is under test
