@@ -1,10 +1,10 @@
 /** Starts one chat run for an already-saved request and applies its stream events to the page. */
 
 import { chatTurnsForMessages, completionMeta } from "$lib/chat";
-import { cancelChat, providerErrorFromUnknown, startChat, type StreamEvent } from "$lib/inference";
+import { providerErrorFromUnknown, startChat, type StreamEvent } from "$lib/inference";
 import { nextMessageId } from "$lib/presentation";
 import type { ProviderRunContext } from "$lib/storage";
-import { STARTING_STAGE, STREAMING_STAGE } from "./generation-run.svelte";
+import { sendNativeCancel, STARTING_STAGE, STREAMING_STAGE } from "./generation-run.svelte";
 import type { PageState } from "./page-state.svelte";
 
 /** The parts of the page a chat run reads and changes. */
@@ -21,6 +21,7 @@ export type ChatRunHost = Pick<
   | "microphone"
   | "interaction"
   | "finalizeNativeGeneration"
+  | "sendStop"
 >;
 
 /** Starts provider generation from one already-persisted request on the selected branch. */
@@ -62,8 +63,9 @@ export async function startChatGeneration(page: ChatRunHost, runContext: Provide
     if (page.run.isCurrent(run)) {
       page.run.activeRunId = chatRun.runId;
       await page.microphone.refreshAfterSubmission();
-      if (page.run.cancellationRequested) await cancelChat(chatRun.runId);
-    } else await cancelChat(chatRun.runId);
+      // Neither cancel throws, so a failed one never marks this still-running reply as failed.
+      if (page.run.cancellationRequested) await page.sendStop(chatRun.runId);
+    } else await sendNativeCancel("chat", chatRun.runId);
   } catch (error) {
     if (!page.run.isCurrent(run)) return;
     const normalized = providerErrorFromUnknown(error);

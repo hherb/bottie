@@ -4,13 +4,14 @@ const inference = vi.hoisted(() => ({
   startChat: vi.fn(),
   cancelChat: vi.fn(),
   cancelImageGeneration: vi.fn(),
+  startImageGeneration: vi.fn(),
+  retryImageGeneration: vi.fn(),
+  validateQwenImageConfiguration: vi.fn(),
 }));
 
 vi.mock("$lib/inference", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$lib/inference")>()),
-  startChat: inference.startChat,
-  cancelChat: inference.cancelChat,
-  cancelImageGeneration: inference.cancelImageGeneration,
+  ...inference,
 }));
 vi.mock("$lib/microphone", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$lib/microphone")>()),
@@ -20,6 +21,7 @@ vi.mock("$lib/microphone", async (importOriginal) => ({
 import { modelKey } from "$lib/chat";
 import type { ModelInfo, StreamEvent } from "$lib/inference";
 import type { LocalImageAcquisitionStatus } from "$lib/local-image";
+import type { GeneratedAsset } from "$lib/presentation";
 import { PageState } from "./page-state.svelte";
 
 const LOCAL_MODEL: ModelInfo = {
@@ -123,6 +125,8 @@ describe("PageState run wiring", () => {
 
     expect(inference.cancelChat).toHaveBeenCalledWith("chat-run");
     expect(inference.cancelImageGeneration).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 0)); // let the accepted cancel settle
+    expect(state.messages.at(-1)?.meta).toBe("Stopping · saving partial response");
     state.dispose();
   });
 
@@ -137,6 +141,150 @@ describe("PageState run wiring", () => {
     expect(inference.cancelChat).not.toHaveBeenCalled();
     state.dispose();
   });
+
+  it("lets Stop be pressed again after a rejected chat cancel (#294)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const state = readyPage();
+    await sendChat(state);
+    inference.cancelChat.mockRejectedValueOnce(new Error("native cancel failed"));
+
+    state.stopGenerating();
+    await vi.waitFor(() => expect(state.run.cancellationRequested).toBe(false));
+
+    expect(state.messages.at(-1)?.meta).toBe("Could not stop · press Stop to try again");
+    expect(warn).toHaveBeenCalled();
+    state.stopGenerating();
+    expect(inference.cancelChat).toHaveBeenCalledTimes(2);
+    state.dispose();
+  });
+
+  it("lets Stop be pressed again after a rejected image cancel (#294)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const state = readyPage();
+    const run = state.run.begin("image");
+    state.run.activeRunId = "image-run";
+    inference.cancelImageGeneration.mockRejectedValueOnce(new Error("native cancel failed"));
+
+    state.stopGenerating();
+    await vi.waitFor(() => expect(state.run.cancellationRequested).toBe(false));
+
+    expect(state.run.isCurrent(run)).toBe(true);
+    expect(state.image.imageFeedback).toBe("Could not stop · press Stop to try again");
+    state.stopGenerating();
+    expect(inference.cancelImageGeneration).toHaveBeenCalledTimes(2);
+    state.dispose();
+  });
+
+  it("keeps streaming, not failed, when the deferred stop-time cancel is rejected (#294)", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let accept: (run: { runId: string }) => void = () => {};
+    inference.startChat.mockImplementation(() => new Promise<{ runId: string }>((resolve) => (accept = resolve)));
+    inference.cancelChat.mockRejectedValueOnce(new Error("native cancel failed"));
+    const state = readyPage();
+    state.prompt = "Hello";
+    const sent = state.sendMessage(); // resolves only once the native run is accepted
+    await vi.waitFor(() => expect(inference.startChat).toHaveBeenCalled());
+
+    state.stopGenerating(); // before the native run id is known, so the cancel is deferred
+    accept({ runId: "chat-run" });
+    expect(await sent).toBe(true);
+    expect(inference.cancelChat).toHaveBeenCalledWith("chat-run");
+    await vi.waitFor(() => expect(state.run.cancellationRequested).toBe(false));
+
+    expect(state.isGenerating).toBe(true);
+    expect(state.messages.at(-1)?.error).toBeFalsy();
+    expect(state.provider.providerError).toBeNull();
+    state.dispose();
+  });
+
+  it("logs a rejected cancel for a run New chat retired before it was accepted (#294)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let accept: (run: { runId: string }) => void = () => {};
+    inference.startChat.mockImplementation(() => new Promise<{ runId: string }>((resolve) => (accept = resolve)));
+    inference.cancelChat.mockRejectedValueOnce(new Error("native cancel failed"));
+    const state = readyPage();
+    state.prompt = "Hello";
+    const sent = state.sendMessage(); // resolves only once the native run is accepted
+    await vi.waitFor(() => expect(inference.startChat).toHaveBeenCalled());
+
+    await state.startNewChat();
+    accept({ runId: "chat-run" });
+    expect(await sent).toBe(true);
+
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith("Could not cancel the chat run", expect.any(Error)));
+    state.dispose();
+  });
+
+  it("logs a rejected cancel when New chat retires a running chat (#294)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const state = readyPage();
+    await sendChat(state);
+    inference.cancelChat.mockRejectedValueOnce(new Error("native cancel failed"));
+
+    await state.startNewChat();
+
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith("Could not cancel the chat run", expect.any(Error)));
+    expect(state.isGenerating).toBe(false);
+    expect(state.messages).toEqual([]);
+    state.dispose();
+  });
+
+  /** Starts a new or retried image run whose native accept waits until the returned `accept` is called. */
+  async function startHeldImageRun(state: PageState, start: "generate" | "retry"): Promise<() => Promise<void>> {
+    let resolve: () => void = () => {};
+    const native = start === "generate" ? inference.startImageGeneration : inference.retryImageGeneration;
+    native.mockImplementation(
+      () => new Promise((done) => (resolve = () => done({ runId: "image-run", message: imageResponse() }))),
+    );
+    let finished: Promise<void>;
+    if (start === "generate") {
+      state.image.imageMode = true;
+      state.image.imageExecution = "cloud";
+      state.prompt = "A blue robot";
+      finished = state.image.generateImage();
+    } else {
+      state.messages.push(failedImageReply());
+      finished = state.image.retryGeneratedImage(FAILED_IMAGE_REPLY_ID);
+    }
+    await vi.waitFor(() => expect(native).toHaveBeenCalled());
+    return async () => {
+      resolve();
+      await finished;
+    };
+  }
+
+  for (const start of ["generate", "retry"] as const) {
+    it(`keeps a ${start} image run going when its deferred stop-time cancel is rejected (#294)`, async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      inference.cancelImageGeneration.mockRejectedValueOnce(new Error("native cancel failed"));
+      const state = readyPage();
+      const accept = await startHeldImageRun(state, start);
+
+      state.stopGenerating(); // before the native run id is known, so the cancel is deferred
+      await accept();
+
+      expect(inference.cancelImageGeneration).toHaveBeenCalledWith("image-run");
+      expect(state.isGenerating).toBe(true);
+      expect(state.provider.providerError).toBeNull();
+      expect(state.run.cancellationRequested).toBe(false);
+      expect(state.image.imageFeedback).toBe("Could not stop · press Stop to try again");
+      state.dispose();
+    });
+
+    it(`logs a rejected cancel for a ${start} image run New chat retired before it was accepted (#294)`, async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      inference.cancelImageGeneration.mockRejectedValueOnce(new Error("native cancel failed"));
+      const state = readyPage();
+      const accept = await startHeldImageRun(state, start);
+
+      await state.startNewChat();
+      await accept();
+
+      expect(inference.cancelImageGeneration).toHaveBeenCalledWith("image-run");
+      expect(warn).toHaveBeenCalledWith("Could not cancel the image run", expect.any(Error));
+      state.dispose();
+    });
+  }
 
   it("turns off memory, web and email tools when the provider changes", async () => {
     runtime.isTauri = false; // skip model discovery; only the synchronous reset is under test
@@ -188,3 +336,34 @@ describe("PageState run wiring", () => {
     state.dispose();
   });
 });
+
+const FAILED_IMAGE_REPLY_ID = 7;
+
+/** One visible failed cloud image reply that Retry may restart from its durable request. */
+function failedImageReply(): import("$lib/presentation").Message {
+  return {
+    id: FAILED_IMAGE_REPLY_ID,
+    storageId: "failed-image-reply",
+    role: "assistant",
+    content: "",
+    generatedAssets: [{ status: "failed", execution: "cloud", sources: [] } as unknown as GeneratedAsset],
+  };
+}
+
+/** The pending assistant record a native image command returns once it accepts a run. */
+function imageResponse(): import("$lib/storage").StoredMessage {
+  return {
+    id: "image-response",
+    role: "assistant",
+    text: "",
+    reasoning: null,
+    state: "partial",
+    providerId: "qwen-image",
+    modelId: "qwen-image-2.0-2026-03-03",
+    providerRun: null,
+    rating: null,
+    attachments: [],
+    generatedAssets: [],
+    createdAtMs: 1,
+  };
+}
