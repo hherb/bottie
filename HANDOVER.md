@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-09 (branch `fix/issues-286-289`).
+Last verified: 2026-12-09 (branch `fix/issue-291-recheck-blocks-ui`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-09, PRs up to #285 are merged; the #286-#289 fixes are in review as #290 on
-   `fix/issues-286-289`. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-09, PRs up to #290 are merged; the #291 fix is in review on
+   `fix/issue-291-recheck-blocks-ui`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -34,6 +34,11 @@ Last verified: 2026-12-09 (branch `fix/issues-286-289`).
 
 ## Audit fixes done
 
+2026-12-09 (#291): when the status re-read after a failed restore also fails, `recheckAfterFailedRestore` now
+drops `status` to null and sets `startupError` ("… after a failed restore"). The #284 startup-error screen replaces
+the chat UI, `isReady` turns false so shortcuts stop, and "Check again" reruns startup, which shows the recovery
+screen if the store is paused. It no longer rewrites the restore message.
+
 2026-12-09 (#286-#289, PR #290): a finished restore or recovery now clears its marker through
 `clear_recovery_marker`. A file that cannot be removed is rewritten as settled (`:settled`), atomically or else in
 place, and a settled marker pauses nothing, so the next launch opens the healthy store instead of offering the
@@ -43,7 +48,7 @@ and validity and returns a path-free reason when it cannot be offered; startup r
 and `StorageRecoveryStatus.interruptedRestoreCopyUnavailable` makes the recovery screen say the backups shown may be
 older (#287). A failed marker write now reads `StorageError::restore_not_started(io::ErrorKind)`: "Your current
 data was not changed". App shortcuts return early while `PageState.shortcutsBlocked`, which includes
-`!RecoveryState.isReady` (#288); a failed re-check after a failed restore still reads ready (#291). New faults:
+`!RecoveryState.isReady` (#288). New faults:
 `RemoveMarker`, `ReplaceMarker`, `OverwriteMarker`. #289's four tests are in `restore_marker_tests.rs`,
 `backup_tests.rs` and `page-state.test.ts`.
 
@@ -63,8 +68,7 @@ and also tell the user: a failed restore's message gains the detail (`with_pause
 sets `recoveryMarkerLeft` in its outcome (`recoveryMarkerNote`). A failed recovery now checks that it removed its
 installed database, sidecars and folders before the put-back (`undo_failed_install`). If the put-back works but
 something stayed, the error is `recovery_leftovers`; a failed put-back stays `recovery_rollback_failed`. After a
-failed restore whose status re-read also fails, the restore message says the data may need recovery and to relaunch
-(`RecoveryState.recheckAfterFailedRestore`). The recovery screen no longer blames SQLite for every pause.
+failed restore whose status re-read also fails, the startup-error screen blocks the app (#291 replaced the message). The recovery screen no longer blames SQLite for every pause.
 `storage/fault_seam.rs` (test-only, thread-local) forces the live restore, rollback, recovery open, replacement
 install, put-back or a checked removal to fail; `restore_fault_tests.rs` drives `restore_from` end to end through
 it. Follow-ups: #283 (a process killed mid-restore leaves no marker) and #284 (a failed startup status read shows

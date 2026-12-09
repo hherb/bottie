@@ -4,10 +4,9 @@ This roadmap favors complete vertical slices over building every backend subsyst
 
 ## Current focus (2026-12-09)
 
-- PRs up to #285 are merged. The #285 review follow-ups (#286-#289: a stuck marker is marked settled so it never
-  pauses a healthy store or offers an undo, an unusable marked safety copy is reported, shortcuts stay off behind the
-  blocking screens, test gaps) are in review as #290 on `fix/issues-286-289`.
-- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #240, #247, #261, #291, then
+- PRs up to #290 are merged. #291 (a failed re-check after a failed restore now blocks the app behind the
+  startup-error screen) is in review on `fix/issue-291-recheck-blocks-ui`.
+- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #240, #247, #261, then
   the follow-up audit listed in `FIX_BOTTIE.md`.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime
   image and closure evidence (8.4) predate it, so rebuild and re-pin both before relying on them.
