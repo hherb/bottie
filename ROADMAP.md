@@ -5,7 +5,7 @@ This roadmap favors complete vertical slices over building every backend subsyst
 ## Current focus (2026-12-09)
 
 - PRs up to #295 are merged. #296 (a late failed cancel overwrote a finished run's text) is in review as PR #297.
-- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #240, #247, the
+- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #240, #247, #298, the
   `lib.rs` split, then the follow-up audit listed in `FIX_BOTTIE.md`.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime
   image and closure evidence (8.4) predate it, so rebuild and re-pin both before relying on them.

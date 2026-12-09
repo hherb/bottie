@@ -13,9 +13,10 @@ Last verified: 2026-12-09 (branch `fix/issue-296-finalizing-cancel-notice`).
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #240 (voice test gaps), #247 and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". `lib.rs`
-   (1242 lines) needs a split too; its recovery startup diagnostics are a natural first piece to move out. #226's last
-   bullet (spawners outside `SPAWN_LOCK`) is only worth doing if it shows up in practice.
+   Doable here: #240 (voice test gaps), #247, #298 (a small one: the chat `failed` handler leaves Stop text in the
+   reply's meta) and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". `lib.rs` (1242 lines) needs a split
+   too; its recovery startup diagnostics are a natural first piece to move out. #226's last bullet (spawners outside
+   `SPAWN_LOCK`) is only worth doing if it shows up in practice.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. #237
@@ -39,7 +40,8 @@ Last verified: 2026-12-09 (branch `fix/issue-296-finalizing-cancel-notice`).
 cleared by `begin`, `finish` and `retire`. While it is set, `stopGenerating` does nothing and `sendStop` skips the
 "Could not stop" notice, so neither a Stop pressed during the history refresh nor a cancel rejected during it writes
 over the run's final text. Six tests in `page-state-runs.test.ts` and four in the new `generation-run.svelte.test.ts`
-(579 → 589); they also pin that Stop works again on the next run.
+(579 → 589); they also pin that Stop works again on the next run. Found on the way and left open as #298: a chat run
+that ends with `failed` after Stop keeps the Stop text in its meta when the history refresh returns nothing.
 
 2026-12-09 (#294, PR #295): a failed native cancel no longer locks Stop or fails a running reply.
 `sendNativeCancel(kind, runId)` (`generation-run.svelte.ts`) never throws: it logs a rejection and returns `false`.
@@ -248,7 +250,7 @@ and git history.
 
 ## Validation (2026-12-09)
 
-- Rust (not rerun for #296, which changed no Rust): `cargo test` passes 998 library tests (42 ignored; the feature
+- Rust (rerun for #296, which changed no Rust): `cargo test` passes 998 library tests (42 ignored; the feature
   build was not rerun) plus the updater, adapter and transport suites. `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 70 `warning:` lines (style lints, none new).
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1242),
