@@ -636,7 +636,7 @@ describe("PageState backup restore", () => {
 
     await state.restoreBackup();
 
-    expect(recheck).toHaveBeenCalledOnce();
+    expect(recheck).toHaveBeenCalledExactlyOnceWith(state.history);
   });
 });
 

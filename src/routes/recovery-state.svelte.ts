@@ -52,16 +52,18 @@ export class RecoveryState {
   /**
    * Re-reads native status after a failed restore, which may have paused the store (#274): a paused status then
    * shows the recovery screen. If the re-read itself fails, the store may be paused, so the status is dropped to
-   * unknown: the startup-error screen replaces the chat UI and app shortcuts stop (#280, #291). Its "Check again"
-   * reruns startup, which shows the recovery screen if the store is paused (#277). Never rejects.
+   * unknown: the startup-error screen replaces the chat UI and app shortcuts stop (#280, #291). That screen carries
+   * the restore message, which may say to restore the safety copy. Its "Check again" reruns startup, which shows
+   * the recovery screen if the store is paused (#277). Never rejects.
    */
-  async recheckAfterFailedRestore(): Promise<void> {
+  async recheckAfterFailedRestore(history: ConversationState): Promise<void> {
     try {
       this.status = await getStorageRecoveryStatus();
     } catch (error) {
       console.warn("Could not re-check local data after a failed restore", error);
       const reason = storageErrorFromUnknown(error).message.replace(/\.$/, "");
-      this.startupError = `${reason} after a failed restore`;
+      const restore = history.backupFeedback?.replace(/\.$/, "");
+      this.startupError = `${reason} after a failed restore${restore ? ` (${restore})` : ""}`;
       this.status = null;
     }
   }

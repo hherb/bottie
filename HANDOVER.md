@@ -37,7 +37,8 @@ Last verified: 2026-12-09 (branch `fix/issue-291-recheck-blocks-ui`).
 2026-12-09 (#291, PR #292): when the status re-read after a failed restore also fails, `recheckAfterFailedRestore` now
 drops `status` to null and sets `startupError` ("… after a failed restore"). The #284 startup-error screen replaces
 the chat UI, `isReady` turns false so shortcuts stop, and "Check again" reruns startup, which shows the recovery
-screen if the store is paused. It no longer rewrites the restore message.
+screen if the store is paused. The startup error carries the restore message in brackets, since the chat UI that
+showed it is gone and it may say to restore the safety copy.
 
 2026-12-09 (#286-#289, PR #290): a finished restore or recovery now clears its marker through
 `clear_recovery_marker`. A file that cannot be removed is rewritten as settled (`:settled`), atomically or else in
@@ -68,7 +69,8 @@ and also tell the user: a failed restore's message gains the detail (`with_pause
 sets `recoveryMarkerLeft` in its outcome (`recoveryMarkerNote`). A failed recovery now checks that it removed its
 installed database, sidecars and folders before the put-back (`undo_failed_install`). If the put-back works but
 something stayed, the error is `recovery_leftovers`; a failed put-back stays `recovery_rollback_failed`. After a
-failed restore whose status re-read also fails, the startup-error screen blocks the app (#291 replaced the message). The recovery screen no longer blames SQLite for every pause.
+failed restore whose status re-read also fails, the startup-error screen blocks the app (#291). The recovery screen
+no longer blames SQLite for every pause.
 `storage/fault_seam.rs` (test-only, thread-local) forces the live restore, rollback, recovery open, replacement
 install, put-back or a checked removal to fail; `restore_fault_tests.rs` drives `restore_from` end to end through
 it. Follow-ups: #283 (a process killed mid-restore leaves no marker) and #284 (a failed startup status read shows
@@ -226,7 +228,7 @@ and git history.
   `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `page-state.svelte.ts` (1235),
   `conversation-state.svelte.ts` (594), `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte`
   (510). Split each one when you next touch it. The two state classes are #261.
-- Frontend: `npm test` passes 562 tests; `npm run check` is clean.
+- Frontend: `npm test` passes 563 tests; `npm run check` is clean.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 
