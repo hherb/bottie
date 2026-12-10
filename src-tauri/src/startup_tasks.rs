@@ -1,4 +1,5 @@
-//! Background work the app starts at launch: backup rotation and the startup diagnostics around it.
+//! Tasks `run()` spawns at launch: the automatic-backup staging sweep and rotation on a normal start, or the recovery
+//! diagnostics when the store needs recovery.
 
 use crate::{
     diagnostics::{Diagnostics, record_diagnostic},
@@ -70,7 +71,7 @@ async fn record_backup_folder_warning(diagnostics: &Diagnostics, warning: Option
     }
 }
 
-/// Records that the app started in recovery, and what its recovery points may be missing.
+/// Spawns a task that records that the app started in recovery, and what its recovery points may be missing.
 pub(crate) fn record_recovery_startup(
     recovery_conversations: ConversationStore,
     recovery_diagnostics: Diagnostics,

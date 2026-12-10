@@ -1,4 +1,5 @@
-//! Tauri commands for provider settings, credentials, connection tests and model discovery.
+//! Tauri commands for provider settings, credentials, Qwen Image setup validation, first-run completion, connection
+//! tests and model discovery.
 
 use std::time::Instant;
 

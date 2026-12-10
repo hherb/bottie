@@ -16,8 +16,8 @@ The audit's baseline:
 
 - [x] **1. Test connection sends the saved API key to any HTTPS URL**
   - **Status:** Done 2026-10-29: also covers the Localmail test (origin + certificate pin must match).
-  - **Where:** `src-tauri/src/lib.rs:614-658` (`test_provider_connection`) and `src-tauri/src/credentials.rs:44-55`
-    (`draft_or_saved_credential`).
+  - **Where:** `test_provider_connection` (`src-tauri/src/lib.rs:614-658` at audit time; now in
+    `src-tauri/src/provider_commands.rs`) and `src-tauri/src/credentials.rs:44-55` (`draft_or_saved_credential`).
   - **Problem:** With an empty key box, the saved vault key is used for whatever `draft.base_url` the WebView sends.
     `validate_remote_base_url` only requires https. A typo or a new host receives the real key. The doc comment on
     `draft_or_saved_credential` says it never reads the saved credential, which is the opposite of what it does.
@@ -256,7 +256,8 @@ The audit's baseline:
     The toolbar disables Restore while `isGenerating`, so only a direct command call or a tight Stop-then-Restore can
     hit this.
   - **Fix:**
-    - Also check `state.image_runs.is_active().await`, as `lib.rs:258` already does.
+    - Also check `state.image_runs.is_active().await`, as `import_local_image_worker` (`local_image_commands.rs:44`)
+      already does.
     - Leave the run in `runs` until the task finishes its final write. `cancel_chat` should only signal cancellation.
 
 - [x] **18. Generated-image downloads have no private-address check**

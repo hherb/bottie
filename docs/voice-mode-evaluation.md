@@ -137,7 +137,7 @@ These come from Bottie's existing design documents rather than from this investi
 | No GPL, AGPL, LGPL, or SSPL; MIT-compatible code **and weights** | [`DEPENDENCY-LICENCES.md`](../DEPENDENCY-LICENCES.md) | eSpeak-linked engines in-process, non-commercial and research-only weights, field-of-use-restricted weights |
 | Runtime assets pinned by revision plus SHA-256 and size, licence recorded | [`runtime-assets.json`](../runtime-assets.json), `src-tauri/src/semantic_model.rs` | "resolve whatever the model hub serves" |
 | Four release targets: macOS arm64/x64, Windows x64, Linux x64 | `.github/workflows/`, packaging scripts | Single-platform speech APIs as *the* path |
-| Rust owns audio, PCM, devices, cancellation; IPC is path-free and bounded | README, `src-tauri/src/lib.rs` | WebView audio, PCM over IPC, engine paths in UI state |
+| Rust owns audio, PCM, devices, cancellation; IPC is path-free and bounded | README, `src-tauri/src/audio_commands.rs` | WebView audio, PCM over IPC, engine paths in UI state |
 | Heavy native code in supervised workers, not the credential-holding process | `src-tauri/src/local_image_worker.rs`, `src-tauri/src/speech/nano.rs` | New in-process C/C++ surfaces without an explicit decision |
 | Bounded memory, download, and idle CPU | README, [`moss-nano-integration.md`](moss-nano-integration.md) | Always-loaded gigabyte models and always-open microphones without a budget case |
 | The turn stays a text transcript plus a text reply | product requirement | Speech-to-speech models as the primary path |

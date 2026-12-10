@@ -14,7 +14,9 @@ Last verified: 2026-12-10 (branch `refactor/split-lib-rs`, stacked on `fix/issue
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
    Doable here: #240 (voice test gaps), #247 and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". #226's
-   last bullet (spawners outside `SPAWN_LOCK`) is only worth doing if it shows up in practice.
+   last bullet (spawners outside `SPAWN_LOCK`) may have shown up once: on 2026-12-10 the Kastellan test
+   `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs on a heavily loaded Mac
+   (details in the issue). If it recurs, do it.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. #237
@@ -38,7 +40,7 @@ the module list, `AppState`, `app_info`, `get_diagnostics` and `run()`. The Taur
 `provider_commands.rs` (settings, credentials, connection test, model discovery), `audio_commands.rs` (microphone,
 speech, voice conversation) and `local_image_commands.rs`. `startup_tasks.rs` holds `schedule_automatic_backup` and
 the new `record_recovery_startup`, which is the recovery branch's diagnostics task lifted out of `run()`. Moved
-items became `pub(crate)`; the test count is unchanged (998).
+items that `lib.rs` uses became `pub(crate)`; the test count is unchanged (998).
 
 2026-12-10 (#298, PR #299): a chat reply whose run fails no longer keeps a Stop text. Both failure paths in
 `chat-run.ts` now clear `reply.meta`: the `failed` event and a rejected start. Before, "Stopping · saving partial
