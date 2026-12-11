@@ -223,8 +223,8 @@ What would have to change to run capture and playback at once:
 
 | Current fact | Change needed | Why it is not free |
 | --- | --- | --- |
-| `speak_text` returns `SpeechCommandError::MicrophoneActive` when capturing (`lib.rs:652-657`) | Replace the device-exclusion rule with a **processing** rule: keep the stream open, drop frames while speaking | The current rule is honest and simple; muting is a subtler promise that must be visible in the UI |
-| `start_microphone_capture` calls `stop_before_microphone_capture()` before opening the mic (`lib.rs:582-586`) | Keep the guarantee for *audible* overlap only; gate on the AEC decision | Without AEC this guarantee must stay exactly as it is |
+| `speak_text` returns `SpeechCommandError::MicrophoneActive` when capturing (`audio_commands.rs:134-136`) | Replace the device-exclusion rule with a **processing** rule: keep the stream open, drop frames while speaking | The current rule is honest and simple; muting is a subtler promise that must be visible in the UI |
+| `start_microphone_capture` calls `stop_before_microphone_capture()` before opening the mic (`audio_commands.rs:61`) | Keep the guarantee for *audible* overlap only; gate on the AEC decision | Without AEC this guarantee must stay exactly as it is |
 | Capture opens a device per Record, 60 s / 32 MiB cap, thread per capture (`microphone/capture.rs`) | One long-lived session stream with a rolling bounded window; per-turn snapshots | Reopening a device per turn costs permission re-checks and 100s of ms, and on macOS can re-trigger device-aggregate churn |
 | Playback opens the **default output** per utterance (`NativePlayback::new()` inside `play()`) | One long-lived output owner with a bounded queue shared across TTS chunks | Per-utterance open means per-chunk open if TTS streams; the 2 s queue priming would repeat per sentence |
 | No hotplug handling during a capture (`devices.rs` lists on command; a device error fails the session) | Re-open with bounded retry and a path-free state; never silently switch input | Hands-free sessions live long enough to see route changes (AirPods connect, monitor unplugged) |
@@ -546,7 +546,7 @@ Repository (read, not modified):
   `runtime-assets.json`; `src-tauri/Cargo.toml`
 - `src-tauri/src/microphone/{capture,vad,transcription,devices,latency}.rs`, `microphone.rs`
 - `src-tauri/src/speech.rs`, `speech/{combined,nano}.rs`, `speech/nano/{playback,service,protocol}.rs`
-- `src-tauri/src/run_cancellation.rs`, `stream_channel.rs`, `generation.rs`, `lib.rs` (voice command wiring)
+- `src-tauri/src/run_cancellation.rs`, `stream_channel.rs`, `generation.rs`, `audio_commands.rs` (voice command wiring)
 - `docs/moss-nano-measurements.json`, `docs/moss-nano-integration.md`, `docs/audio-cpp-evaluation.md`
 
 External:
