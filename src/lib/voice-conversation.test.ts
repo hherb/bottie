@@ -236,6 +236,20 @@ describe("voice turn decision", () => {
     expect(voiceTurnAction(turnInput({ microphone: nothingHeard, speechProgress: "speaking" }))).toBe("none");
   });
 
+  it("keeps a transcript over the draft limit instead of reopening over it", () => {
+    const tooLong: MicrophoneStatus = {
+      ...CAPTURED_TRANSCRIPT,
+      transcriptSegments: [
+        { text: "word ".repeat(7_000), startMs: 0, endMs: 1_000, isFinal: true, isCorrected: false },
+      ],
+    };
+    expect(voiceTurnTranscript(tooLong)).toBeNull();
+    // Resuming would start a new capture and drop this one, so the session ends and keeps it instead.
+    expect(voiceTurnAction(turnInput({ microphone: tooLong }))).toBe("too_long");
+    expect(voiceTurnAction(turnInput({ microphone: tooLong, busy: true }))).toBe("none");
+    expect(voiceTurnAction(turnInput({ microphone: tooLong, turnSubmitted: true, phase: "speaking" }))).toBe("none");
+  });
+
   it("ends a listening session whose capture failed instead of reopening it", () => {
     const failed: MicrophoneStatus = { ...IDLE_MICROPHONE, phase: "error", errorCode: "permission_denied" };
     expect(voiceTurnAction(turnInput({ microphone: failed }))).toBe("end");

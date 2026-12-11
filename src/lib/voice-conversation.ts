@@ -162,8 +162,11 @@ export function voiceCommandErrorFeedback(code: VoiceCommandErrorCode): string {
   return "The voice conversation request failed. Try again.";
 }
 
-/** One decision the page takes from the latest conversation and capture state. */
-export type VoiceTurnAction = "none" | "submit" | "resume" | "end";
+/**
+ * One decision the page takes from the latest conversation and capture state. `too_long` is a finished turn whose
+ * transcript is over the draft limit: it cannot be sent, and resuming would replace it, so the session ends.
+ */
+export type VoiceTurnAction = "none" | "submit" | "resume" | "end" | "too_long";
 
 /** Inputs for the pure conversation turn decision. */
 export type VoiceTurnInput = {
@@ -202,6 +205,7 @@ export function voiceTurnAction(input: VoiceTurnInput): VoiceTurnAction {
   if (input.busy || input.capturing) return "none";
   if (input.phase === "listening" && !input.turnSubmitted && input.microphone.phase === "error") return "end";
   if (!input.turnSubmitted && voiceTurnTranscript(input.microphone) !== null) return "submit";
+  if (!input.turnSubmitted && transcriptOverDraftLimit(input.microphone)) return "too_long";
   // Never reopen capture while the reply is still speaking: that would cut the last chunks off and let Bottie speak
   // into its own microphone. The reply drains on its own and the next poll re-evaluates.
   if (!speechSettled(input.speechProgress)) return "none";
@@ -221,6 +225,12 @@ export function voiceTurnAction(input: VoiceTurnInput): VoiceTurnAction {
     return "resume";
   }
   return "none";
+}
+
+/** Whether the capture holds a ready final transcript that is too long to become a draft. */
+function transcriptOverDraftLimit(status: MicrophoneStatus): boolean {
+  const draft = buildTranscriptComposerDraft("", status);
+  return !draft.ok && draft.reason === "limit_exceeded";
 }
 
 /** Whether the capture closed and its final recognition finished, successfully or not. */
