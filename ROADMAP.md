@@ -4,7 +4,7 @@ This roadmap favors complete vertical slices over building every backend subsyst
 
 ## Current focus (2026-12-12)
 
-- PRs up to #300 are merged. In review: the #240 PR (voice test gaps, an over-limit voice turn kept, and the
+- PRs up to #300 are merged. In review: PR #301 (#240, voice test gaps, an over-limit voice turn kept, and the
   `streaming.rs`, `endpointing.rs` and `audio_owner.rs` splits).
 - `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #247, then the
   follow-up audit listed in `FIX_BOTTIE.md`.

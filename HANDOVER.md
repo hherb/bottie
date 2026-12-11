@@ -4,7 +4,7 @@ Last verified: 2026-12-12 (branch `fix/issue-240-voice-test-gaps`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-12, PRs up to #300 are merged. The #240 PR (voice test gaps) on
+1. Check the PR list first. As of 2026-12-12, PRs up to #300 are merged. PR #301 (#240, voice test gaps) on
    `fix/issue-240-voice-test-gaps` is in review. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
@@ -35,7 +35,7 @@ Last verified: 2026-12-12 (branch `fix/issue-240-voice-test-gaps`).
 
 ## Audit fixes done
 
-2026-12-12 (#240): the voice test gaps from the phase-0 review are closed. A finished conversation turn whose
+2026-12-12 (#240, PR #301): the voice test gaps from the phase-0 review are closed. A finished conversation turn whose
 transcript is over the 32 KiB draft limit no longer resumes listening over it: `voiceTurnAction` returns `too_long`,
 the session ends (the transcript is kept) and the turn feedback says why. New tests: four `EndPointer` cases, a
 split code fence in `SpeakableReducer`, multi-frame `PcmQueue` downsampling, the real 200 ms voice poll and the
