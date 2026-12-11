@@ -356,3 +356,105 @@ fn reset_returns_the_machine_to_idle() {
         EndpointDecision::Continue
     );
 }
+
+#[test]
+fn stable_text_that_changes_again_does_not_end_at_the_hangover() {
+    let base = clock();
+    let mut pointer = armed_pointer();
+    confirm_speech(&mut pointer, base);
+    for (milliseconds, text) in [(100, "hello"), (200, "hello"), (300, "hello world")] {
+        assert_eq!(
+            pointer.on_transcript(at(base, milliseconds), text),
+            EndpointDecision::Continue
+        );
+    }
+    // The newest pair differs, so the earlier stability no longer counts: the changing-text deadlines apply.
+    assert_eq!(
+        silence(&mut pointer, at(base, 540)),
+        EndpointDecision::Continue
+    );
+    assert_eq!(
+        silence(&mut pointer, at(base, 810)),
+        EndpointDecision::Continue
+    );
+    assert_eq!(
+        silence(&mut pointer, at(base, 1_060)),
+        end(EndReason::SilenceTimeout)
+    );
+}
+
+#[test]
+fn hard_cap_below_the_extensions_times_out_at_the_hangover() {
+    let base = clock();
+    let mut pointer = EndPointer::new(EndpointConfig {
+        hard_cap_ms: 700,
+        ..EndpointConfig::default()
+    });
+    pointer.arm();
+    // Neither extension (750 ms, 1,000 ms) fits under a 700 ms cap.
+    assert_eq!(pointer.next_deadline(), None);
+    confirm_speech(&mut pointer, base);
+    assert_eq!(
+        pointer.on_transcript(at(base, 100), "one two"),
+        EndpointDecision::Continue
+    );
+    assert_eq!(
+        silence(&mut pointer, at(base, 539)),
+        EndpointDecision::Continue
+    );
+    // A changing transcript gets no extension, so the turn ends at the 480 ms hangover, before the cap.
+    assert_eq!(
+        silence(&mut pointer, at(base, 540)),
+        end(EndReason::SilenceTimeout)
+    );
+}
+
+#[test]
+fn transcript_before_confirmed_speech_starts_no_timer() {
+    let base = clock();
+    let mut pointer = armed_pointer();
+    // One 20 ms speech frame is only an onset blip, so the transcript has no speech frame to time against.
+    assert_eq!(
+        pointer.on_activity(at(base, 0), VoiceActivity::Speech),
+        EndpointDecision::Continue
+    );
+    assert_eq!(
+        pointer.on_transcript(at(base, 10), "done."),
+        EndpointDecision::Continue
+    );
+    assert_eq!(
+        silence(&mut pointer, at(base, 5_000)),
+        EndpointDecision::Continue
+    );
+    // Once speech is confirmed, the early transcript counts and the hangover runs from the newest speech frame.
+    confirm_speech(&mut pointer, at(base, 6_000));
+    assert_eq!(
+        silence(&mut pointer, at(base, 6_539)),
+        EndpointDecision::Continue
+    );
+    assert_eq!(
+        silence(&mut pointer, at(base, 6_540)),
+        end(EndReason::TerminalPunctuation)
+    );
+}
+
+#[test]
+fn first_speech_at_is_the_start_of_the_first_confirmed_run() {
+    let base = clock();
+    let mut pointer = armed_pointer();
+    assert_eq!(pointer.first_speech_at(), None);
+    // A blip closed by silence never confirms, so it sets nothing.
+    pointer.on_activity(at(base, 0), VoiceActivity::Speech);
+    silence(&mut pointer, at(base, 20));
+    assert_eq!(pointer.first_speech_at(), None);
+    // The confirming frame is at +160 ms, but the recorded instant is where that run began.
+    confirm_speech(&mut pointer, at(base, 100));
+    assert_eq!(pointer.first_speech_at(), Some(at(base, 100)));
+    // A later run does not move it.
+    silence(&mut pointer, at(base, 200));
+    confirm_speech(&mut pointer, at(base, 300));
+    assert_eq!(pointer.first_speech_at(), Some(at(base, 100)));
+    // Arming a new turn clears it.
+    pointer.arm();
+    assert_eq!(pointer.first_speech_at(), None);
+}

@@ -82,8 +82,8 @@ impl Default for EndpointConfig {
 pub(super) struct EndPointer {
     config: EndpointConfig,
     armed: bool,
+    /// Start of the current unbroken speech run; it counts as speech once it lasts [`EndpointConfig::min_speech_ms`].
     speech_run_started_at: Option<Instant>,
-    speech_run_confirmed: bool,
     last_speech_at: Option<Instant>,
     silence_deadline_ms: u64,
     transcript: Option<String>,
@@ -107,7 +107,6 @@ impl EndPointer {
             config,
             armed: false,
             speech_run_started_at: None,
-            speech_run_confirmed: false,
             last_speech_at: None,
             silence_deadline_ms: config.silence_hangover_ms,
             transcript: None,
@@ -147,7 +146,6 @@ impl EndPointer {
             VoiceActivity::Speech => self.on_speech_frame(now),
             VoiceActivity::Silence => {
                 self.speech_run_started_at = None;
-                self.speech_run_confirmed = false;
                 self.evaluate(now)
             }
         }
@@ -192,13 +190,9 @@ impl EndPointer {
     /// Confirms a speech run only once it is long enough to be deliberate speech.
     fn on_speech_frame(&mut self, now: Instant) -> EndpointDecision {
         let started = *self.speech_run_started_at.get_or_insert(now);
+        // Frames arrive in order, so once a run is long enough every later frame of it is too.
         if elapsed_ms(started, now) >= self.config.min_speech_ms {
-            self.speech_run_confirmed = true;
-            if self.first_speech_at.is_none() {
-                self.first_speech_at = Some(started);
-            }
-        }
-        if self.speech_run_confirmed {
+            self.first_speech_at.get_or_insert(started);
             self.last_speech_at = Some(now);
             self.silence_deadline_ms = self.config.silence_hangover_ms;
         }
@@ -288,7 +282,6 @@ impl EndPointer {
     /// Clears the per-turn state without changing whether this machine is armed.
     fn clear_turn(&mut self) {
         self.speech_run_started_at = None;
-        self.speech_run_confirmed = false;
         self.last_speech_at = None;
         self.silence_deadline_ms = self.config.silence_hangover_ms;
         self.transcript = None;

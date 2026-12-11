@@ -225,4 +225,70 @@ mod tests {
         );
         assert_eq!(speech_sample_bounds(100, 16_000, window), None);
     }
+
+    /// Decodes a mono 16-bit PCM WAV into its sample rate and samples in [-1, 1]; enough for the repo's fixtures.
+    fn decode_pcm16_mono(wav: &[u8]) -> (u32, Vec<f32>) {
+        let u32_at = |at: usize| u32::from_le_bytes(wav[at..at + 4].try_into().unwrap());
+        let mut rate = None;
+        let mut at = 12;
+        while at + 8 <= wav.len() {
+            let size = u32_at(at + 4) as usize;
+            let body = &wav[at + 8..(at + 8 + size).min(wav.len())];
+            match &wav[at..at + 4] {
+                b"fmt " => {
+                    assert_eq!(&body[0..4], &[1, 0, 1, 0], "PCM, mono");
+                    assert_eq!(&body[14..16], &[16, 0], "16-bit");
+                    rate = Some(u32_at(at + 12));
+                }
+                b"data" => {
+                    let samples = body
+                        .chunks_exact(2)
+                        .map(|pair| f32::from(i16::from_le_bytes([pair[0], pair[1]])) / 32_768.0)
+                        .collect();
+                    return (rate.expect("fmt precedes data"), samples);
+                }
+                _ => {}
+            }
+            // RIFF chunks are padded to an even size.
+            at += 8 + size + size % 2;
+        }
+        panic!("no data chunk");
+    }
+
+    /// Pins the unit `merge_segments` assumes: if whisper.cpp reported seconds or milliseconds instead of
+    /// centiseconds, the window below would be off by a factor of ten or more.
+    #[test]
+    #[ignore = "downloads and executes Bottie's pinned Silero VAD model"]
+    fn live_silero_reports_segment_times_in_centiseconds() {
+        let wav = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../docs/voice-mode-parts/samples/kokoro-fp32-short.wav"
+        ))
+        .expect("speech fixture");
+        let (rate, speech) = decode_pcm16_mono(&wav);
+        let speech = super::super::transcription::resample_linear(&speech, rate, 16_000);
+        let speech_ms = (speech.len() * 1_000 / 16_000) as u64;
+        // 1.5 s of silence, the spoken sample, then 1 s of silence.
+        let lead_ms = 1_500;
+        let mut samples = vec![0.0; 24_000];
+        samples.extend_from_slice(&speech);
+        samples.extend(std::iter::repeat_n(0.0, 16_000));
+
+        let cache = std::env::temp_dir().join("bottie-live-speech-model");
+        let mut vad = SileroVad::load(&cache).expect("pinned Silero model should load");
+        let window = vad
+            .speech_window(&samples)
+            .expect("inference should complete")
+            .expect("the sample contains speech");
+        // The fixture may open with a little silence of its own, so allow up to 700 ms after the padding.
+        assert!(
+            (lead_ms - 200..=lead_ms + 700).contains(&window.start_ms),
+            "{window:?}"
+        );
+        let speech_end = lead_ms + speech_ms;
+        assert!(
+            (speech_end - 1_000..=speech_end + 400).contains(&window.end_ms),
+            "{window:?}, speech ends at {speech_end} ms"
+        );
+    }
 }
