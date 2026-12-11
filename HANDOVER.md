@@ -1,19 +1,19 @@
 # Bottie handover
 
-Last verified: 2026-12-10 (branch `refactor/split-lib-rs`, stacked on `fix/issue-298-failed-clears-stop-meta`).
+Last verified: 2026-12-12 (branch `fix/issue-240-voice-test-gaps`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-10, PRs up to #297 are merged. Two are in review; merge them in order:
-   PR #299 (#298, a failed chat run kept its Stop text) on `fix/issue-298-failed-clears-stop-meta`, then PR #300
-   (the `lib.rs` split) on `refactor/split-lib-rs`, which is stacked on #299. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-12, PRs up to #300 are merged. The #240 PR (voice test gaps) on
+   `fix/issue-240-voice-test-gaps` is in review. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #240 (voice test gaps), #247 and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". #226's
+   Doable here: #247 (Silero inference failures and dropped VAD frames are not surfaced) and the follow-up audit in
+   `FIX_BOTTIE.md` "Not audited yet". #226's
    last bullet (spawners outside `SPAWN_LOCK`) may have shown up once: on 2026-12-10 the Kastellan test
    `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs on a heavily loaded Mac
    (details in the issue). If it recurs, do it.
@@ -34,6 +34,18 @@ Last verified: 2026-12-10 (branch `refactor/split-lib-rs`, stacked on `fix/issue
        bytes, so rerun both DGX rebuilds and closures before relying on that evidence.
 
 ## Audit fixes done
+
+2026-12-12 (#240): the voice test gaps from the phase-0 review are closed. A finished conversation turn whose
+transcript is over the 32 KiB draft limit no longer resumes listening over it: `voiceTurnAction` returns `too_long`,
+the session ends (the transcript is kept) and the turn feedback says why. New tests: four `EndPointer` cases, a
+split code fence in `SpeakableReducer`, multi-frame `PcmQueue` downsampling, the real 200 ms voice poll and the
+`voiceReconciling` drop (fake timers), and an ignored test that runs the real Silero model on
+`docs/voice-mode-parts/samples/kokoro-fp32-short.wav` to pin whisper.cpp's centisecond unit. `EndPointer` derives
+run confirmation instead of storing it. Verbatim splits: `speech/streaming.rs` (983 → 290, plus `streaming/text.rs`
+for the pure text shaping and `streaming/tests.rs`), `microphone/endpointing.rs` (670 → 313) and
+`speech/audio_owner.rs` (558 → 488) moved their tests into child `tests.rs` files. Kept on purpose (agreed with the
+user): the 32 KiB streamed-reply cap still counts raw provider bytes, code included. `push_delta`'s raw cap is
+what bounds the channel to the speech worker, and the default 8,192-token output limit rarely reaches it.
 
 2026-12-10 (PR #300): `lib.rs` (1242 → 464 lines) was split by verbatim moves, with no behaviour change. It keeps
 the module list, `AppState`, `app_info`, `get_diagnostics` and `run()`. The Tauri commands moved to
@@ -193,55 +205,11 @@ to Recent diagnostics, whose detail, like the rotation report's (already `warn`)
   3.2 s setup delay. The accept timeout is now 30 s (a hang guard only). The one test whose client may never connect
   calls `download_fixtures::release_unused_server`, and the `local_image_worker` tests went from 3.8 s to 1.4 s.
 
-2026-11-25 (#235): every automatic-backup rotation now prunes expired snapshots, not only one that creates a
-snapshot, so a snapshot an earlier launch failed to remove is retried and reported (`warn`) at the next launch. The
-report names the first failure's `io::ErrorKind` (`AutomaticBackupRotation::report`). On the recovery screen, a failed
-status re-read after a restore no longer rejects unhandled: it keeps the screen, adds an amber note, and turns restore
-off until relaunch (`RecoveryState.recheckFailed` → `StorageRecovery` `locked`). `StorageRecovery` takes the `warning`
-prop. Follow-ups: #254 (the same lock for a failed reload after restore) and #255 (snapshot-creation errors drop their
-`io::ErrorKind`).
-
-2026-11-25 (#249): the feature-gated `bottie-local-image-model-fetch` and `-runtime-proof` bins compile again. The
-`local_image_worker` tree they include by `#[path]` no longer reaches crate-root modules the bins lack:
-`QWEN_IMAGE_PROVIDER_ID` now lives in `local_image_worker/backend.rs` (re-exported by `image_generation`), the
-download fixtures moved to `local_image_worker/download_fixtures.rs`, and the MOSS request-validation assertions moved
-to `image_generation/tests.rs`. The bins declare `worker_env`. The Linux packaging smoke workflow now runs
-`cargo check --all-targets --features local-image-runtime-proof`, so the bins cannot drift unnoticed again.
-
-2026-11-25 (#232, #234): the local image execution boundary keeps its causes. `ModelUnavailable`,
-`GenerationFailed` and `ShutdownFailed` carry the cache or transport error, and `InvalidLayout` and `InvalidOutput`
-carry the shutdown failure when the worker then refuses to stop. A cancel that did not end cleanly still reads as
-cancelled, but it is logged at `warn` with its cause (`CancelledAfterFault`). A failed cancel never leaves a live
-worker behind: the transport tears down and the session is replaced. `runtime.shutdown()` no longer reports a
-false `ShutdownFailed` for a worker that already stopped.
-
-2026-11-25 (#246): `CaptureState` and its impl moved verbatim to `microphone/capture_state.rs`, with `pub(super)` on
-its fields and methods. `microphone.rs` went from 713 to 326 lines; the test count is unchanged (919).
-
-2026-11-25 (issues #238, #239; #242 closed as already fixed by #236):
-
-- **#238:** `vad_silero::LoadPerCapture` retries a failed Silero load once per new capture, both in the recognizer
-  (`WhisperTranscriber::prepare_vad`, lazily on the first job) and in the release gate. Each worker keeps its own last
-  failure. `MicrophoneStatus.speechDetectionErrorCode` reports the gate's failure (conversation mode only), or else
-  the recognizer's. Push-to-talk recording feedback adds "Silence filter unavailable", and the conversation listening
-  line adds "silence filter unavailable". A cached model that fails its digest is deleted
-  (`pinned_assets::verify_cached_file`), so the retry downloads it again; hf-hub never re-fetches a cached file. A
-  gate inference error keeps the last verdict instead of reading as silence. Not yet reported to the user: inference
-  failures after a successful load, and dropped VAD frames (#247).
-- **#239:** `VoiceActivityDetector` counts the frames it drops from a callback over 64 frames (1.28 s).
-  `take_frame_activities` returns that count, and the capture path adds it to the frame clock.
-- The pinned-model gate moved verbatim to `microphone/pinned_assets.rs` (`transcription.rs` went from 558 to 434
-  lines).
-- #242 (`interpret_output` parking-line forgery) no longer applies: #236 removed that path, and a parked task now
-  arrives as the typed `task.awaiting_operator` notification.
-
-2026-11-07 (review of `feat/voice-mode-phase0`, merged as #241): streaming speech no longer drops words or hangs,
-conversation state cannot be overwritten by a late reply, both endpointer inputs use the audio frame clock, and the
-frontend recovers from failed polls and microphones. Details are in #241 and `docs/voice-mode-*`; open items are #240.
-
-Earlier (2026-10-29 to 10-31): FIX_BOTTIE items 1-8, 11-13, 15-18, 20-22 and issues #214, #216-#218, #220,
-#221, #223-#226 (bullets 1-2), #228, #230, #231. Their details are in `FIX_BOTTIE.md` status lines, the PRs (#213-#233)
-and git history.
+Earlier (2026-10-29 to 11-25): #235 (automatic-backup prunes retried, recovery re-check lock), #249 (the
+feature-gated image bins compile and CI checks them), #232/#234 (the local image boundary keeps its causes), #246
+(`microphone/capture_state.rs` split), #238/#239 (Silero load retried per capture, dropped VAD frames advance the
+frame clock; follow-up #247), #241 (voice mode phase 0), FIX_BOTTIE items 1-8, 11-13, 15-18, 20-22 and issues
+#214-#231. Details are in the PRs, `FIX_BOTTIE.md` status lines and git history.
 
 ## Current state (summary; details in docs and git history)
 
@@ -259,15 +227,15 @@ and git history.
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,
   `assemblyEligible`, and `distributionReviewed` are false. No bundle assembly, profile, signing, or release exists.
 
-## Validation (2026-12-10)
+## Validation (2026-12-12)
 
-- Rust (rerun after the `lib.rs` split): `cargo test` passes 998 library tests (42 ignored; the feature build was not
-  rerun) plus the updater, adapter and transport suites. `cargo fmt` is clean. `cargo clippy --all-targets` prints 70
-  `warning:` lines (style lints, none new).
-- Over 500 lines: 14 Rust non-test files, all over the cap before this work. The largest are `speech/streaming.rs`
-  (983), `microphone/endpointing.rs` (670) and `inference/settings.rs` (562). Frontend: `storage.ts` (583),
+- Rust: `cargo test` passes 1004 library tests (43 ignored; the feature build was not rerun) plus the updater,
+  adapter and transport suites. The ignored live Silero test passes (`cargo test --lib live_silero -- --ignored`).
+  `cargo fmt` is clean. `cargo clippy --all-targets` prints 68 `warning:` lines (style lints, none new).
+- Over 500 lines: 11 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
+  (562), `storage.rs` (541) and `storage/export.rs` (540). Frontend: `storage.ts` (583),
   `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next touch it.
-- Frontend: `npm test` passes 591 tests; `npm run check` is clean. `page-state-runs.test.ts` is now 515 lines;
+- Frontend: `npm test` passes 595 tests; `npm run check` is clean. `page-state-runs.test.ts` is now 515 lines;
   split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).

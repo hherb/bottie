@@ -312,7 +312,7 @@ impl PcmQueue {
     /// Returns whether a complete packet fits without exceeding the memory bound.
     pub(super) fn has_room(&self, samples: &[f32]) -> bool {
         !samples.is_empty()
-            && samples.len() % self.channels == 0
+            && samples.len().is_multiple_of(self.channels)
             && samples.len() <= self.capacity_samples.saturating_sub(self.samples.len())
     }
 

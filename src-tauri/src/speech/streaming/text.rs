@@ -167,10 +167,7 @@ impl Chunker {
     /// Adds speakable text and drains whatever complete chunks it produced into `chunks`.
     pub(super) fn push(&mut self, text: &str, chunks: &mut VecDeque<String>) {
         self.partial.push_str(text);
-        loop {
-            let Some(chunk) = self.next_chunk() else {
-                break;
-            };
+        while let Some(chunk) = self.next_chunk() {
             chunks.push_back(chunk);
             self.emitted_first_chunk = true;
         }
