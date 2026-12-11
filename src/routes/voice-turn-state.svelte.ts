@@ -92,7 +92,11 @@ export class VoiceTurnState {
       });
       if (action === "resume") await this.resumeVoiceListening();
       else if (action === "submit") await this.submitVoiceTurn();
-      else if (action === "end") {
+      else if (action === "too_long") {
+        // Ending stops capture but keeps this transcript visible; resuming would start a new capture over it.
+        this.feedback = "This voice turn is over the 32 KiB text limit, so it was not sent. Its transcript was kept.";
+        await this.page.voice.end();
+      } else if (action === "end") {
         // The conversation view replaces the microphone's own error line, so the failure is carried into voice feedback.
         this.feedback = microphoneFeedback(this.page.microphone.status);
         await this.page.voice.end();
