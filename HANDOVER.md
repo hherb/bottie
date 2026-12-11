@@ -1,22 +1,20 @@
 # Bottie handover
 
-Last verified: 2026-12-09 (branch `fix/issue-296-finalizing-cancel-notice`).
+Last verified: 2026-12-10 (branch `fix/issue-298-failed-clears-stop-meta`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-09, PRs up to #295 are merged; #296 (a late failed cancel overwrote a
-   finished run's text) is in review as PR #297 on `fix/issue-296-finalizing-cancel-notice`. Land all work through
-   PRs.
+1. Check the PR list first. As of 2026-12-10, PRs up to #297 are merged; #298 (a failed chat run kept its Stop text)
+   is in review as PR #299 on `fix/issue-298-failed-clears-stop-meta`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #240 (voice test gaps), #247, #298 (a small one: the chat `failed` handler leaves Stop text in the
-   reply's meta) and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". `lib.rs` (1242 lines) needs a split
-   too; its recovery startup diagnostics are a natural first piece to move out. #226's last bullet (spawners outside
-   `SPAWN_LOCK`) is only worth doing if it shows up in practice.
+   Doable here: #240 (voice test gaps), #247 and the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". `lib.rs`
+   (1242 lines) needs a split too; its recovery startup diagnostics are a natural first piece to move out. #226's
+   last bullet (spawners outside `SPAWN_LOCK`) is only worth doing if it shows up in practice.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. #237
@@ -35,13 +33,17 @@ Last verified: 2026-12-09 (branch `fix/issue-296-finalizing-cancel-notice`).
 
 ## Audit fixes done
 
+2026-12-10 (#298, PR #299): a chat reply whose run fails no longer keeps a Stop text. Both failure paths in
+`chat-run.ts` now clear `reply.meta`: the `failed` event and a rejected start. Before, "Stopping · saving partial
+response" or "Could not stop · press Stop to try again" stayed beside the error when the history refresh returned
+nothing. Two tests in `page-state-runs.test.ts` (589 → 591).
+
 2026-12-09 (#296, PR #297): a finished run keeps its final text. `GenerationRunState.finalizing` is set by
 `finalizeNativeGeneration` (through `markFinalizing`) when a terminal event arrives or a chat start is rejected, and
 cleared by `begin`, `finish` and `retire`. While it is set, `stopGenerating` does nothing and `sendStop` skips the
 "Could not stop" notice, so neither a Stop pressed during the history refresh nor a cancel rejected during it writes
 over the run's final text. Six tests in `page-state-runs.test.ts` and four in the new `generation-run.svelte.test.ts`
-(579 → 589); they also pin that Stop works again on the next run. Found on the way and left open as #298: a chat run
-that ends with `failed` after Stop keeps the Stop text in its meta when the history refresh returns nothing.
+(579 → 589); they also pin that Stop works again on the next run. The follow-up #298 is fixed above.
 
 2026-12-09 (#294, PR #295): a failed native cancel no longer locks Stop or fails a running reply.
 `sendNativeCancel(kind, runId)` (`generation-run.svelte.ts`) never throws: it logs a rejection and returns `false`.
@@ -248,15 +250,16 @@ and git history.
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,
   `assemblyEligible`, and `distributionReviewed` are false. No bundle assembly, profile, signing, or release exists.
 
-## Validation (2026-12-09)
+## Validation (2026-12-10)
 
-- Rust (rerun for #296, which changed no Rust): `cargo test` passes 998 library tests (42 ignored; the feature
+- Rust (rerun for #298, which changed no Rust): `cargo test` passes 998 library tests (42 ignored; the feature
   build was not rerun) plus the updater, adapter and transport suites. `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 70 `warning:` lines (style lints, none new).
 - Over 500 lines: 15 Rust non-test files, all over the cap before this work. The largest are `lib.rs` (1242),
   `speech/streaming.rs` (983) and `microphone/endpointing.rs` (670). Frontend: `storage.ts` (583),
   `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next touch it.
-- Frontend: `npm test` passes 589 tests; `npm run check` is clean.
+- Frontend: `npm test` passes 591 tests; `npm run check` is clean. `page-state-runs.test.ts` is now 515 lines;
+  split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 
