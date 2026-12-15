@@ -329,14 +329,80 @@ describe("PageState voice conversation turns", () => {
     expect(state.voiceTurn.feedback).toBe(
       "This voice turn is over the 32 KiB text limit, so it was not sent. Its transcript was kept.",
     );
-    // Voice feedback is only rendered while a session is active, so the reason must also reach the transcript line.
     expect(state.voice.status.active).toBe(false);
-    expect(state.microphoneTranscriptDraftError).toBe(true);
-    expect(state.microphoneTranscriptDraftFeedback).toContain("32 KiB text limit");
+    // The voice feedback carries the reason, so nothing claims a copy into the draft was tried.
+    expect(state.microphoneTranscriptDraftFeedback).toBe("");
     // Kept means untouched: still the captured turn, and not copied into the draft.
     expect(state.microphone.status.phase).toBe("captured");
     expect(state.microphone.status.transcriptSegments).toHaveLength(1);
     expect(state.prompt).toBe("");
+  });
+
+  it("says why when a failed turn can neither resume nor continue", async () => {
+    const state = readyPage();
+    vi.spyOn(state, "sendMessage").mockRejectedValue(new Error("send path failed"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(resumeVoiceListening).mockRejectedValue("microphone_failed");
+
+    await state.voiceTurn.start();
+    vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
+    await state.voice.refresh();
+
+    await vi.waitFor(() => expect(state.voice.status.active).toBe(false));
+    // Ending clears the store's error, so the resume failure has to be carried into the voice feedback.
+    await vi.waitFor(() =>
+      expect(state.voiceTurn.feedback).toBe("The microphone could not start listening for the next turn."),
+    );
+  });
+
+  describe("what an ended session leaves on screen", () => {
+    /** A page whose last session ended by itself, or whose start was refused. */
+    function endedPage(): PageState {
+      const state = readyPage();
+      state.microphone.status = { ...CAPTURED_TRANSCRIPT };
+      state.voiceTurn.feedback = "The voice turn was not sent. The transcript stays in your draft.";
+      state.voice.error = "Local speech is unavailable, so the spoken reply cannot start.";
+      return state;
+    }
+
+    const actions: [string, (state: PageState) => Promise<unknown>][] = [
+      ["a new push-to-talk capture", (state) => state.startMicrophoneCapture()],
+      ["a discard", (state) => state.discardMicrophoneCapture()],
+      ["a transcript correction", (state) => state.correctMicrophoneTranscript(0, "Corrected.")],
+      ["a new chat", (state) => state.startNewChat()],
+      [
+        "sending the draft",
+        (state) => {
+          vi.spyOn(state.history, "persistUserMessage").mockResolvedValue({
+            conversationId: "conversation",
+            requestMessageId: "request",
+          });
+          state.prompt = TRANSCRIPT;
+          return state.sendMessage();
+        },
+      ],
+    ];
+
+    it.each(actions)("is cleared by %s", async (_name, act) => {
+      const state = endedPage();
+      state.microphoneTranscriptDraftFeedback = "Transcript added to the editable draft. Nothing was sent.";
+
+      await act(state);
+
+      expect(state.voiceTurn.feedback).toBe("");
+      expect(state.voice.error).toBeNull();
+      expect(state.microphoneTranscriptDraftFeedback).toBe("");
+    });
+
+    it("stays while a session is active, where its error is still the current one", async () => {
+      const state = endedPage();
+      state.voice.status = LISTENING;
+
+      await state.correctMicrophoneTranscript(0, "Corrected.");
+
+      expect(state.voice.error).not.toBeNull();
+      expect(state.voiceTurn.feedback).not.toBe("");
+    });
   });
 
   describe("on the real 200 ms status poll", () => {

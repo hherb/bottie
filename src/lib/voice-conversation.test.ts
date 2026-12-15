@@ -248,6 +248,8 @@ describe("voice turn decision", () => {
     expect(voiceTurnAction(turnInput({ microphone: tooLong }))).toBe("too_long");
     expect(voiceTurnAction(turnInput({ microphone: tooLong, busy: true }))).toBe("none");
     expect(voiceTurnAction(turnInput({ microphone: tooLong, turnSubmitted: true, phase: "speaking" }))).toBe("none");
+    // Ending stops playback, so a reply that is still speaking finishes first; the next poll then ends the session.
+    expect(voiceTurnAction(turnInput({ microphone: tooLong, speechProgress: "speaking" }))).toBe("none");
     // The limit counts UTF-8 bytes and is inclusive: exactly 32 KiB still sends, one byte more does not.
     const turn = (text: string): MicrophoneStatus => ({
       ...CAPTURED_TRANSCRIPT,

@@ -18,8 +18,6 @@ const MIN_NOISE_FLOOR_RMS: f32 = 0.0002;
 const MAX_NOISE_FLOOR_RMS: f32 = 0.02;
 const MAX_SPEECH_RMS: f32 = 0.2;
 pub(super) const MAX_VOICE_SEGMENTS: usize = 512;
-/// One completed frame activity per 20 ms; the capture callback drains these immediately.
-pub(super) const MAX_PENDING_FRAME_ACTIVITIES: usize = 64;
 
 /// Stable activity classification safe to expose without detector internals.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -52,8 +50,6 @@ pub(super) struct VoiceActivityDetector {
     candidate: Option<ActivityCandidate>,
     segments: Vec<SampleSegment>,
     frame_activities: Vec<VoiceActivity>,
-    /// Frames completed while the trace was full; the caller still has to count them on its audio clock.
-    dropped_frame_activities: u64,
     /// Slowly tracked ambient level used to scale the speech and silence thresholds.
     noise_floor_rms: f32,
 }
@@ -91,7 +87,6 @@ impl VoiceActivityDetector {
             candidate: None,
             segments: Vec::new(),
             frame_activities: Vec::new(),
-            dropped_frame_activities: 0,
             noise_floor_rms: MIN_NOISE_FLOOR_RMS,
         }
     }
@@ -134,21 +129,16 @@ impl VoiceActivityDetector {
     /// Drains the confirmed classification of every 20 ms frame completed since the last call.
     ///
     /// One entry is produced per completed frame, in order, so a caller can drive end-of-turn logic at the detector's
-    /// own cadence instead of at callback cadence. The trace is bounded and drops the newest frames (never queued
-    /// unboundedly) when one input callback carries more than it holds. Returns how many frames were dropped, which
-    /// all come after the drained ones, so the caller can keep its frame clock in step with the audio.
-    pub(super) fn take_frame_activities(&mut self, activities: &mut Vec<VoiceActivity>) -> u64 {
-        activities.append(&mut self.frame_activities);
-        std::mem::take(&mut self.dropped_frame_activities)
+    /// own cadence instead of at callback cadence. No frame is ever dropped, because a lost one would count as silence.
+    /// The trace stays small without its own limit: only retained samples reach the detector, so the capture's
+    /// duration ceiling bounds it at one byte per 20 ms.
+    pub(super) fn take_frame_activities(&mut self) -> Vec<VoiceActivity> {
+        std::mem::take(&mut self.frame_activities)
     }
 
     fn classify_frame(&mut self) {
         self.classify_frame_inner();
-        if self.frame_activities.len() < MAX_PENDING_FRAME_ACTIVITIES {
-            self.frame_activities.push(self.activity);
-        } else {
-            self.dropped_frame_activities = self.dropped_frame_activities.saturating_add(1);
-        }
+        self.frame_activities.push(self.activity);
     }
 
     fn classify_frame_inner(&mut self) {

@@ -391,8 +391,6 @@ fn hard_cap_below_the_extensions_times_out_at_the_hangover() {
         ..EndpointConfig::default()
     });
     pointer.arm();
-    // Neither extension (750 ms, 1,000 ms) fits under a 700 ms cap.
-    assert_eq!(pointer.next_deadline(), None);
     confirm_speech(&mut pointer, base);
     assert_eq!(
         pointer.on_transcript(at(base, 100), "one two"),
@@ -407,6 +405,22 @@ fn hard_cap_below_the_extensions_times_out_at_the_hangover() {
         silence(&mut pointer, at(base, 540)),
         end(EndReason::SilenceTimeout)
     );
+}
+
+#[test]
+fn an_extension_must_end_before_the_hard_cap() {
+    let cases: [(u64, &[u64]); 4] = [(700, &[]), (750, &[]), (800, &[750]), (1_000, &[750])];
+    for (hard_cap_ms, expected) in cases {
+        let mut pointer = EndPointer::new(EndpointConfig {
+            hard_cap_ms,
+            ..EndpointConfig::default()
+        });
+        for &extension in expected {
+            assert_eq!(pointer.next_deadline(), Some(extension), "{hard_cap_ms}");
+            pointer.silence_deadline_ms = extension;
+        }
+        assert_eq!(pointer.next_deadline(), None, "{hard_cap_ms}");
+    }
 }
 
 #[test]

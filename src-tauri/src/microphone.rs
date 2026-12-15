@@ -126,8 +126,9 @@ pub(crate) struct MicrophoneStatus {
     transcription_phase: TranscriptionPhase,
     transcript_segments: Vec<TranscriptSegment>,
     transcription_error_code: Option<TranscriptionErrorCode>,
-    /// Silero failed to load in the recognizer (silence and noise reach Whisper unfiltered) or, in a conversation, in
-    /// the release gate (turns end on loudness alone). Recognition still works; the next capture retries the load.
+    /// Silero failed to load or run in the recognizer (silence and noise reach Whisper unfiltered) or, in a
+    /// conversation, in the release gate (turns end on loudness alone). Recognition still works; the next capture
+    /// retries a failed load, and the next window or snapshot retries a failed inference.
     speech_detection_error_code: Option<TranscriptionErrorCode>,
     error_code: Option<MicrophoneErrorCode>,
     latency: MicrophoneLatency,
@@ -233,8 +234,8 @@ impl MicrophoneController {
             let mut gate = lock(&self.vad_gate);
             let gate = gate.get_or_insert_with(|| {
                 let shared = self.shared.clone();
-                VadGate::start(self.model_cache_path.clone(), move |load| {
-                    lock(&shared).gate_vad_error = load.err();
+                VadGate::start(self.model_cache_path.clone(), move |outcome| {
+                    lock(&shared).gate_vad_error = outcome.err();
                 })
             });
             Some((gate.verdict(), gate.sender()))

@@ -20,7 +20,7 @@ export type VoiceTurnHost = Pick<
 
 /** Turns the conversation session's status changes into one send or resume decision at a time. */
 export class VoiceTurnState {
-  /** Bounded orchestration guidance for a voice turn the page could not submit. */
+  /** Why a voice turn could not continue; stays on screen after the session ends, until it is stale. */
   feedback = $state("");
   /** Set once the current conversation turn's transcript entered the ordinary send path. */
   private voiceTurnSubmitted = false;
@@ -40,6 +40,12 @@ export class VoiceTurnState {
     this.voiceResumeRequested = false;
     await this.page.voice.start();
     await this.page.microphone.refresh();
+  }
+  /** Drops what an ended or refused session left on screen; an active session still owns its feedback. */
+  clearEndedFeedback(): void {
+    if (this.page.voice.status.active) return;
+    this.feedback = "";
+    this.page.voice.error = null;
   }
   /** Ends the hands-free conversation and releases native capture. */
   async end(): Promise<void> {
@@ -94,10 +100,8 @@ export class VoiceTurnState {
       else if (action === "submit") await this.submitVoiceTurn();
       else if (action === "too_long") {
         // The capture is already closed. Ending keeps its transcript visible; resuming would start a new capture
-        // over it. Voice feedback is hidden once the session ends, so the copy attempt (which fails on the same
-        // limit) is what leaves the reason on screen.
+        // over it.
         this.feedback = "This voice turn is over the 32 KiB text limit, so it was not sent. Its transcript was kept.";
-        this.page.useMicrophoneTranscriptAsText();
         await this.page.voice.end();
       } else if (action === "end") {
         // The conversation view replaces the microphone's own error line, so the failure is carried into voice feedback.
@@ -162,8 +166,9 @@ export class VoiceTurnState {
     this.voiceTurnSubmitted = false;
     if (!this.page.voice.status.active) return;
     // Both recovery commands clear the store's error, so keep the reason the turn failed visible.
-    const reason = this.page.voice.error;
+    const turnError = this.page.voice.error;
     if (await this.page.voice.resume()) return;
+    const reason = turnError ?? this.page.voice.error;
     await this.page.voice.end();
     if (reason !== null && this.feedback === "") this.feedback = reason;
   }

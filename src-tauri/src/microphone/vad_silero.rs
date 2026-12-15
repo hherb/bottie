@@ -53,7 +53,7 @@ impl SileroVad {
     pub(super) fn speech_window(
         &mut self,
         samples_16k: &[f32],
-    ) -> Result<Option<SpeechWindow>, ()> {
+    ) -> Result<Option<SpeechWindow>, TranscriptionErrorCode> {
         if samples_16k.len() < MIN_WINDOW_SAMPLES {
             return Ok(None);
         }
@@ -65,7 +65,7 @@ impl SileroVad {
         let segments = self
             .context
             .segments_from_samples(params, samples_16k)
-            .map_err(|_| ())?;
+            .map_err(|_| TranscriptionErrorCode::RecognitionFailed)?;
         Ok(merge_segments(segments.into_iter().map(|segment| {
             (f64::from(segment.start), f64::from(segment.end))
         })))

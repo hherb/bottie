@@ -72,17 +72,18 @@ pub(super) struct VadGate {
 
 impl VadGate {
     /// Starts the worker immediately; the model loads and downloads inside it so capture is never blocked.
-    /// `report_load` receives each load attempt's result (at most one per capture) so a failure reaches the status.
+    /// `report` receives the result of each load attempt (at most one per capture) and of each inference, so a failure
+    /// reaches the status and the next success clears it.
     pub(super) fn start(
         cache_dir: PathBuf,
-        report_load: impl Fn(Result<(), TranscriptionErrorCode>) + Send + 'static,
+        report: impl Fn(Result<(), TranscriptionErrorCode>) + Send + 'static,
     ) -> Self {
         let (commands, receiver) = sync_channel(COMMAND_CAPACITY);
         let verdict = Arc::new(Mutex::new(VadVerdict::default()));
         let shared = verdict.clone();
         let thread = thread::Builder::new()
             .name("bottie-silero-gate".to_owned())
-            .spawn(move || run_worker(receiver, shared, cache_dir, report_load))
+            .spawn(move || run_worker(receiver, shared, cache_dir, report))
             .expect("the Silero release-gate worker should start");
         Self {
             commands,
@@ -131,7 +132,7 @@ fn run_worker(
     receiver: Receiver<GateCommand>,
     verdict: Arc<Mutex<VadVerdict>>,
     cache_dir: PathBuf,
-    report_load: impl Fn(Result<(), TranscriptionErrorCode>),
+    report: impl Fn(Result<(), TranscriptionErrorCode>),
 ) {
     // Loading may download the pinned asset on first use; until it succeeds the gate simply reports nothing. A failed
     // load is retried on the next capture.
@@ -141,26 +142,38 @@ fn run_worker(
             GateCommand::Shutdown => break,
             GateCommand::Window(window) => {
                 if let Some(load) = vad.ensure(window.capture_id, || SileroVad::load(&cache_dir)) {
-                    report_load(load);
+                    report(load);
                 }
                 let Some(vad) = vad.value() else {
                     continue;
                 };
-                // A failed inference is not silence: keep the last verdict and let it go stale.
-                let Ok(speech) = vad.speech_window(&window.samples_16k) else {
-                    continue;
-                };
-                let window_ms = sample_window_ms(window.samples_16k.len());
-                let window_start_ms = window.window_end_ms.saturating_sub(window_ms);
-                let last_speech_end_ms = speech
-                    .map(|SpeechWindow { end_ms, .. }| window_start_ms.saturating_add(end_ms));
-                let mut verdict = lock(&verdict);
-                verdict.capture_id = window.capture_id;
-                verdict.evaluated_at_ms = window.window_end_ms;
-                verdict.last_speech_end_ms = last_speech_end_ms;
+                let speech = vad.speech_window(&window.samples_16k);
+                // Reported before the verdict is locked: the capture path holds these two locks in the other order.
+                report(speech.map(|_| ()));
+                if let Some(next) = window_verdict(&window, speech) {
+                    *lock(&verdict) = next;
+                }
             }
         }
     }
+}
+
+/// Turns one evaluated window into the verdict to publish, or `None` when inference failed: that is not silence, so
+/// the last verdict stays and goes stale.
+fn window_verdict(
+    window: &GateWindow,
+    speech: Result<Option<SpeechWindow>, TranscriptionErrorCode>,
+) -> Option<VadVerdict> {
+    let window_start_ms = window
+        .window_end_ms
+        .saturating_sub(sample_window_ms(window.samples_16k.len()));
+    Some(VadVerdict {
+        capture_id: window.capture_id,
+        evaluated_at_ms: window.window_end_ms,
+        last_speech_end_ms: speech
+            .ok()?
+            .map(|SpeechWindow { end_ms, .. }| window_start_ms.saturating_add(end_ms)),
+    })
 }
 
 fn sample_window_ms(samples_at_16k: usize) -> u64 {
@@ -212,6 +225,30 @@ mod tests {
     fn a_speech_end_in_the_future_is_ignored() {
         let verdict = verdict(7, 1_000, Some(1_100));
         assert!(!releases_speech(&verdict, 7, 1_000));
+    }
+
+    #[test]
+    fn a_failed_inference_publishes_no_verdict_while_silence_does() {
+        let window = GateWindow {
+            capture_id: 7,
+            samples_16k: vec![0.0; 24_000],
+            window_end_ms: 2_000,
+        };
+        let failed = Err(TranscriptionErrorCode::RecognitionFailed);
+        assert_eq!(window_verdict(&window, failed), None);
+        assert_eq!(
+            window_verdict(&window, Ok(None)),
+            Some(verdict(7, 2_000, None))
+        );
+        // Speech ending 1 s into a 1.5 s window that itself started 500 ms into the capture.
+        let speech = SpeechWindow {
+            start_ms: 200,
+            end_ms: 1_000,
+        };
+        assert_eq!(
+            window_verdict(&window, Ok(Some(speech))),
+            Some(verdict(7, 2_000, Some(1_500)))
+        );
     }
 
     #[test]

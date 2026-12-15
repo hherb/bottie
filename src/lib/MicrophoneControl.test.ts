@@ -443,4 +443,43 @@ describe("MicrophoneControl conversation mode", () => {
     expect(html).toContain("the voice turn was copied into it");
     expect(html).not.toContain("/tmp/");
   });
+
+  it("keeps saying why a session ended after its own status slot is gone", () => {
+    const html = renderedConversation(
+      { ...IDLE_STATUS, phase: "captured", permission: "granted", transcriptionPhase: "ready" },
+      INITIAL_VOICE_CONVERSATION_STATUS,
+      null,
+      "A voice turn needs a reachable provider and a selected model. The transcript stays in your draft.",
+    );
+
+    expect(html).toContain("Voice conversation ended · A voice turn needs a reachable provider");
+    // The microphone's own line stays, and push-to-talk is back.
+    expect(html).toContain("audio held only in native memory");
+    expect(html).toContain('aria-label="Record voice locally"');
+  });
+
+  it("announces a conversation that could not start", () => {
+    const html = renderedConversation(
+      IDLE_STATUS,
+      INITIAL_VOICE_CONVERSATION_STATUS,
+      "Local speech is unavailable, so the spoken reply cannot start.",
+    );
+
+    expect(html).toMatch(/role="alert"[^>]*>\s*Local speech is unavailable/);
+    // It never started, so it must not claim to have ended.
+    expect(html).not.toContain("Voice conversation ended");
+  });
+
+  it("says a failed microphone once, not again as the reason the session ended", () => {
+    const denied = "Microphone access was denied. Allow Bottie in system privacy settings, then try again.";
+    const html = renderedConversation(
+      { ...IDLE_STATUS, phase: "error", permission: "denied", errorCode: "permission_denied" },
+      INITIAL_VOICE_CONVERSATION_STATUS,
+      null,
+      denied,
+    );
+
+    expect(html.split(denied)).toHaveLength(2);
+    expect(html).not.toContain("Voice conversation ended");
+  });
 });

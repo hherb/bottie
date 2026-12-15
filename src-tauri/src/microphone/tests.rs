@@ -745,19 +745,31 @@ fn a_silero_load_failure_in_either_worker_reaches_the_status_and_outlives_the_ca
 }
 
 #[test]
-fn frames_dropped_from_an_oversized_callback_still_advance_the_frame_clock() {
+fn speech_late_in_an_oversized_callback_keeps_the_turn_open() {
     let mut state = CaptureState {
         mode: MicrophoneMode::Conversation,
         ..CaptureState::default()
     };
     state.begin_recording(16_000, 1);
-    // One stalled-device callback delivering 2 s at once: 100 VAD frames, more than the pending trace keeps.
-    let frames = 2_000 / u64::from(vad::FRAME_DURATION_MS);
-    assert!(frames > vad::MAX_PENDING_FRAME_ACTIVITIES as u64);
-    state.append(&vec![0.0_f32; 32_000]);
-    // A clock that skipped the dropped frames would run slow and stretch every endpointer silence timer.
-    assert_eq!(state.vad_frames_processed, frames);
-    // The drop count is consumed once; a later callback must not add it again.
-    state.append(&vec![0.0_f32; 320]);
-    assert_eq!(state.vad_frames_processed, frames + 1);
+    confirm_speech(&mut state);
+    partial_transcript(&mut state, 1, "are you there?", Instant::now());
+    // A stalled device delivers 1.9 s at once: a short pause, 1.2 s of speech, and the start of the next pause. Every
+    // frame must reach the endpointer, or the end of that speech counts as silence and the turn ends 100 ms into it.
+    let mut burst = vec![0.0_f32; 6_400];
+    burst.extend([0.5_f32; 19_200]);
+    burst.extend([0.0_f32; 4_800]);
+    state.append(&burst);
+    state.append(&[0.0_f32; 320]);
+    assert_eq!(state.endpoint_finished(), None);
+    // The frame clock covers all the audio: 200 ms of speech, the burst and one more frame.
+    assert_eq!(
+        state.vad_frames_processed,
+        (200 + 1_900 + 20) / u64::from(vad::FRAME_DURATION_MS)
+    );
+
+    silence_hangover(&mut state);
+    assert_eq!(
+        state.endpoint_finished(),
+        Some(EndReason::TerminalPunctuation)
+    );
 }

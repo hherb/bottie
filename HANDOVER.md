@@ -1,22 +1,19 @@
 # Bottie handover
 
-Last verified: 2026-12-12 (branch `fix/issue-240-voice-test-gaps`).
+Last verified: 2026-12-15 (branch `fix/issues-302-303-247-voice-feedback`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-12, PRs up to #300 are merged. PR #301 (#240, voice test gaps) on
-   `fix/issue-240-voice-test-gaps` is in review. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-15, PRs up to #301 are merged. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #247 (Silero inference failures and dropped VAD frames are not surfaced), #302 (voice turn feedback
-   is hidden once the session ends; check the layout in the running app), #303 (minor voice test hardening) and the
-   follow-up audit in `FIX_BOTTIE.md` "Not audited yet". #226's last bullet (spawners outside `SPAWN_LOCK`) may have
-   shown up once: on 2026-12-10 the Kastellan test `the_probe_runs_the_inbox_subcommand` timed out in one of three
-   full `cargo test` runs on a heavily loaded Mac (details in the issue). If it recurs, do it.
+   Doable here: the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". #226's last bullet (spawners outside
+   `SPAWN_LOCK`) may have shown up once: on 2026-12-10 the Kastellan test `the_probe_runs_the_inbox_subcommand` timed
+   out in one of three full `cargo test` runs on a heavily loaded Mac (details in the issue). If it recurs, do it.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. #237
@@ -35,20 +32,30 @@ Last verified: 2026-12-12 (branch `fix/issue-240-voice-test-gaps`).
 
 ## Audit fixes done
 
+2026-12-15 (#302, #303, #247): the reason a voice conversation ended now stays on screen. `MicrophoneControl` shows
+it below the microphone line once no session is active, and also shows the error of a conversation that could not
+start, which was invisible too. `VoiceTurnState.clearEndedFeedback` drops it on the next capture, discard,
+correction, sent message or new chat; the "Transcript added" line now clears on the last two as well. If a failed turn
+cannot resume, the resume error is the reason shown. An over-limit turn waits for a reply that is still speaking
+before it ends the session, since ending stops playback. Silero inference failures now reach
+`speechDetectionErrorCode` from both workers, and the next successful inference clears them. The VAD frame trace lost
+its 64-frame cap, so no frame is dropped: the capture's 60 s ceiling already bounds it, and a dropped frame counted as
+silence, which could end a turn early. #303's mutations are pinned. The layout was checked in the browser preview with
+injected feedback, not in the native app.
+
 2026-12-12 (#240, PR #301): the voice test gaps from the phase-0 review are closed. A finished conversation turn whose
 transcript is over the 32 KiB draft limit no longer resumes listening over it: `voiceTurnAction` returns `too_long`
-and the session ends with the transcript kept. Voice feedback is not rendered once a session ends (#302), so the
-reason is reported on the transcript line. This is a guard only: native capture caps a transcript at 4,000 bytes
+and the session ends with the transcript kept. This is a guard only: native capture caps a transcript at 4,000 bytes
 (`MAX_TRANSCRIPT_TEXT_BYTES`). New tests: six `EndPointer` cases, a split code fence in `SpeakableReducer`,
 multi-frame `PcmQueue` downsampling, the real 200 ms voice poll and the `voiceReconciling` drop (fake timers), and an
 ignored test that runs the real Silero model on `docs/voice-mode-parts/samples/kokoro-fp32-short.wav` to pin
 whisper.cpp's centisecond unit. `EndPointer` derives run confirmation instead of storing it. Splits by verbatim moves,
 apart from two clippy fixes in the moved code: `speech/streaming.rs` (983 → 290, plus `streaming/text.rs` for the pure
-text shaping and `streaming/tests.rs`), `microphone/endpointing.rs` (670 → 306) and `speech/audio_owner.rs`
-(558 → 488) moved their tests into child `tests.rs` files. Kept on purpose (agreed with the user): the 32 KiB
-streamed-reply cap still counts raw provider bytes, code included. `push_delta`'s raw cap is what bounds the channel
-to the speech worker. The default 8,192-token output limit is about the same size as the cap, so only a reply near
-that limit reaches it. Minor test hardening left over is in #303.
+text shaping and `streaming/tests.rs`), `microphone/endpointing.rs` (670 → 306) and `speech/audio_owner.rs` (558 →
+488) moved their tests into child `tests.rs` files. Kept on purpose (agreed with the user): the 32 KiB streamed-reply
+cap still counts raw provider bytes, code included. `push_delta`'s raw cap is what bounds the channel to the speech
+worker. The default 8,192-token output limit is about the same size as the cap, so only a reply near that limit
+reaches it. Minor test hardening left over is in #303.
 
 2026-12-10 (PR #300): `lib.rs` (1242 → 464 lines) was split by verbatim moves, with no behaviour change. It keeps
 the module list, `AppState`, `app_info`, `get_diagnostics` and `run()`. The Tauri commands moved to
@@ -231,16 +238,17 @@ the PRs, `FIX_BOTTIE.md` status lines and git history.
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,
   `assemblyEligible`, and `distributionReviewed` are false. No bundle assembly, profile, signing, or release exists.
 
-## Validation (2026-12-12)
+## Validation (2026-12-15)
 
-- Rust: `cargo test` passes 1006 library tests (43 ignored; the feature build was not rerun) plus the updater,
-  adapter and transport suites. The ignored live Silero test passes (`cargo test --lib live_silero -- --ignored`).
-  `cargo fmt` is clean. `cargo clippy --all-targets` prints 68 `warning:` lines (style lints, none new).
+- Rust: `cargo test` passes 1009 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+  and transport suites. The ignored live Silero and Whisper tests pass (`cargo test --lib -- --ignored live_silero
+  live_pinned_model_loads`). `cargo fmt` is clean. `cargo clippy --all-targets` prints 68 `warning:` lines (style
+  lints, none new).
 - Over 500 lines: 11 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
   (562), `storage.rs` (541), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
   touch it.
-- Frontend: `npm test` passes 595 tests; `npm run check` is clean. `page-state-runs.test.ts` is now 515 lines;
+- Frontend: `npm test` passes 605 tests; `npm run check` is clean. `page-state-runs.test.ts` is now 515 lines;
   split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).

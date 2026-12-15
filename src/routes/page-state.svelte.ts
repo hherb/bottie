@@ -253,6 +253,7 @@ export class PageState {
       attachments: completedAttachments,
     });
     this.prompt = "";
+    this.clearMicrophoneTranscriptDraftFeedback();
     this.attachment.clear();
     this.interaction.resizeComposer();
     await this.startResponse(runContext, submittedPrompt);
@@ -396,10 +397,11 @@ export class PageState {
     await this.microphone.correct(turnIndex, text);
     this.clearMicrophoneTranscriptDraftFeedback();
   }
-  /** Clears feedback about an earlier transcript copy, once a new capture or edit makes it stale. */
+  /** Clears feedback about an earlier transcript copy or ended voice session, once a later action makes it stale. */
   clearMicrophoneTranscriptDraftFeedback(): void {
     this.microphoneTranscriptDraftFeedback = "";
     this.microphoneTranscriptDraftError = false;
+    this.voiceTurn.clearEndedFeedback();
   }
   /** Sends the draft or cancels the current stream according to generation state. */
   handleSendButton(): void {
@@ -433,6 +435,7 @@ export class PageState {
     await this.history.startNew();
     this.chatPrompt = "";
     this.imagePrompt = "";
+    this.clearMicrophoneTranscriptDraftFeedback();
     this.showSidebar = false;
     this.interaction.focusAfterUpdate();
   }

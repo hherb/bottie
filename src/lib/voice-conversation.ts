@@ -207,10 +207,11 @@ export function voiceTurnAction(input: VoiceTurnInput): VoiceTurnAction {
   if (input.busy || input.capturing) return "none";
   if (input.phase === "listening" && !input.turnSubmitted && input.microphone.phase === "error") return "end";
   if (!input.turnSubmitted && voiceTurnTranscript(input.microphone) !== null) return "submit";
-  if (!input.turnSubmitted && transcriptOverDraftLimit(input.microphone)) return "too_long";
   // Never reopen capture while the reply is still speaking: that would cut the last chunks off and let Bottie speak
   // into its own microphone. The reply drains on its own and the next poll re-evaluates.
   if (!speechSettled(input.speechProgress)) return "none";
+  // After the speech check because ending stops playback, and before every resume because resuming drops the turn.
+  if (!input.turnSubmitted && transcriptOverDraftLimit(input.microphone)) return "too_long";
   // Nothing heard, an empty recognition, or a failed one: the capture closed on its own and nothing will reopen it.
   if (
     input.phase === "listening" &&
