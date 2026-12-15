@@ -118,7 +118,11 @@ describe("PageState voice conversation turns", () => {
     vi.mocked(endVoiceConversation).mockResolvedValue(INACTIVE);
   });
 
+  /** Every page a test built, disposed in `afterEach` so a failing test cannot leak its poll into the next one. */
+  const pages: PageState[] = [];
+
   afterEach(() => {
+    for (const page of pages.splice(0)) page.dispose();
     if (originalIsTauri === undefined) Reflect.deleteProperty(runtime, "isTauri");
     else runtime.isTauri = originalIsTauri;
   });
@@ -130,6 +134,7 @@ describe("PageState voice conversation turns", () => {
     state.provider.models = [LOCAL_MODEL];
     state.provider.selectedModelKey = modelKey(LOCAL_MODEL);
     state.microphone.status = { ...IDLE_MICROPHONE };
+    pages.push(state);
     return state;
   }
 
@@ -142,7 +147,6 @@ describe("PageState voice conversation turns", () => {
     expect(startVoiceConversation).toHaveBeenCalledOnce();
     expect(state.voice.status.active).toBe(true);
     expect(state.voice.status.phase).toBe("listening");
-    state.dispose();
   });
 
   it("submits a finished capture through the ordinary send path exactly once", async () => {
@@ -171,7 +175,6 @@ describe("PageState voice conversation turns", () => {
     await vi.waitFor(() => expect(resumeVoiceListening).toHaveBeenCalledOnce());
     expect(armVoiceReply).toHaveBeenCalledOnce();
     expect(persist).toHaveBeenCalledOnce();
-    state.dispose();
   });
 
   it("never sends a turn whose session the user ended while its reply was being armed", async () => {
@@ -193,7 +196,6 @@ describe("PageState voice conversation turns", () => {
     expect(state.voice.status.active).toBe(false);
     expect(persist).not.toHaveBeenCalled();
     expect(inference.startChat).not.toHaveBeenCalled();
-    state.dispose();
   });
 
   it("reopens listening once when a turn closed with nothing heard", async () => {
@@ -209,7 +211,6 @@ describe("PageState voice conversation turns", () => {
     await state.voice.refresh();
     expect(resumeVoiceListening).toHaveBeenCalledOnce();
     expect(state.voice.status.active).toBe(true);
-    state.dispose();
   });
 
   it("ends a session whose microphone failed and says why", async () => {
@@ -229,7 +230,6 @@ describe("PageState voice conversation turns", () => {
     expect(state.voiceTurn.feedback).toBe(
       "Microphone access was denied. Allow Bottie in system privacy settings, then try again.",
     );
-    state.dispose();
   });
 
   it("keeps the transcript and ends the session when no model can answer", async () => {
@@ -248,7 +248,6 @@ describe("PageState voice conversation turns", () => {
     expect(state.voiceTurn.feedback).toBe(
       "A voice turn needs a reachable provider and a selected model. The transcript stays in your draft.",
     );
-    state.dispose();
   });
 
   it("keeps the transcript once and ends when the ordinary send path fails", async () => {
@@ -263,7 +262,6 @@ describe("PageState voice conversation turns", () => {
     expect(armVoiceReply).toHaveBeenCalledOnce();
     expect(state.prompt).toBe(TRANSCRIPT);
     expect(state.voiceTurn.feedback).toBe("The voice turn was not sent. The transcript stays in your draft.");
-    state.dispose();
   });
 
   it("does not submit while a generation is still running", async () => {
@@ -278,7 +276,6 @@ describe("PageState voice conversation turns", () => {
     await Promise.resolve();
 
     expect(armVoiceReply).not.toHaveBeenCalled();
-    state.dispose();
   });
 
   it("resumes listening only after the spoken reply finished", async () => {
@@ -299,7 +296,6 @@ describe("PageState voice conversation turns", () => {
 
     await vi.waitFor(() => expect(resumeVoiceListening).toHaveBeenCalledOnce());
     expect(state.voice.status.phase).toBe("listening");
-    state.dispose();
   });
 
   it("keeps push-to-talk from taking the microphone while a conversation owns it", async () => {
@@ -310,6 +306,96 @@ describe("PageState voice conversation turns", () => {
     await state.startMicrophoneCapture();
 
     expect(state.microphone.status.phase).toBe("recording");
-    state.dispose();
+  });
+
+  it("ends the session and keeps a transcript too long to send", async () => {
+    const state = readyPage();
+    const persist = vi.spyOn(state.history, "persistUserMessage");
+
+    await state.voiceTurn.start();
+    vi.mocked(getMicrophoneStatus).mockResolvedValue({
+      ...CAPTURED_TRANSCRIPT,
+      transcriptSegments: [
+        { text: "word ".repeat(7_000), startMs: 0, endMs: 1_000, isFinal: true, isCorrected: false },
+      ],
+    });
+    await state.voice.refresh();
+
+    await vi.waitFor(() => expect(endVoiceConversation).toHaveBeenCalledOnce());
+    // Reopening listening would start a new capture over the transcript, so it is never requested.
+    expect(resumeVoiceListening).not.toHaveBeenCalled();
+    expect(armVoiceReply).not.toHaveBeenCalled();
+    expect(persist).not.toHaveBeenCalled();
+    expect(state.voiceTurn.feedback).toBe(
+      "This voice turn is over the 32 KiB text limit, so it was not sent. Its transcript was kept.",
+    );
+    // Voice feedback is only rendered while a session is active, so the reason must also reach the transcript line.
+    expect(state.voice.status.active).toBe(false);
+    expect(state.microphoneTranscriptDraftError).toBe(true);
+    expect(state.microphoneTranscriptDraftFeedback).toContain("32 KiB text limit");
+    // Kept means untouched: still the captured turn, and not copied into the draft.
+    expect(state.microphone.status.phase).toBe("captured");
+    expect(state.microphone.status.transcriptSegments).toHaveLength(1);
+    expect(state.prompt).toBe("");
+  });
+
+  describe("on the real 200 ms status poll", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      // An idle microphone runs no poll of its own, so only the turn decision reads the microphone status.
+      vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...IDLE_MICROPHONE });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("submits a capture that became ready between polls on the next tick", async () => {
+      const state = readyPage();
+      vi.spyOn(state.history, "persistUserMessage").mockResolvedValue({
+        conversationId: "conversation",
+        requestMessageId: "request",
+      });
+      await state.voiceTurn.start();
+      await vi.advanceTimersByTimeAsync(0);
+      vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
+
+      await vi.advanceTimersByTimeAsync(199);
+      expect(armVoiceReply).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(armVoiceReply).toHaveBeenCalledOnce();
+      expect(inference.startChat).toHaveBeenCalledOnce();
+    });
+
+    it("drops a status that arrives during a decision and acts on the next poll instead", async () => {
+      const state = readyPage();
+      await state.voiceTurn.start();
+      await vi.advanceTimersByTimeAsync(0);
+      let release!: (next: MicrophoneStatus) => void;
+      vi.mocked(getMicrophoneStatus).mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+      const readsBefore = vi.mocked(getMicrophoneStatus).mock.calls.length;
+
+      // This poll's decision waits on the held microphone read.
+      await vi.advanceTimersByTimeAsync(200);
+      expect(getMicrophoneStatus).toHaveBeenCalledTimes(readsBefore + 1);
+      // The capture becomes ready. Setting the stored status is what makes this test bite: while the first read is
+      // held, a second `microphone.refresh()` returns at once, so an unguarded second decision would act on this
+      // status and submit. With the guard, the next poll's decision returns before it reads anything.
+      vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
+      state.microphone.status = { ...CAPTURED_TRANSCRIPT };
+      await vi.advanceTimersByTimeAsync(200);
+      expect(getMicrophoneStatus).toHaveBeenCalledTimes(readsBefore + 1);
+      expect(armVoiceReply).not.toHaveBeenCalled();
+
+      // The held read finishes with the stale idle status; the dropped status is not replayed afterwards.
+      release({ ...IDLE_MICROPHONE });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(getMicrophoneStatus).toHaveBeenCalledTimes(readsBefore + 1);
+      expect(armVoiceReply).not.toHaveBeenCalled();
+
+      // The next poll delivers the ready capture again, so nothing is lost.
+      await vi.advanceTimersByTimeAsync(200);
+      expect(armVoiceReply).toHaveBeenCalledOnce();
+    });
   });
 });

@@ -162,8 +162,11 @@ export function voiceCommandErrorFeedback(code: VoiceCommandErrorCode): string {
   return "The voice conversation request failed. Try again.";
 }
 
-/** One decision the page takes from the latest conversation and capture state. */
-export type VoiceTurnAction = "none" | "submit" | "resume" | "end";
+/**
+ * One decision the page takes from the latest conversation and capture state. `too_long` is a finished turn whose
+ * transcript is over the draft limit: it cannot be sent, and resuming would replace it, so the session ends.
+ */
+export type VoiceTurnAction = "none" | "submit" | "resume" | "end" | "too_long";
 
 /** Inputs for the pure conversation turn decision. */
 export type VoiceTurnInput = {
@@ -183,7 +186,7 @@ export type VoiceTurnInput = {
   resumeRequested: boolean;
 };
 
-/** Returns the ordered final transcript of the current capture, or null when none is ready. */
+/** Returns the capture's ordered final transcript, or null when none is ready or it is over the draft limit. */
 export function voiceTurnTranscript(status: MicrophoneStatus): string | null {
   const draft = buildTranscriptComposerDraft("", status);
   return draft.ok ? draft.draft : null;
@@ -193,15 +196,18 @@ export function voiceTurnTranscript(status: MicrophoneStatus): string | null {
  * Decides the single conversation action for the current state.
  *
  * Submission needs a closed capture with a ready final transcript, because the native reply can only be armed
- * after the turn's capture ends. Resuming needs a drained reply, a turn that closed without a usable transcript, or
- * a session that lost its turn before a reply was dispatched, and never runs while native input or a generation is
- * still busy. A listening session whose capture failed ends, because reopening a failed device would only fail again.
+ * after the turn's capture ends. A ready transcript over the draft limit is `too_long`: it can be neither sent nor
+ * resumed over, because the next capture would replace it. Resuming needs a drained reply, a turn that closed
+ * without a usable transcript, or a session that lost its turn before a reply was dispatched, and never runs while
+ * native input or a generation is still busy. A listening session whose capture failed ends, because reopening a
+ * failed device would only fail again.
  */
 export function voiceTurnAction(input: VoiceTurnInput): VoiceTurnAction {
   if (!input.active) return "none";
   if (input.busy || input.capturing) return "none";
   if (input.phase === "listening" && !input.turnSubmitted && input.microphone.phase === "error") return "end";
   if (!input.turnSubmitted && voiceTurnTranscript(input.microphone) !== null) return "submit";
+  if (!input.turnSubmitted && transcriptOverDraftLimit(input.microphone)) return "too_long";
   // Never reopen capture while the reply is still speaking: that would cut the last chunks off and let Bottie speak
   // into its own microphone. The reply drains on its own and the next poll re-evaluates.
   if (!speechSettled(input.speechProgress)) return "none";
@@ -221,6 +227,12 @@ export function voiceTurnAction(input: VoiceTurnInput): VoiceTurnAction {
     return "resume";
   }
   return "none";
+}
+
+/** Whether the capture holds a ready final transcript that is too long to become a draft. */
+function transcriptOverDraftLimit(status: MicrophoneStatus): boolean {
+  const draft = buildTranscriptComposerDraft("", status);
+  return !draft.ok && draft.reason === "limit_exceeded";
 }
 
 /** Whether the capture closed and its final recognition finished, successfully or not. */
