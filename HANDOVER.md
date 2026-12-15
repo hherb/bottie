@@ -33,9 +33,9 @@ Last verified: 2026-12-15 (branch `fix/issues-302-303-247-voice-feedback`).
 
 ## Audit fixes done
 
-2026-12-15 (#302, #303, #247, PR #304): the reason a voice conversation ended now stays on screen.
-`MicrophoneControl` shows it below the microphone line once no session is active, and also shows the error of a conversation that could not
-start, which was invisible too. `VoiceTurnState.clearEndedFeedback` drops it on the next capture, discard,
+2026-12-15 (#302, #303, #247, PR #304): the reason a voice conversation ended now stays on screen. `MicrophoneControl`
+shows it below the microphone line once no session is active, and also shows the error of a conversation that could
+not start, which was invisible too. `VoiceTurnState.clearEndedFeedback` drops it on the next capture, discard,
 correction, sent message or new chat; the "Transcript added" line now clears on the last two as well. If a failed turn
 cannot resume, the resume error is the reason shown. An over-limit turn waits for a reply that is still speaking
 before it ends the session, since ending stops playback. Silero inference failures now reach
@@ -52,11 +52,11 @@ multi-frame `PcmQueue` downsampling, the real 200 ms voice poll and the `voiceRe
 ignored test that runs the real Silero model on `docs/voice-mode-parts/samples/kokoro-fp32-short.wav` to pin
 whisper.cpp's centisecond unit. `EndPointer` derives run confirmation instead of storing it. Splits by verbatim moves,
 apart from two clippy fixes in the moved code: `speech/streaming.rs` (983 → 290, plus `streaming/text.rs` for the pure
-text shaping and `streaming/tests.rs`), `microphone/endpointing.rs` (670 → 306) and `speech/audio_owner.rs` (558 →
-488) moved their tests into child `tests.rs` files. Kept on purpose (agreed with the user): the 32 KiB streamed-reply
-cap still counts raw provider bytes, code included. `push_delta`'s raw cap is what bounds the channel to the speech
-worker. The default 8,192-token output limit is about the same size as the cap, so only a reply near that limit
-reaches it.
+text shaping and `streaming/tests.rs`), `microphone/endpointing.rs` (670 → 306) and `speech/audio_owner.rs`
+(558 → 488) moved their tests into child `tests.rs` files. Kept on purpose (agreed with the user): the 32 KiB
+streamed-reply cap still counts raw provider bytes, code included. `push_delta`'s raw cap is what bounds the channel
+to the speech worker. The default 8,192-token output limit is about the same size as the cap, so only a reply near
+that limit reaches it.
 
 2026-12-10 (PR #300): `lib.rs` (1242 → 464 lines) was split by verbatim moves, with no behaviour change. It keeps
 the module list, `AppState`, `app_info`, `get_diagnostics` and `run()`. The Tauri commands moved to
