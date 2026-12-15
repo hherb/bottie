@@ -4,7 +4,7 @@ This roadmap favors complete vertical slices over building every backend subsyst
 
 ## Current focus (2026-12-15)
 
-- PRs up to #301 are merged.
+- PRs up to #301 are merged. In review: PR #304 (voice: #302, #303, #247).
 - `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: the
   follow-up audit listed in `FIX_BOTTIE.md`.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime

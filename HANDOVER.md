@@ -4,7 +4,8 @@ Last verified: 2026-12-15 (branch `fix/issues-302-303-247-voice-feedback`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-15, PRs up to #301 are merged. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-15, PRs up to #301 are merged and PR #304 (#302, #303, #247) is in
+   review. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -32,8 +33,8 @@ Last verified: 2026-12-15 (branch `fix/issues-302-303-247-voice-feedback`).
 
 ## Audit fixes done
 
-2026-12-15 (#302, #303, #247): the reason a voice conversation ended now stays on screen. `MicrophoneControl` shows
-it below the microphone line once no session is active, and also shows the error of a conversation that could not
+2026-12-15 (#302, #303, #247, PR #304): the reason a voice conversation ended now stays on screen.
+`MicrophoneControl` shows it below the microphone line once no session is active, and also shows the error of a conversation that could not
 start, which was invisible too. `VoiceTurnState.clearEndedFeedback` drops it on the next capture, discard,
 correction, sent message or new chat; the "Transcript added" line now clears on the last two as well. If a failed turn
 cannot resume, the resume error is the reason shown. An over-limit turn waits for a reply that is still speaking
@@ -55,7 +56,7 @@ text shaping and `streaming/tests.rs`), `microphone/endpointing.rs` (670 → 306
 488) moved their tests into child `tests.rs` files. Kept on purpose (agreed with the user): the 32 KiB streamed-reply
 cap still counts raw provider bytes, code included. `push_delta`'s raw cap is what bounds the channel to the speech
 worker. The default 8,192-token output limit is about the same size as the cap, so only a reply near that limit
-reaches it. Minor test hardening left over is in #303.
+reaches it.
 
 2026-12-10 (PR #300): `lib.rs` (1242 → 464 lines) was split by verbatim moves, with no behaviour change. It keeps
 the module list, `AppState`, `app_info`, `get_diagnostics` and `run()`. The Tauri commands moved to
@@ -241,9 +242,9 @@ the PRs, `FIX_BOTTIE.md` status lines and git history.
 ## Validation (2026-12-15)
 
 - Rust: `cargo test` passes 1009 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
-  and transport suites. The ignored live Silero and Whisper tests pass (`cargo test --lib -- --ignored live_silero
-  live_pinned_model_loads`). `cargo fmt` is clean. `cargo clippy --all-targets` prints 68 `warning:` lines (style
-  lints, none new).
+  and transport suites. The ignored live Silero and Whisper tests pass
+  (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
+  `cargo clippy --all-targets` prints 68 `warning:` lines (style lints, none new).
 - Over 500 lines: 11 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
   (562), `storage.rs` (541), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
