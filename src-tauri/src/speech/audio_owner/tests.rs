@@ -74,11 +74,12 @@ fn latency_is_reported_as_whole_milliseconds() {
 fn downsampling_pops_several_source_frames_per_device_frame() {
     // 40 kHz into 16 kHz steps 2.5 source frames per device frame, so one advance pops two or three frames.
     let mut queue = PcmQueue::new(8, 1, 40_000);
+    // Squares, not a ramp: a queue that popped one frame per advance would land on different values.
     queue
-        .push_interleaved(&[0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
+        .push_interleaved(&[0.0, 1.0, 4.0, 9.0, 16.0, 25.0])
         .unwrap();
     let mut frame = [0.0_f32; 1];
-    for expected in [0.0, 2.5, 5.0] {
+    for expected in [0.0, 6.5, 25.0] {
         assert!(queue.next_frame(16_000, &mut frame));
         assert_eq!(frame, [expected]);
     }

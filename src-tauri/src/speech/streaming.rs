@@ -20,7 +20,7 @@ use text::{Chunker, MAX_STREAM_TEXT_BYTES, SpeakableReducer};
 const IDLE_POLL_INTERVAL: Duration = Duration::from_millis(20);
 /// A synchronous sink that never becomes idle is treated as failed rather than waited on forever.
 const IDLE_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
-/// One bounded chunk (at most `NEXT_CHUNK_MAX_WORDS`) that is still playing after this long is treated as stuck.
+/// One bounded chunk (at most `text::NEXT_CHUNK_MAX_WORDS`) that is still playing after this long is treated as stuck.
 const CHUNK_PLAYBACK_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Path-free progress vocabulary for one streamed reply.

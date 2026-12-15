@@ -186,7 +186,7 @@ export type VoiceTurnInput = {
   resumeRequested: boolean;
 };
 
-/** Returns the ordered final transcript of the current capture, or null when none is ready. */
+/** Returns the capture's ordered final transcript, or null when none is ready or it is over the draft limit. */
 export function voiceTurnTranscript(status: MicrophoneStatus): string | null {
   const draft = buildTranscriptComposerDraft("", status);
   return draft.ok ? draft.draft : null;
@@ -196,9 +196,11 @@ export function voiceTurnTranscript(status: MicrophoneStatus): string | null {
  * Decides the single conversation action for the current state.
  *
  * Submission needs a closed capture with a ready final transcript, because the native reply can only be armed
- * after the turn's capture ends. Resuming needs a drained reply, a turn that closed without a usable transcript, or
- * a session that lost its turn before a reply was dispatched, and never runs while native input or a generation is
- * still busy. A listening session whose capture failed ends, because reopening a failed device would only fail again.
+ * after the turn's capture ends. A ready transcript over the draft limit is `too_long`: it can be neither sent nor
+ * resumed over, because the next capture would replace it. Resuming needs a drained reply, a turn that closed
+ * without a usable transcript, or a session that lost its turn before a reply was dispatched, and never runs while
+ * native input or a generation is still busy. A listening session whose capture failed ends, because reopening a
+ * failed device would only fail again.
  */
 export function voiceTurnAction(input: VoiceTurnInput): VoiceTurnAction {
   if (!input.active) return "none";

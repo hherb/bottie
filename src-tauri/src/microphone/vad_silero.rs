@@ -288,6 +288,7 @@ mod tests {
             "{window:?}"
         );
         let speech_end = lead_ms + speech_ms;
+        // The fixture trails off into silence before the file ends, so the end tolerance leans early.
         assert!(
             (speech_end - 1_000..=speech_end + 400).contains(&window.end_ms),
             "{window:?}, speech ends at {speech_end} ms"

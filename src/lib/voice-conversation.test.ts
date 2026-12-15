@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { MicrophoneStatus } from "$lib/microphone";
+import { MAX_COMPOSER_DRAFT_BYTES, type MicrophoneStatus } from "$lib/microphone";
 import {
   INITIAL_VOICE_CONVERSATION_STATUS,
   voiceCaptureActivityFeedback,
@@ -248,6 +248,14 @@ describe("voice turn decision", () => {
     expect(voiceTurnAction(turnInput({ microphone: tooLong }))).toBe("too_long");
     expect(voiceTurnAction(turnInput({ microphone: tooLong, busy: true }))).toBe("none");
     expect(voiceTurnAction(turnInput({ microphone: tooLong, turnSubmitted: true, phase: "speaking" }))).toBe("none");
+    // The limit counts UTF-8 bytes and is inclusive: exactly 32 KiB still sends, one byte more does not.
+    const turn = (text: string): MicrophoneStatus => ({
+      ...CAPTURED_TRANSCRIPT,
+      transcriptSegments: [{ text, startMs: 0, endMs: 1_000, isFinal: true, isCorrected: false }],
+    });
+    const atLimit = "é".repeat(MAX_COMPOSER_DRAFT_BYTES / 2);
+    expect(voiceTurnAction(turnInput({ microphone: turn(atLimit) }))).toBe("submit");
+    expect(voiceTurnAction(turnInput({ microphone: turn(`${atLimit}a`) }))).toBe("too_long");
   });
 
   it("ends a listening session whose capture failed instead of reopening it", () => {

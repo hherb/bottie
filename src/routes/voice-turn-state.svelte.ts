@@ -93,8 +93,11 @@ export class VoiceTurnState {
       if (action === "resume") await this.resumeVoiceListening();
       else if (action === "submit") await this.submitVoiceTurn();
       else if (action === "too_long") {
-        // Ending stops capture but keeps this transcript visible; resuming would start a new capture over it.
+        // The capture is already closed. Ending keeps its transcript visible; resuming would start a new capture
+        // over it. Voice feedback is hidden once the session ends, so the copy attempt (which fails on the same
+        // limit) is what leaves the reason on screen.
         this.feedback = "This voice turn is over the 32 KiB text limit, so it was not sent. Its transcript was kept.";
+        this.page.useMicrophoneTranscriptAsText();
         await this.page.voice.end();
       } else if (action === "end") {
         // The conversation view replaces the microphone's own error line, so the failure is carried into voice feedback.

@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 
-/// Total speakable text one session will accept before failing closed.
+/// Total raw provider text (unspoken code included) one session will accept before failing closed.
 pub(super) const MAX_STREAM_TEXT_BYTES: usize = 32 * 1_024;
 /// A first chunk prefers a complete short sentence, so the voice starts on natural prosody.
 const FIRST_SENTENCE_MAX_WORDS: usize = 12;

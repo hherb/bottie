@@ -458,3 +458,27 @@ fn first_speech_at_is_the_start_of_the_first_confirmed_run() {
     pointer.arm();
     assert_eq!(pointer.first_speech_at(), None);
 }
+
+#[test]
+fn a_run_confirms_at_exactly_min_speech_and_not_before() {
+    let base = clock();
+    let mut pointer = armed_pointer();
+    // Three 20 ms frames span 40 ms, under the 60 ms onset.
+    for milliseconds in [0, 20, 40] {
+        pointer.on_activity(at(base, milliseconds), VoiceActivity::Speech);
+    }
+    assert_eq!(pointer.first_speech_at(), None);
+    pointer.on_activity(at(base, 60), VoiceActivity::Speech);
+    assert_eq!(pointer.first_speech_at(), Some(base));
+}
+
+#[test]
+fn arming_mid_run_does_not_carry_the_run_into_the_new_turn() {
+    let base = clock();
+    let mut pointer = armed_pointer();
+    confirm_speech(&mut pointer, base);
+    pointer.arm();
+    // The run start is the only confirmation state, so a stale one would confirm this first frame at once.
+    pointer.on_activity(at(base, 80), VoiceActivity::Speech);
+    assert_eq!(pointer.first_speech_at(), None);
+}

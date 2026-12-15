@@ -6,8 +6,8 @@ This roadmap favors complete vertical slices over building every backend subsyst
 
 - PRs up to #300 are merged. In review: PR #301 (#240, voice test gaps, an over-limit voice turn kept, and the
   `streaming.rs`, `endpointing.rs` and `audio_owner.rs` splits).
-- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #247, then the
-  follow-up audit listed in `FIX_BOTTIE.md`.
+- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: #247, #302, #303, then
+  the follow-up audit listed in `FIX_BOTTIE.md`.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime
   image and closure evidence (8.4) predate it, so rebuild and re-pin both before relying on them.
 
@@ -248,7 +248,8 @@ natural speech chunks queued without inter-chunk gaps (8737bd3, 4a7c442) and an 
 - [x] Silero load failures reported and retried (#238); dropped VAD frames counted on the frame clock (#239);
 - [x] phase-0 review test gaps closed; a voice turn over the draft limit ends the session and is kept (#240);
 - [ ] open follow-ups: #237 (stream recovery reports success; needs a real device), #247 (Silero inference
-      failures and dropped VAD frames not surfaced).
+      failures and dropped VAD frames not surfaced), #302 (voice turn feedback is hidden once the session ends),
+      #303 (minor test hardening).
 
 ### Optional neural speech evaluation — MOSS-TTS-Nano
 
