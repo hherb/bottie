@@ -15,12 +15,13 @@ export type VoiceTurnHost = Pick<
   | "prompt"
   | "sendMessage"
   | "useMicrophoneTranscriptAsText"
+  | "microphoneTranscriptDraftError"
   | "clearMicrophoneTranscriptDraftFeedback"
 >;
 
 /** Turns the conversation session's status changes into one send or resume decision at a time. */
 export class VoiceTurnState {
-  /** Bounded orchestration guidance for a voice turn the page could not submit. */
+  /** Why a voice turn could not continue; stays on screen after the session ends, until it is stale. */
   feedback = $state("");
   /** Set once the current conversation turn's transcript entered the ordinary send path. */
   private voiceTurnSubmitted = false;
@@ -40,6 +41,12 @@ export class VoiceTurnState {
     this.voiceResumeRequested = false;
     await this.page.voice.start();
     await this.page.microphone.refresh();
+  }
+  /** Drops what an ended or refused session left on screen; an active session still owns its feedback. */
+  clearEndedFeedback(): void {
+    if (this.page.voice.status.active) return;
+    this.feedback = "";
+    this.page.voice.error = null;
   }
   /** Ends the hands-free conversation and releases native capture. */
   async end(): Promise<void> {
@@ -94,13 +101,12 @@ export class VoiceTurnState {
       else if (action === "submit") await this.submitVoiceTurn();
       else if (action === "too_long") {
         // The capture is already closed. Ending keeps its transcript visible; resuming would start a new capture
-        // over it. Voice feedback is hidden once the session ends, so the copy attempt (which fails on the same
-        // limit) is what leaves the reason on screen.
+        // over it.
         this.feedback = "This voice turn is over the 32 KiB text limit, so it was not sent. Its transcript was kept.";
-        this.page.useMicrophoneTranscriptAsText();
         await this.page.voice.end();
       } else if (action === "end") {
-        // The conversation view replaces the microphone's own error line, so the failure is carried into voice feedback.
+        // The conversation view replaces the microphone's own error line, so a failed capture or recognition is
+        // carried into voice feedback.
         this.feedback = microphoneFeedback(this.page.microphone.status);
         await this.page.voice.end();
       }
@@ -127,16 +133,14 @@ export class VoiceTurnState {
     const transcript = voiceTurnTranscript(this.page.microphone.status);
     if (transcript === null) return;
     if (!this.page.canSend) {
-      this.feedback =
-        "A voice turn needs a reachable provider and a selected model. The transcript stays in your draft.";
-      this.page.useMicrophoneTranscriptAsText();
-      await this.page.voice.end();
+      await this.endWithDraftCopy(
+        "A voice turn needs a reachable provider and a selected model.",
+        " The transcript stays in your draft.",
+      );
       return;
     }
     if (this.page.prompt.trim().length > 0) {
-      this.feedback = "Finish or clear your draft first · the voice turn was copied into it.";
-      this.page.useMicrophoneTranscriptAsText();
-      await this.page.voice.end();
+      await this.endWithDraftCopy("Finish or clear your draft first", " · the voice turn was copied into it.");
       return;
     }
     this.voiceTurnSubmitted = true;
@@ -157,13 +161,20 @@ export class VoiceTurnState {
     // The transcript is already the draft, so ending is the only recovery that cannot duplicate it.
     await this.page.voice.end();
   }
+  /** Ends over a turn that cannot be sent; `copied` is only claimed if the draft took it. */
+  private async endWithDraftCopy(reason: string, copied: string): Promise<void> {
+    this.page.useMicrophoneTranscriptAsText();
+    this.feedback = this.page.microphoneTranscriptDraftError ? reason : reason + copied;
+    await this.page.voice.end();
+  }
   /** Returns to listening when possible, otherwise ends the session so no dead microphone stays armed. */
   private async recoverVoiceTurn(): Promise<void> {
     this.voiceTurnSubmitted = false;
     if (!this.page.voice.status.active) return;
     // Both recovery commands clear the store's error, so keep the reason the turn failed visible.
-    const reason = this.page.voice.error;
+    const turnError = this.page.voice.error;
     if (await this.page.voice.resume()) return;
+    const reason = turnError ?? this.page.voice.error;
     await this.page.voice.end();
     if (reason !== null && this.feedback === "") this.feedback = reason;
   }

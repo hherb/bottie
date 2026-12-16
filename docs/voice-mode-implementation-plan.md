@@ -4,19 +4,19 @@ Written 2026-11-01 against commit `118dea43` (2026-10-31). This turns
 [`voice-mode-evaluation.md`](voice-mode-evaluation.md) and the measured engine decision in
 [`voice-mode-parts/tts-head-to-head.md`](voice-mode-parts/tts-head-to-head.md) into work against the modules Bottie has today.
 
-Status: phase 0 is implemented and manually accepted on macOS; phase 1 is structurally complete (`2bbc41e`, `71aab0f`, `901c11f`, real unplug exercise outstanding); phase 2's detection work is complete except the live Silero release gate (`93c69bf`, `314fc0a`, `81b30bf`). Phases 3–5 remain future work. The engine and endpointing decisions are made; the open questions are engineering
+Status: phase 0 is implemented and manually accepted on macOS; phase 1 is structurally complete (`2bbc41e`, `71aab0f`, `901c11f`, real unplug exercise outstanding); phase 2's detection work is complete (`93c69bf`, `314fc0a`, `81b30bf`, live Silero release gate `6956041`). Phases 3–5 remain future work. The engine and endpointing decisions are made; the open questions are engineering
 and are listed per phase.
 
 ## 0. Phase map
 
-| Phase | Ships | Engine/deps | Blocked on |
-| --- | --- | --- | --- |
-| **0** | Hands-free half-duplex conversation: explicit **Start conversation**, automatic end-of-turn, transcript auto-submitted, reply spoken sentence-by-sentence while it streams, explicit **Interrupt** | none — existing OS/Nano speech backends | nothing; the pure primitives are already on `feat/voice-mode-phase0`, wiring is next |
-| 1 | Audio owner hardening: one long-lived output owner, resampling, duplex ring buffer, device-change recovery, measured output latency | `rubato`, `ringbuf` | phase 0 |
-| 2 | Endpointing upgrade: Silero VAD via `whisper-rs`'s `WhisperVadContext`, 1,000 ms ASR interval, optional `ggml-base-q5_1` | none (new pinned assets) | phase 0; asset contract |
-| 3 | Supertonic 3 engine: fp32 weights (owner-approved voice) through `sherpa-onnx`, clause chunker, first-audible target | `sherpa-onnx` + pinned weights | phase 1 for the PCM-owning path; packaging review |
-| 4 | Echo cancellation + voice barge-in | per-platform AEC | phase 3; per-platform measurement |
-| 5 | Wakeword ("hey bottie", opt-in, armed session) | `tract-onnx`/`ort` + a Bottie-trained classifier | licence-clean front-end provenance |
+| Phase | Ships                                                                                                                                                                                              | Engine/deps                                      | Blocked on                                                                           |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| **0** | Hands-free half-duplex conversation: explicit **Start conversation**, automatic end-of-turn, transcript auto-submitted, reply spoken sentence-by-sentence while it streams, explicit **Interrupt** | none — existing OS/Nano speech backends          | nothing; the pure primitives are already on `feat/voice-mode-phase0`, wiring is next |
+| 1     | Audio owner hardening: one long-lived output owner, resampling, duplex ring buffer, device-change recovery, measured output latency                                                                | `rubato`, `ringbuf`                              | phase 0                                                                              |
+| 2     | Endpointing upgrade: Silero VAD via `whisper-rs`'s `WhisperVadContext`, 1,000 ms ASR interval, optional `ggml-base-q5_1`                                                                           | none (new pinned assets)                         | phase 0; asset contract                                                              |
+| 3     | Supertonic 3 engine: fp32 weights (owner-approved voice) through `sherpa-onnx`, clause chunker, first-audible target                                                                               | `sherpa-onnx` + pinned weights                   | phase 1 for the PCM-owning path; packaging review                                    |
+| 4     | Echo cancellation + voice barge-in                                                                                                                                                                 | per-platform AEC                                 | phase 3; per-platform measurement                                                    |
+| 5     | Wakeword ("hey bottie", opt-in, armed session)                                                                                                                                                     | `tract-onnx`/`ort` + a Bottie-trained classifier | licence-clean front-end provenance                                                   |
 
 Phase 0 is the whole deliverable for "better voice mode" in the common case: it removes both clicks and starts speech
 before the reply finishes, with no new dependency and no new download. Phases 2–3 make it faster and better; phase 4
@@ -55,7 +55,7 @@ Two facts force prerequisites:
 
 1. **Chunked playback is blocked by the backend's interrupt semantics, not by the controller lock** (corrected
    2026-11-01 after reading the pinned crates). `tts` 0.26.3's `speak(text, interrupt: bool)` is non-blocking and the
-   bool means *interrupt*, not *block*; the controller lock is held only for the dispatch, so `stop` already reaches
+   bool means _interrupt_, not _block_; the controller lock is held only for the dispatch, so `stop` already reaches
    `engine.stop()` during OS playback. What breaks streaming is that `SystemSpeechBackend` hardcodes
    `speak(text, true)` — every chunk would cut off the previous one — and `NanoBackend::speak` returns
    `PlaybackFailed` while its progress is not `Idle`, so Nano cannot queue a second chunk at all. The phase-0 fix is
@@ -63,8 +63,8 @@ Two facts force prerequisites:
    `speech/streaming.rs`), not an actor refactor. Reactor-shaped engine ownership remains a later option if
    per-chunk idle polling proves too slow; the measured cost is one 20 ms poll gap between chunks at worst.
 2. **The capture/playback interlock is the anti-self-hearing guarantee.** `speak_text` fails with
-   `MicrophoneActive`; capture stops playback first. A hands-free session must relax device *exclusion* into a
-   *processing* gate — the input stream stays open, frames are dropped while Bottie speaks, and the gate lives in the
+   `MicrophoneActive`; capture stops playback first. A hands-free session must relax device _exclusion_ into a
+   _processing_ gate — the input stream stays open, frames are dropped while Bottie speaks, and the gate lives in the
    audio callback. A leaked frame means Bottie transcribes itself and loops, so this needs a test that asserts zero
    frame delivery while `Speaking`.
 
@@ -214,13 +214,13 @@ mode.
 
 The first real hands-free run did not work, and each failure became a committed fix rather than a tweak to the plan:
 
-| Symptom | Cause | Fix (commit) |
-| --- | --- | --- |
-| Capture opened at 48 kHz but every sample was zero; no TCC prompt; the app never appeared under Privacy & Security > Microphone | Hardened-runtime bundle signed without the microphone entitlement | `com.apple.security.device.audio-input` in `src-tauri/Entitlements.plist` (`313739f`) |
-| Real speech never ended a turn; the detector saw only silence | Fixed 0.02 speech RMS was far above the built-in mic's frame RMS | Adaptive noise-floor thresholds: `max(0.003, 3×floor)` onset, `max(0.0018, 1.8×floor)` release (`988c3d2`) |
-| Replies spoke only their first short chunk | The generation sink dropped the speech session at reply end, interrupting queued chunks; resume then stopped playback to reopen the mic | Keep the finished session draining; `speech_active` refuses capture until playback settles (`3505d8b`) |
-| Turn completed but was never submitted | The composer's microphone store stopped polling when native capture closed, so it never saw the final transcript | Refresh native status before each turn decision; keep polling aligned with activity; wait for speech to settle before resuming (`0f44c4d`) |
-| Composer card grew and shrank during a turn | Voice status rendered one to four conditional paragraphs | Fixed two-line status slot, ellipsized detail line (`e166a11`) |
+| Symptom                                                                                                                         | Cause                                                                                                                                   | Fix (commit)                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Capture opened at 48 kHz but every sample was zero; no TCC prompt; the app never appeared under Privacy & Security > Microphone | Hardened-runtime bundle signed without the microphone entitlement                                                                       | `com.apple.security.device.audio-input` in `src-tauri/Entitlements.plist` (`313739f`)                                                      |
+| Real speech never ended a turn; the detector saw only silence                                                                   | Fixed 0.02 speech RMS was far above the built-in mic's frame RMS                                                                        | Adaptive noise-floor thresholds: `max(0.003, 3×floor)` onset, `max(0.0018, 1.8×floor)` release (`988c3d2`)                                 |
+| Replies spoke only their first short chunk                                                                                      | The generation sink dropped the speech session at reply end, interrupting queued chunks; resume then stopped playback to reopen the mic | Keep the finished session draining; `speech_active` refuses capture until playback settles (`3505d8b`)                                     |
+| Turn completed but was never submitted                                                                                          | The composer's microphone store stopped polling when native capture closed, so it never saw the final transcript                        | Refresh native status before each turn decision; keep polling aligned with activity; wait for speech to settle before resuming (`0f44c4d`) |
+| Composer card grew and shrank during a turn                                                                                     | Voice status rendered one to four conditional paragraphs                                                                                | Fixed two-line status slot, ellipsized detail line (`e166a11`)                                                                             |
 
 Two consequences worth carrying into later phases: packaged macOS builds **must** ship the audio-input entitlement (the
 same class of bug would have hit push-to-talk in any release), and the "listening" UI cannot be driven by the
@@ -274,8 +274,7 @@ Done:
 
 Remaining:
 
-- Wire Silero as the *release gate* in the live endpointer (currently the energy VAD still decides frame activity; Silero
-  only gates recognizer snapshots). This is the one remaining detection item.
+- Live Silero _release gate_ in the endpointer: done (`6956041`) — it still needs a real-device run.
 - Optional `ggml-base-q5_1` checkpoint behind the same contract — deferred until the accuracy/offline trade-off is
   measured on this host rather than guessed.
 - Onset anchor: done (`81b30bf`) — the first conversation partial follows the first confirmed speech frame.
@@ -329,39 +328,39 @@ fp32 weights** so the provenance chain and the Open RAIL-M notices are unambiguo
 
 ## 7. Work breakdown and sequencing
 
-| # | Task | Depends on | Size |
-| --- | --- | --- | --- |
-| 0.1 | ~~`SpeakableReducer`, `Chunker`, `StreamingSpeechSession` + fake-sink tests~~ — done 2026-11-01 (`6cc386b`, `4783c11`) | — | M |
-| 0.2 | ~~`EndPointer` + unit tests + capture auto-stop + status fields~~ — done 2026-11-01 (`6cc386b`, `2e1b769`) | 0.1 | M |
-| 0.3 | ~~`impl SpeechSink for SpeechController`, `ChannelSink` speech tap, `voice::VoiceSpeech`, generation wiring, `Arc` controller in `AppState`~~ — done 2026-11-01 (`4aeb0eb`) | 0.1 | M |
-| 0.4 | ~~`VoiceConversationController` + commands + admission/ordering rules~~ — done 2026-11-01 (`dde1ef4`); frontend is 0.5 | 0.2, 0.3 | M |
-| 0.5 | ~~Frontend store + controls + auto-submit + interrupt~~ — done 2026-11-01 (`d4c6e67`, `83c5252`) | 0.4 | M |
-| 0.6 | ~~Acceptance run~~ — manual five-turn run completed 2026-11-02; five fixes landed (`313739f`…`e166a11`); latency was observed as acceptable but not instrumented | 0.5 | S |
-| 1.1 | ~~Audio owner (queue, resample, device recovery, rendered reference)~~ — done `2bbc41e`/`901c11f`; real unplug exercise outstanding | 0.6 | L |
-| 2.1 | ~~Silero VAD recognizer gate, cadence and onset anchor~~ — done `314fc0a`/`81b30bf`; live release gate remains | 0.6 | M |
-| 2.2 | Optional base-q5_1 checkpoint option — deferred pending measurement | 2.1 | S |
-| 3.1 | Supertonic weight contract + first-party conversion + golden tests | 1.1 | M |
-| 3.2 | `sherpa-onnx` integration, packaging pin, Tauri dylib bundling/codesign | 3.1 | L |
-| 3.3 | End-to-end first-audible measurement + tuning | 3.2 | S |
-| 4.x | AEC per platform | 3.3 | L (per platform) |
-| 5.x | Wakeword provenance + training + integration | 3.3 (scoring gate) | L |
+| #   | Task                                                                                                                                                                        | Depends on         | Size             |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ---------------- |
+| 0.1 | ~~`SpeakableReducer`, `Chunker`, `StreamingSpeechSession` + fake-sink tests~~ — done 2026-11-01 (`6cc386b`, `4783c11`)                                                      | —                  | M                |
+| 0.2 | ~~`EndPointer` + unit tests + capture auto-stop + status fields~~ — done 2026-11-01 (`6cc386b`, `2e1b769`)                                                                  | 0.1                | M                |
+| 0.3 | ~~`impl SpeechSink for SpeechController`, `ChannelSink` speech tap, `voice::VoiceSpeech`, generation wiring, `Arc` controller in `AppState`~~ — done 2026-11-01 (`4aeb0eb`) | 0.1                | M                |
+| 0.4 | ~~`VoiceConversationController` + commands + admission/ordering rules~~ — done 2026-11-01 (`dde1ef4`); frontend is 0.5                                                      | 0.2, 0.3           | M                |
+| 0.5 | ~~Frontend store + controls + auto-submit + interrupt~~ — done 2026-11-01 (`d4c6e67`, `83c5252`)                                                                            | 0.4                | M                |
+| 0.6 | ~~Acceptance run~~ — manual five-turn run completed 2026-11-02; five fixes landed (`313739f`…`e166a11`); latency was observed as acceptable but not instrumented            | 0.5                | S                |
+| 1.1 | ~~Audio owner (queue, resample, device recovery, rendered reference)~~ — done `2bbc41e`/`901c11f`; real unplug exercise outstanding                                         | 0.6                | L                |
+| 2.1 | ~~Silero VAD recognizer gate, cadence and onset anchor~~ — done `314fc0a`/`81b30bf`; live release gate done `6956041`                                                       | 0.6                | M                |
+| 2.2 | Optional base-q5_1 checkpoint option — deferred pending measurement                                                                                                         | 2.1                | S                |
+| 3.1 | Supertonic weight contract + first-party conversion + golden tests                                                                                                          | 1.1                | M                |
+| 3.2 | `sherpa-onnx` integration, packaging pin, Tauri dylib bundling/codesign                                                                                                     | 3.1                | L                |
+| 3.3 | End-to-end first-audible measurement + tuning                                                                                                                               | 3.2                | S                |
+| 4.x | AEC per platform                                                                                                                                                            | 3.3                | L (per platform) |
+| 5.x | Wakeword provenance + training + integration                                                                                                                                | 3.3 (scoring gate) | L                |
 
 Sizes are relative (S ≤ a day, M ≈ 2–4 days, L ≈ 1–2 weeks) for one engineer; 0.1–0.6 is the phase-0 slice.
 
 ## 8. Risks
 
-| Risk | Where it bites | Mitigation |
-| --- | --- | --- |
-| Per-chunk idle polling inserts a gap between chunks | 0.3 playback | one 20 ms poll at worst in phase 0; phase 1's audio owner removes the gap, and a queueing `speak_followup` is the fallback |
-| Chunked playback cuts off the previous chunk | 0.3 | session waits for idle before each chunk; OS backend's interrupt semantics never see two chunks in flight |
-| Mic-gate leak transcribes Bottie's own speech | 0.4/0.6 | gate inside the audio callback, zero-delivery test, UI states the mic is muted |
-| Provider token rate makes "first sentence" slow | 0.3/0.6 | measure end-to-end; first chunk is a short clause, so a slow provider only delays that clause |
-| `sherpa-onnx-sys` build-time native download is a supply-chain hole | 3.2 | pin the archive digest or vendor it; codesign the bundled dylib; verify on all four targets |
-| Open RAIL obligations missed | 3.1 | own the conversion, ship the RAIL text + Attachment A, add the machine-generated disclaimer |
-| Seed default is random | 3.1 tests/regressions | pin `extra["seed"]` in every test, cache key, and A/B |
-| Endpointing cuts hesitant speakers | 2.1 | tune on recorded turns; hard cap; semantic stage as a later refinement |
-| Windows has no AEC | 4.x | per-platform capability matrix; keypress interrupt on Windows |
-| 60 s/32 MiB capture bound interacts with long turns | 0.2 | endpoint before bounds, keep the existing limit and surface it, do not raise it silently |
+| Risk                                                                | Where it bites        | Mitigation                                                                                                                 |
+| ------------------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Per-chunk idle polling inserts a gap between chunks                 | 0.3 playback          | one 20 ms poll at worst in phase 0; phase 1's audio owner removes the gap, and a queueing `speak_followup` is the fallback |
+| Chunked playback cuts off the previous chunk                        | 0.3                   | session waits for idle before each chunk; OS backend's interrupt semantics never see two chunks in flight                  |
+| Mic-gate leak transcribes Bottie's own speech                       | 0.4/0.6               | gate inside the audio callback, zero-delivery test, UI states the mic is muted                                             |
+| Provider token rate makes "first sentence" slow                     | 0.3/0.6               | measure end-to-end; first chunk is a short clause, so a slow provider only delays that clause                              |
+| `sherpa-onnx-sys` build-time native download is a supply-chain hole | 3.2                   | pin the archive digest or vendor it; codesign the bundled dylib; verify on all four targets                                |
+| Open RAIL obligations missed                                        | 3.1                   | own the conversion, ship the RAIL text + Attachment A, add the machine-generated disclaimer                                |
+| Seed default is random                                              | 3.1 tests/regressions | pin `extra["seed"]` in every test, cache key, and A/B                                                                      |
+| Endpointing cuts hesitant speakers                                  | 2.1                   | tune on recorded turns; hard cap; semantic stage as a later refinement                                                     |
+| Windows has no AEC                                                  | 4.x                   | per-platform capability matrix; keypress interrupt on Windows                                                              |
+| 60 s/32 MiB capture bound interacts with long turns                 | 0.2                   | endpoint before bounds, keep the existing limit and surface it, do not raise it silently                                   |
 
 ## 9. Non-goals for phase 0
 

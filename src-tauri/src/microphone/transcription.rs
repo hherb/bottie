@@ -17,7 +17,7 @@ use whisper_rs::{
 use super::{
     CaptureState, VoiceActivity, VoiceSegment, lock,
     pinned_assets::prepare_pinned_model,
-    vad_silero::{LoadPerCapture, SileroVad, lock_vad, speech_sample_bounds},
+    vad_silero::{LoadPerCapture, SileroVad, SpeechWindow, lock_vad, speech_sample_bounds},
 };
 
 /// Push-to-talk keeps the original cadence; the text is only used after the user stops capture.
@@ -204,29 +204,29 @@ impl WhisperTranscriber {
         lock_vad(&self.vad).ensure(capture_id, || SileroVad::load(&self.cache_dir))
     }
 
+    /// Recognizes one snapshot. `report_vad` receives the result of the Silero inference, if one ran.
     fn transcribe(
         &self,
         job: &TranscriptionJob,
+        report_vad: impl FnOnce(Result<(), TranscriptionErrorCode>),
     ) -> Result<Vec<RawTranscriptSegment>, TranscriptionErrorCode> {
         let audio = resample_linear(&job.samples, job.sample_rate_hz, TARGET_SAMPLE_RATE_HZ);
         // Silero decides whether this window contains speech at all and where it starts and ends, so a noisy or empty
         // snapshot becomes an honest empty transcript instead of a Whisper hallucination. Without its asset, or when its
         // inference fails, the whole snapshot is recognized: that keeps offline push-to-talk working and never turns a
         // VAD failure into "nothing was said".
-        let whole_snapshot = crate::microphone::vad_silero::SpeechWindow {
+        let whole_snapshot = SpeechWindow {
             start_ms: 0,
             end_ms: u64::try_from(audio.len())
                 .unwrap_or(u64::MAX)
                 .saturating_mul(1_000)
                 / u64::from(TARGET_SAMPLE_RATE_HZ),
         };
-        let window = match lock_vad(&self.vad)
+        let detected = lock_vad(&self.vad)
             .value()
-            .map(|vad| vad.speech_window(&audio))
-        {
-            Some(Ok(Some(window))) => window,
-            Some(Ok(None)) => return Ok(Vec::new()),
-            Some(Err(())) | None => whole_snapshot,
+            .map(|vad| vad.speech_window(&audio));
+        let Some(window) = recognition_window(detected, whole_snapshot, report_vad) else {
+            return Ok(Vec::new());
         };
         let Some((start_sample, end_sample)) =
             speech_sample_bounds(audio.len(), TARGET_SAMPLE_RATE_HZ, window)
@@ -278,8 +278,25 @@ fn process_job(
         lock(shared).recognizer_vad_error = load.err();
     }
     lock(shared).mark_transcribing(job.capture_id, job.generation);
-    let result = transcriber.transcribe(&job);
+    let result = transcriber.transcribe(&job, |outcome| {
+        lock(shared).recognizer_vad_error = outcome.err();
+    });
     lock(shared).apply_transcription(job.capture_id, job.generation, job.is_final, result);
+}
+
+/// Picks the part of a snapshot to recognize, or `None` when Silero heard no speech in it.
+///
+/// `detected` is `None` while Silero is not loaded; nothing is reported then, so the load failure stays visible.
+fn recognition_window(
+    detected: Option<Result<Option<SpeechWindow>, TranscriptionErrorCode>>,
+    whole_snapshot: SpeechWindow,
+    report_vad: impl FnOnce(Result<(), TranscriptionErrorCode>),
+) -> Option<SpeechWindow> {
+    let Some(detected) = detected else {
+        return Some(whole_snapshot);
+    };
+    report_vad(detected.map(|_| ()));
+    detected.unwrap_or(Some(whole_snapshot))
 }
 
 /// Applies strict text, count, ordering, and timing limits to untrusted recognizer output.
@@ -400,6 +417,32 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_silero_inference_recognizes_everything_and_is_reported() {
+        let whole = SpeechWindow {
+            start_ms: 0,
+            end_ms: 900,
+        };
+        let part = SpeechWindow {
+            start_ms: 100,
+            end_ms: 300,
+        };
+        let failed = TranscriptionErrorCode::RecognitionFailed;
+        let cases = [
+            // Not loaded: the load failure was already reported and must not be cleared here.
+            (None, Some(whole), None),
+            (Some(Err(failed)), Some(whole), Some(Err(failed))),
+            // Any completed inference clears an earlier failure, whether or not it heard speech.
+            (Some(Ok(Some(part))), Some(part), Some(Ok(()))),
+            (Some(Ok(None)), None, Some(Ok(()))),
+        ];
+        for (detected, expected, expected_report) in cases {
+            let mut report = None;
+            let window = recognition_window(detected, whole, |outcome| report = Some(outcome));
+            assert_eq!((window, report), (expected, expected_report));
+        }
+    }
+
+    #[test]
     #[ignore = "downloads and executes Bottie's pinned local speech model"]
     fn live_pinned_model_loads_and_runs_a_bounded_native_snapshot() {
         let cache = std::env::temp_dir().join("bottie-live-speech-model");
@@ -427,7 +470,7 @@ mod tests {
             "the pinned Silero model should load"
         );
         let result = transcriber
-            .transcribe(&job)
+            .transcribe(&job, |outcome| assert_eq!(outcome, Ok(())))
             .expect("local inference should complete");
         assert!(result.iter().all(|segment| segment.end_ms <= job.end_ms));
     }

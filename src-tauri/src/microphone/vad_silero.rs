@@ -50,10 +50,13 @@ impl SileroVad {
 
     /// Returns the speech span of one 16 kHz snapshot, `None` when it contains no speech, or `Err` when inference
     /// failed, which must never be mistaken for silence.
+    ///
+    /// shortcut: whisper.cpp reports success when computing a chunk fails, so only a failed graph allocation arrives as
+    /// `Err`; revisit when whisper-rs exposes the difference.
     pub(super) fn speech_window(
         &mut self,
         samples_16k: &[f32],
-    ) -> Result<Option<SpeechWindow>, ()> {
+    ) -> Result<Option<SpeechWindow>, TranscriptionErrorCode> {
         if samples_16k.len() < MIN_WINDOW_SAMPLES {
             return Ok(None);
         }
@@ -65,7 +68,7 @@ impl SileroVad {
         let segments = self
             .context
             .segments_from_samples(params, samples_16k)
-            .map_err(|_| ())?;
+            .map_err(|_| TranscriptionErrorCode::RecognitionFailed)?;
         Ok(merge_segments(segments.into_iter().map(|segment| {
             (f64::from(segment.start), f64::from(segment.end))
         })))

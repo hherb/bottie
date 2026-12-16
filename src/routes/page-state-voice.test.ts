@@ -9,6 +9,7 @@ vi.mock("$lib/inference", async (importOriginal) => ({
 vi.mock("$lib/microphone", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$lib/microphone")>()),
   getMicrophoneStatus: vi.fn(),
+  correctMicrophoneTranscript: vi.fn(),
 }));
 vi.mock("$lib/voice-conversation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$lib/voice-conversation")>()),
@@ -21,86 +22,28 @@ vi.mock("$lib/voice-conversation", async (importOriginal) => ({
 }));
 
 import { modelKey } from "$lib/chat";
-import type { ModelInfo } from "$lib/inference";
-import { getMicrophoneStatus, type MicrophoneStatus } from "$lib/microphone";
+import { correctMicrophoneTranscript, getMicrophoneStatus, type MicrophoneStatus } from "$lib/microphone";
 import {
   armVoiceReply,
   endVoiceConversation,
   getVoiceConversationStatus,
-  INITIAL_VOICE_CONVERSATION_STATUS,
   resumeVoiceListening,
   startVoiceConversation,
   type VoiceConversationStatus,
 } from "$lib/voice-conversation";
 import { PageState } from "./page-state.svelte";
-
-const LOCAL_MODEL: ModelInfo = {
-  providerId: "ollama",
-  providerName: "Ollama",
-  modelId: "gemma3:4b",
-  displayName: "gemma3:4b",
-  maxContextTokens: 131_072,
-  loadState: "loaded",
-  capabilities: {
-    text: true,
-    streaming: true,
-    tools: false,
-    vision: false,
-    audio: false,
-    embeddings: false,
-  },
-};
-
-const IDLE_MICROPHONE: MicrophoneStatus = {
-  phase: "idle",
-  permission: "prompt",
-  durationMs: 0,
-  maxDurationMs: 60_000,
-  sampleRateHz: null,
-  channels: null,
-  retainedByteSize: 0,
-  inputLevel: 0,
-  voiceActivity: null,
-  voiceSegments: [],
-  transcriptionPhase: "idle",
-  transcriptSegments: [],
-  transcriptionErrorCode: null,
-  speechDetectionErrorCode: null,
-  errorCode: null,
-  latency: { inputReadyMs: null, firstTranscriptMs: null, finalTranscriptMs: null },
-};
-
-const RECORDING_MICROPHONE: MicrophoneStatus = {
-  ...IDLE_MICROPHONE,
-  phase: "recording",
-  permission: "granted",
-  transcriptionPhase: "listening",
-  inputLevel: 0.02,
-  voiceActivity: "silence",
-};
-
-const CAPTURED_TRANSCRIPT: MicrophoneStatus = {
-  ...IDLE_MICROPHONE,
-  phase: "captured",
-  permission: "granted",
-  durationMs: 2_400,
-  transcriptionPhase: "ready",
-  transcriptSegments: [
-    { text: "Draft the release note locally.", startMs: 0, endMs: 1_200, isFinal: true, isCorrected: false },
-    { text: "Keep it short.", startMs: 1_300, endMs: 2_100, isFinal: true, isCorrected: false },
-  ],
-};
-
-const TRANSCRIPT = "Draft the release note locally.\nKeep it short.";
-
-function status(patch: Partial<VoiceConversationStatus> = {}): VoiceConversationStatus {
-  return { ...INITIAL_VOICE_CONVERSATION_STATUS, active: true, phase: "listening", ...patch };
-}
-
-const LISTENING = status();
-const THINKING = status({ phase: "thinking" });
-const FINALIZING = status({ phase: "finalizing" });
-const INACTIVE = { ...INITIAL_VOICE_CONVERSATION_STATUS };
+import {
+  CAPTURED_TRANSCRIPT,
+  FINALIZING,
+  IDLE_MICROPHONE,
+  INACTIVE,
+  LISTENING,
+  LOCAL_MODEL,
+  RECORDING_MICROPHONE,
+  status,
+  THINKING,
+  TRANSCRIPT,
+} from "./page-state-voice.fixtures";
 
 const runtime = globalThis as typeof globalThis & { isTauri?: boolean };
 const originalIsTauri = runtime.isTauri;
@@ -116,6 +59,7 @@ describe("PageState voice conversation turns", () => {
     vi.mocked(armVoiceReply).mockResolvedValue(THINKING);
     vi.mocked(resumeVoiceListening).mockResolvedValue(LISTENING);
     vi.mocked(endVoiceConversation).mockResolvedValue(INACTIVE);
+    vi.mocked(correctMicrophoneTranscript).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
   });
 
   /** Every page a test built, disposed in `afterEach` so a failing test cannot leak its poll into the next one. */
@@ -232,6 +176,50 @@ describe("PageState voice conversation turns", () => {
     );
   });
 
+  it("ends a session whose recognition failed, instead of reopening as if nothing was heard", async () => {
+    const state = readyPage();
+
+    await state.voiceTurn.start();
+    vi.mocked(getMicrophoneStatus).mockResolvedValue({
+      ...CAPTURED_TRANSCRIPT,
+      transcriptSegments: [],
+      transcriptionPhase: "error",
+      transcriptionErrorCode: "model_unavailable",
+    });
+    await state.voice.refresh();
+
+    await vi.waitFor(() => expect(state.voice.status.active).toBe(false));
+    expect(resumeVoiceListening).not.toHaveBeenCalled();
+    expect(state.voiceTurn.feedback).toBe(
+      "The local speech model is unavailable. Check your connection, then record again.",
+    );
+  });
+
+  it("never claims a copy into a draft that had no room for the turn", async () => {
+    const state = readyPage();
+    const draft = "a".repeat(32 * 1_024 - 10);
+    state.prompt = draft;
+
+    await state.voiceTurn.start();
+    vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
+    await state.voice.refresh();
+
+    await vi.waitFor(() => expect(state.voice.status.active).toBe(false));
+    expect(state.prompt).toBe(draft);
+    expect(state.voiceTurn.feedback).toBe("Finish or clear your draft first");
+    expect(state.microphoneTranscriptDraftFeedback).toContain("was not added");
+  });
+
+  it("shows why a conversation was refused", async () => {
+    const state = readyPage();
+    vi.mocked(startVoiceConversation).mockRejectedValue("speech_unavailable");
+
+    await state.voiceTurn.start();
+
+    expect(state.voice.status.active).toBe(false);
+    expect(state.voice.error).toBe("Local speech is unavailable, so the spoken reply cannot start.");
+  });
+
   it("keeps the transcript and ends the session when no model can answer", async () => {
     vi.mocked(startVoiceConversation).mockResolvedValue(LISTENING);
     vi.mocked(endVoiceConversation).mockResolvedValue(INACTIVE);
@@ -329,14 +317,104 @@ describe("PageState voice conversation turns", () => {
     expect(state.voiceTurn.feedback).toBe(
       "This voice turn is over the 32 KiB text limit, so it was not sent. Its transcript was kept.",
     );
-    // Voice feedback is only rendered while a session is active, so the reason must also reach the transcript line.
     expect(state.voice.status.active).toBe(false);
-    expect(state.microphoneTranscriptDraftError).toBe(true);
-    expect(state.microphoneTranscriptDraftFeedback).toContain("32 KiB text limit");
+    // The voice feedback carries the reason, so nothing claims a copy into the draft was tried.
+    expect(state.microphoneTranscriptDraftFeedback).toBe("");
     // Kept means untouched: still the captured turn, and not copied into the draft.
     expect(state.microphone.status.phase).toBe("captured");
     expect(state.microphone.status.transcriptSegments).toHaveLength(1);
     expect(state.prompt).toBe("");
+  });
+
+  it("says why when a failed turn can neither resume nor continue", async () => {
+    const state = readyPage();
+    vi.spyOn(state, "sendMessage").mockRejectedValue(new Error("send path failed"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(resumeVoiceListening).mockRejectedValue("microphone_failed");
+
+    await state.voiceTurn.start();
+    vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
+    await state.voice.refresh();
+
+    await vi.waitFor(() => expect(state.voice.status.active).toBe(false));
+    // Ending clears the store's error, so the resume failure has to be carried into the voice feedback.
+    await vi.waitFor(() => expect(state.voiceTurn.feedback).toBe("The microphone could not start listening."));
+  });
+
+  it("shows the first failure, not the one its recovery then ran into", async () => {
+    const state = readyPage();
+    // The native session is already gone after the first failure, so recovery only learns that it is not active.
+    vi.mocked(resumeVoiceListening).mockRejectedValueOnce("microphone_failed").mockRejectedValue("not_active");
+
+    await state.voiceTurn.start();
+    vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...IDLE_MICROPHONE });
+    vi.mocked(getVoiceConversationStatus).mockResolvedValue(FINALIZING);
+    await state.voice.refresh();
+
+    await vi.waitFor(() => expect(state.voice.status.active).toBe(false));
+    await vi.waitFor(() => expect(state.voiceTurn.feedback).toBe("The microphone could not start listening."));
+    expect(resumeVoiceListening).toHaveBeenCalledTimes(2);
+  });
+
+  describe("what an ended session leaves on screen", () => {
+    /** A page whose last session ended by itself, or whose start was refused. */
+    function endedPage(): PageState {
+      const state = readyPage();
+      state.microphone.status = { ...CAPTURED_TRANSCRIPT };
+      state.voiceTurn.feedback = "The voice turn was not sent. The transcript stays in your draft.";
+      state.voice.error = "Local speech is unavailable, so the spoken reply cannot start.";
+      return state;
+    }
+
+    const actions: [string, (state: PageState) => Promise<unknown>][] = [
+      ["a new push-to-talk capture", (state) => state.startMicrophoneCapture()],
+      ["a discard", (state) => state.discardMicrophoneCapture()],
+      ["a transcript correction", (state) => state.correctMicrophoneTranscript(0, "Corrected.")],
+      ["a new chat", (state) => state.startNewChat()],
+      [
+        "sending the draft",
+        (state) => {
+          vi.spyOn(state.history, "persistUserMessage").mockResolvedValue({
+            conversationId: "conversation",
+            requestMessageId: "request",
+          });
+          state.prompt = TRANSCRIPT;
+          return state.sendMessage();
+        },
+      ],
+    ];
+
+    it.each(actions)("is cleared by %s", async (_name, act) => {
+      const state = endedPage();
+      state.microphoneTranscriptDraftFeedback = "Transcript added to the editable draft. Nothing was sent.";
+
+      await act(state);
+
+      expect(state.voiceTurn.feedback).toBe("");
+      expect(state.voice.error).toBeNull();
+      expect(state.microphoneTranscriptDraftFeedback).toBe("");
+    });
+
+    it("stays when a transcript correction is refused, which is reported", async () => {
+      const state = endedPage();
+      vi.mocked(correctMicrophoneTranscript).mockRejectedValue("invalid_text");
+
+      await state.correctMicrophoneTranscript(0, "Corrected.");
+
+      expect(state.microphoneTranscriptDraftError).toBe(true);
+      expect(state.microphoneTranscriptDraftFeedback).toBe("The correction was not saved.");
+      expect(state.voiceTurn.feedback).not.toBe("");
+    });
+
+    it("stays while a session is active, where its error is still the current one", async () => {
+      const state = endedPage();
+      state.voice.status = LISTENING;
+
+      await state.correctMicrophoneTranscript(0, "Corrected.");
+
+      expect(state.voice.error).not.toBeNull();
+      expect(state.voiceTurn.feedback).not.toBe("");
+    });
   });
 
   describe("on the real 200 ms status poll", () => {

@@ -253,6 +253,7 @@ export class PageState {
       attachments: completedAttachments,
     });
     this.prompt = "";
+    this.clearMicrophoneTranscriptDraftFeedback();
     this.attachment.clear();
     this.interaction.resizeComposer();
     await this.startResponse(runContext, submittedPrompt);
@@ -386,20 +387,25 @@ export class PageState {
         : "Transcript added to the editable draft. Nothing was sent.";
     void this.interaction.focusDraftAfterUpdate();
   }
-  /** Discards the native capture and clears feedback about any earlier draft copy. */
+  /** Discards the native capture and clears feedback about any earlier draft copy or ended voice session. */
   async discardMicrophoneCapture(): Promise<void> {
     await this.microphone.discard();
     this.clearMicrophoneTranscriptDraftFeedback();
   }
-  /** Applies one native correction and clears feedback about any earlier draft copy. */
+  /** Applies one native correction and clears the feedback it makes stale; a refused one says so instead. */
   async correctMicrophoneTranscript(turnIndex: number, text: string): Promise<void> {
-    await this.microphone.correct(turnIndex, text);
-    this.clearMicrophoneTranscriptDraftFeedback();
+    if (await this.microphone.correct(turnIndex, text)) {
+      this.clearMicrophoneTranscriptDraftFeedback();
+      return;
+    }
+    this.microphoneTranscriptDraftError = true;
+    this.microphoneTranscriptDraftFeedback = "The correction was not saved.";
   }
-  /** Clears feedback about an earlier transcript copy, once a new capture or edit makes it stale. */
+  /** Clears feedback about an earlier transcript copy or ended voice session, once a later action makes it stale. */
   clearMicrophoneTranscriptDraftFeedback(): void {
     this.microphoneTranscriptDraftFeedback = "";
     this.microphoneTranscriptDraftError = false;
+    this.voiceTurn.clearEndedFeedback();
   }
   /** Sends the draft or cancels the current stream according to generation state. */
   handleSendButton(): void {
@@ -433,6 +439,7 @@ export class PageState {
     await this.history.startNew();
     this.chatPrompt = "";
     this.imagePrompt = "";
+    this.clearMicrophoneTranscriptDraftFeedback();
     this.showSidebar = false;
     this.interaction.focusAfterUpdate();
   }

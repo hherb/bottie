@@ -115,23 +115,27 @@
   const conversationGate = $derived(voiceMicrophoneGateFeedback(voiceStatus));
   const conversationActivity = $derived.by(() => {
     const activity = voiceCaptureActivityFeedback(voiceStatus, status.voiceActivity);
-    // Without Silero the turn ends on loudness alone, so say so where the listening state is shown.
+    // Without Silero the turn ends on loudness alone or noise may be transcribed, so say so while listening.
     return activity && status.speechDetectionErrorCode ? `${activity} · silence filter unavailable` : activity;
   });
+  const conversationNote = $derived([voiceError ?? "", voiceFeedback.trim()].filter(Boolean).join(" "));
   // Exactly one fixed-height detail line keeps the composer card from growing and shrinking while a turn runs.
   const conversationDetail = $derived(
-    voiceError !== null
-      ? voiceFeedback.trim().length > 0
-        ? `${voiceError} ${voiceFeedback}`
-        : voiceError
-      : voiceFeedback.trim().length > 0
-        ? voiceFeedback
-        : conversationGate
-          ? conversationGate
-          : conversationFinishing
-            ? "Finishing the transcript"
-            : (conversationActivity ?? (conversationQuiet ? "Very quiet input · check the selected microphone" : "")),
+    conversationNote
+      ? conversationNote
+      : conversationGate
+        ? conversationGate
+        : conversationFinishing
+          ? "Finishing the transcript"
+          : (conversationActivity ?? (conversationQuiet ? "Very quiet input · check the selected microphone" : "")),
   );
+  /** Why the last session ended by itself or never started; the slot above is gone once no session is active. */
+  const endedConversationNote = $derived.by(() => {
+    if (voiceError !== null) return conversationNote;
+    // A failed microphone or recognition already explains itself on its own status line.
+    if (!conversationNote || conversationNote === microphoneFeedback(status)) return "";
+    return `Voice conversation ended · ${conversationNote}`;
+  });
   const conversationDetailTone = $derived(voiceError !== null ? "error" : conversationQuiet ? "quiet" : "normal");
 
   function toDecibelPercent(level: number): number {
@@ -159,6 +163,11 @@
     <p class:error={hasError} class="microphone-feedback" role={hasError ? "alert" : "status"}>
       {microphoneFeedback(status)}
     </p>
+    {#if endedConversationNote}
+      <p class:error={voiceError !== null} class="microphone-feedback" role={voiceError !== null ? "alert" : "status"}>
+        {endedConversationNote}
+      </p>
+    {/if}
   {/if}
 {/snippet}
 

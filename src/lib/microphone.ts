@@ -89,8 +89,8 @@ export type MicrophoneStatus = {
   transcriptSegments: TranscriptSegment[];
   transcriptionErrorCode: TranscriptionErrorCode | null;
   /**
-   * Silero failed to load (retried on the next capture): silence may reach the recognizer, and in a conversation turns
-   * end on loudness alone.
+   * Silero failed to load (retried on the next capture) or to run (retried on the next window or snapshot): silence may
+   * reach the recognizer, or in a conversation turns end on loudness alone.
    */
   speechDetectionErrorCode: TranscriptionErrorCode | null;
   errorCode: MicrophoneErrorCode | null;
@@ -232,7 +232,12 @@ export function microphoneFeedback(status: MicrophoneStatus): string {
   }
   if (status.phase === "captured") {
     if (status.transcriptionPhase === "ready" && status.transcriptSegments.length > 0) {
-      return "Transcript ready locally · audio held only in native memory";
+      // A failure on the last snapshot arrives after recording stopped, so the transcript it affected has to say so.
+      return [
+        "Transcript ready locally",
+        ...(status.speechDetectionErrorCode ? ["Silence filter unavailable"] : []),
+        "audio held only in native memory",
+      ].join(" · ");
     }
     if (status.transcriptionPhase === "ready") {
       return "No speech was transcribed · audio held only in native memory";

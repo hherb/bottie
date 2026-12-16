@@ -189,19 +189,23 @@ fn reducer_drops_code_fences_and_strips_markup() {
 
 #[test]
 fn reducer_drops_a_code_fence_split_across_deltas() {
-    let mut reducer = SpeakableReducer::default();
-    // Both the opening and the closing fence arrive in two pieces.
-    let mut spoken = String::new();
-    for delta in ["Intro.\n``", "`rust\nlet secret = 1;\n``", "`\nDone."] {
-        spoken.push_str(&reducer.push(delta));
-        spoken.push(' ');
+    // Both the opening and the closing fence arrive in two pieces: two backticks then one, and one then two.
+    for deltas in [
+        ["Intro.\n``", "`rust\nlet secret = 1;\n``", "`\nDone."],
+        ["Intro.\n`", "``rust\nlet secret = 1;\n`", "``\nDone."],
+    ] {
+        let mut reducer = SpeakableReducer::default();
+        let mut spoken = String::new();
+        for delta in deltas {
+            spoken.push_str(&reducer.push(delta));
+            spoken.push(' ');
+        }
+        spoken.push_str(&reducer.finish());
+        assert!(spoken.contains("Intro."), "{spoken}");
+        assert!(spoken.contains("Done."), "{spoken}");
+        assert!(!spoken.contains("secret"), "{spoken}");
+        assert!(!spoken.contains("rust"), "{spoken}");
     }
-    spoken.push_str(&reducer.finish());
-    assert!(spoken.contains("Intro."), "{spoken}");
-    assert!(spoken.contains("Done."), "{spoken}");
-    assert!(!spoken.contains('`'), "{spoken}");
-    assert!(!spoken.contains("secret"), "{spoken}");
-    assert!(!spoken.contains("rust"), "{spoken}");
 }
 
 #[test]

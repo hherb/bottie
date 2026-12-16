@@ -135,13 +135,15 @@ export class MicrophoneState {
     if (this.status.phase !== "captured") this.resetDeliveryChoices();
   }
 
-  /** Replaces one final voice turn while keeping the corrected text in native session memory only. */
-  async correct(turnIndex: number, text: string): Promise<void> {
-    if (!this.available || this.status.transcriptionPhase !== "ready") return;
+  /** Replaces one final voice turn, keeping the text in native session memory only. False if it was refused. */
+  async correct(turnIndex: number, text: string): Promise<boolean> {
+    if (!this.available || this.status.transcriptionPhase !== "ready") return false;
     try {
       this.status = await correctMicrophoneTranscript(turnIndex, text);
+      return true;
     } catch {
       await this.refresh();
+      return false;
     }
   }
 
