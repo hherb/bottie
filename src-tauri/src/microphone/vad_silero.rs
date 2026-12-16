@@ -11,7 +11,11 @@ use std::{
 
 use whisper_rs::{WhisperVadContext, WhisperVadContextParams, WhisperVadParams};
 
-use super::{pinned_assets::prepare_pinned_vad_model, transcription::TranscriptionErrorCode};
+use super::{
+    failure::SpeechFailure,
+    native_log::{native_call, strict_native_call},
+    pinned_assets::prepare_pinned_vad_model,
+};
 
 const VAD_RUNTIME_THREADS: i32 = 1;
 const VAD_THRESHOLD: f32 = 0.5;
@@ -38,25 +42,25 @@ pub(super) struct SileroVad {
 
 impl SileroVad {
     /// Loads the pinned VAD model from Bottie's app-owned cache.
-    pub(super) fn load(cache_dir: &PathBuf) -> Result<Self, TranscriptionErrorCode> {
+    pub(super) fn load(cache_dir: &PathBuf) -> Result<Self, SpeechFailure> {
         let model_path = prepare_pinned_vad_model(cache_dir)?;
         let mut params = WhisperVadContextParams::default();
         params.set_n_threads(VAD_RUNTIME_THREADS);
         params.set_use_gpu(false);
-        let context = WhisperVadContext::new(model_path.to_string_lossy().as_ref(), params)
-            .map_err(|_| TranscriptionErrorCode::RecognitionFailed)?;
+        let context =
+            native_call(|| WhisperVadContext::new(model_path.to_string_lossy().as_ref(), params))?;
         Ok(Self { context })
     }
 
     /// Returns the speech span of one 16 kHz snapshot, `None` when it contains no speech, or `Err` when inference
     /// failed, which must never be mistaken for silence.
     ///
-    /// shortcut: whisper.cpp reports success when computing a chunk fails, so only a failed graph allocation arrives as
-    /// `Err`; revisit when whisper-rs exposes the difference.
+    /// whisper.cpp logs an error but still reports success when computing a chunk fails, hence the strict call: the
+    /// segments would be built from leftover probabilities.
     pub(super) fn speech_window(
         &mut self,
         samples_16k: &[f32],
-    ) -> Result<Option<SpeechWindow>, TranscriptionErrorCode> {
+    ) -> Result<Option<SpeechWindow>, SpeechFailure> {
         if samples_16k.len() < MIN_WINDOW_SAMPLES {
             return Ok(None);
         }
@@ -65,10 +69,8 @@ impl SileroVad {
         params.set_min_speech_duration(MIN_SPEECH_MS);
         params.set_min_silence_duration(MIN_SILENCE_MS);
         params.set_speech_pad(SPEECH_PAD_MS);
-        let segments = self
-            .context
-            .segments_from_samples(params, samples_16k)
-            .map_err(|_| TranscriptionErrorCode::RecognitionFailed)?;
+        let segments =
+            strict_native_call(|| self.context.segments_from_samples(params, samples_16k))?;
         Ok(merge_segments(segments.into_iter().map(|segment| {
             (f64::from(segment.start), f64::from(segment.end))
         })))
@@ -106,8 +108,8 @@ impl<T> LoadPerCapture<T> {
     pub(super) fn ensure(
         &mut self,
         capture_id: u64,
-        load: impl FnOnce() -> Result<T, TranscriptionErrorCode>,
-    ) -> Option<Result<(), TranscriptionErrorCode>> {
+        load: impl FnOnce() -> Result<T, SpeechFailure>,
+    ) -> Option<Result<(), SpeechFailure>> {
         if self.value.is_some() || self.attempted_for == Some(capture_id) {
             return None;
         }
@@ -115,6 +117,11 @@ impl<T> LoadPerCapture<T> {
         Some(load().map(|value| {
             self.value = Some(value);
         }))
+    }
+
+    /// Drops a value that may be damaged. It loads again at most once in the current capture.
+    pub(super) fn unload(&mut self) {
+        self.value = None;
     }
 
     /// The loaded value, if any attempt has succeeded.
@@ -164,7 +171,7 @@ fn centiseconds_to_milliseconds(value: f64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::transcription::TranscriptionErrorCode, *};
 
     #[test]
     fn a_failed_load_is_retried_once_per_new_capture() {
@@ -172,11 +179,14 @@ mod tests {
         let mut attempts = 0;
         let failing = |attempts: &mut i32| {
             *attempts += 1;
-            Err(TranscriptionErrorCode::ModelIntegrity)
+            Err(SpeechFailure::new(
+                TranscriptionErrorCode::ModelIntegrity,
+                "bad bytes",
+            ))
         };
         assert_eq!(
             model.ensure(1, || failing(&mut attempts)),
-            Some(Err(TranscriptionErrorCode::ModelIntegrity))
+            Some(failing(&mut 0).map(|_| ()))
         );
         // The same capture never retries, so a per-window caller cannot hammer a failing download.
         assert_eq!(model.ensure(1, || failing(&mut attempts)), None);

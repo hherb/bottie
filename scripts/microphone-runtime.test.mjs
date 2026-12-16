@@ -16,6 +16,7 @@ describe("native microphone runtime contract", () => {
       correction,
       voiceActivity,
       transcription,
+      nativeLog,
       pinnedAssets,
       capability,
       cargoManifest,
@@ -28,6 +29,7 @@ describe("native microphone runtime contract", () => {
       readFile(new URL("../src-tauri/src/microphone/correction.rs", import.meta.url), "utf8"),
       readFile(new URL("../src-tauri/src/microphone/vad.rs", import.meta.url), "utf8"),
       readFile(new URL("../src-tauri/src/microphone/transcription.rs", import.meta.url), "utf8"),
+      readFile(new URL("../src-tauri/src/microphone/native_log.rs", import.meta.url), "utf8"),
       readFile(new URL("../src-tauri/src/microphone/pinned_assets.rs", import.meta.url), "utf8"),
       readFile(new URL("../src-tauri/capabilities/default.json", import.meta.url), "utf8"),
       readFile(new URL("../src-tauri/Cargo.toml", import.meta.url), "utf8"),
@@ -63,12 +65,12 @@ describe("native microphone runtime contract", () => {
     expect(transcription).toContain("is_corrected");
     expect(transcription).toContain("WhisperContext");
     expect(pinnedAssets).toContain("verify_model_reader");
-    expect(transcription).toContain("install_logging_hooks");
+    expect(nativeLog).toContain("install_logging_hooks");
     expect(runtimeAssets).toContain('"whisperTinyQ5"');
     expect(runtimeAssets).toContain('"ggml-tiny-q5_1.bin"');
     expect(capability).not.toMatch(/microphone|media|audio/i);
     expect(cargoManifest).toContain('default-run = "bottie"');
-    expect(cargoManifest).toContain('whisper-rs = "=0.16.0"');
+    expect(cargoManifest).toContain('whisper-rs = { version = "=0.16.0", features = ["log_backend"] }');
   });
 
   it("installs the native Linux audio headers in packaging runners", async () => {

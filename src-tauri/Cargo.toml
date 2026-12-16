@@ -81,7 +81,8 @@ sqlite-vec = "=0.1.7-alpha.10"
 semver = "1"
 minisign-verify = "0.2.5"
 cpal = "0.18.2"
-whisper-rs = "=0.16.0"
+log = "0.4"
+whisper-rs = { version = "=0.16.0", features = ["log_backend"] }
 tts = "=0.26.3"
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]

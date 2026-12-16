@@ -112,7 +112,13 @@ export class VoiceTurnState {
       }
     } catch (error) {
       console.warn("Could not advance the voice conversation turn", error);
-      await this.recoverVoiceTurn();
+      // The draft was empty before this turn, so text in it now is the turn that was not sent.
+      if (this.voiceTurnSubmitted && this.page.prompt.trim().length > 0) await this.endWithUnsentTurn();
+      else {
+        await this.recoverVoiceTurn();
+        if (this.page.voice.status.active && this.feedback === "")
+          this.feedback = "Something went wrong with that voice turn, so it may get no reply.";
+      }
     } finally {
       this.voiceReconciling = false;
     }
@@ -156,9 +162,12 @@ export class VoiceTurnState {
     }
     this.page.prompt = transcript;
     if (await this.page.sendMessage()) return;
+    await this.endWithUnsentTurn();
+  }
+  /** Ends after a failed send. The transcript is already the draft, so no other recovery can avoid duplicating it. */
+  private async endWithUnsentTurn(): Promise<void> {
     this.voiceTurnSubmitted = false;
     this.feedback = "The voice turn was not sent. The transcript stays in your draft.";
-    // The transcript is already the draft, so ending is the only recovery that cannot duplicate it.
     await this.page.voice.end();
   }
   /** Ends over a turn that cannot be sent; `copied` is only claimed if the draft took it. */
