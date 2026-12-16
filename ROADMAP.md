@@ -2,9 +2,9 @@
 
 This roadmap favors complete vertical slices over building every backend subsystem in isolation. Each milestone should leave the desktop application usable and preserve the Rust/WebView security boundary.
 
-## Current focus (2026-12-15)
+## Current focus (2026-12-17)
 
-- PRs up to #301 are merged. In review: PR #304 (voice: #302, #303, #247).
+- PRs up to #304 are merged. In progress: speech failure causes (#305, part of #306).
 - `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: the
   follow-up audit listed in `FIX_BOTTIE.md`.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime
