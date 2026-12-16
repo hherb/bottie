@@ -50,6 +50,9 @@ impl SileroVad {
 
     /// Returns the speech span of one 16 kHz snapshot, `None` when it contains no speech, or `Err` when inference
     /// failed, which must never be mistaken for silence.
+    ///
+    /// shortcut: whisper.cpp reports success when computing a chunk fails, so only a failed graph allocation arrives as
+    /// `Err`; revisit when whisper-rs exposes the difference.
     pub(super) fn speech_window(
         &mut self,
         samples_16k: &[f32],

@@ -115,7 +115,7 @@
   const conversationGate = $derived(voiceMicrophoneGateFeedback(voiceStatus));
   const conversationActivity = $derived.by(() => {
     const activity = voiceCaptureActivityFeedback(voiceStatus, status.voiceActivity);
-    // Without Silero the turn ends on loudness alone, so say so where the listening state is shown.
+    // Without Silero the turn ends on loudness alone or noise may be transcribed, so say so while listening.
     return activity && status.speechDetectionErrorCode ? `${activity} · silence filter unavailable` : activity;
   });
   const conversationNote = $derived([voiceError ?? "", voiceFeedback.trim()].filter(Boolean).join(" "));
@@ -132,7 +132,7 @@
   /** Why the last session ended by itself or never started; the slot above is gone once no session is active. */
   const endedConversationNote = $derived.by(() => {
     if (voiceError !== null) return conversationNote;
-    // A failed microphone already explains itself on its own status line.
+    // A failed microphone or recognition already explains itself on its own status line.
     if (!conversationNote || conversationNote === microphoneFeedback(status)) return "";
     return `Voice conversation ended · ${conversationNote}`;
   });

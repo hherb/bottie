@@ -148,13 +148,25 @@ fn run_worker(
                     continue;
                 };
                 let speech = vad.speech_window(&window.samples_16k);
-                // Reported before the verdict is locked: the capture path holds these two locks in the other order.
-                report(speech.map(|_| ()));
-                if let Some(next) = window_verdict(&window, speech) {
-                    *lock(&verdict) = next;
-                }
+                publish_window(&window, speech, &verdict, &report);
             }
         }
+    }
+}
+
+/// Reports one inference result, then publishes its verdict.
+///
+/// The report runs while the verdict is unlocked: it takes the capture-state lock, and the capture path holds that lock
+/// while it takes the verdict's.
+fn publish_window(
+    window: &GateWindow,
+    speech: Result<Option<SpeechWindow>, TranscriptionErrorCode>,
+    verdict: &Mutex<VadVerdict>,
+    report: impl FnOnce(Result<(), TranscriptionErrorCode>),
+) {
+    report(speech.map(|_| ()));
+    if let Some(next) = window_verdict(window, speech) {
+        *lock(verdict) = next;
     }
 }
 
@@ -249,6 +261,32 @@ mod tests {
             window_verdict(&window, Ok(Some(speech))),
             Some(verdict(7, 2_000, Some(1_500)))
         );
+    }
+
+    #[test]
+    fn every_inference_is_reported_while_the_verdict_is_unlocked() {
+        let window = GateWindow {
+            capture_id: 7,
+            samples_16k: vec![0.0; 24_000],
+            window_end_ms: 2_000,
+        };
+        let before = verdict(7, 1_900, Some(1_800));
+        let failed = TranscriptionErrorCode::RecognitionFailed;
+        for (speech, report, after) in [
+            (Err(failed), Err(failed), before),
+            (Ok(None), Ok(()), verdict(7, 2_000, None)),
+        ] {
+            let shared = Mutex::new(before);
+            let mut reported = None;
+            publish_window(&window, speech, &shared, |outcome| {
+                assert!(
+                    shared.try_lock().is_ok(),
+                    "reporting under the verdict lock can deadlock"
+                );
+                reported = Some(outcome);
+            });
+            assert_eq!((reported, *lock(&shared)), (Some(report), after));
+        }
     }
 
     #[test]

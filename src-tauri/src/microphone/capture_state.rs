@@ -52,7 +52,7 @@ pub(super) struct CaptureState {
     pub(super) transcription_error_code: Option<TranscriptionErrorCode>,
     /// Why Silero last failed, to load or to run, in the recognizer and in the release gate. Each worker keeps its own,
     /// so one worker's success cannot hide the other's failure; both outlive a capture until a later load or inference
-    /// succeeds.
+    /// succeeds or a discard resets the slot.
     pub(super) recognizer_vad_error: Option<TranscriptionErrorCode>,
     pub(super) gate_vad_error: Option<TranscriptionErrorCode>,
     pub(super) pending_transcription: Option<TranscriptionJob>,

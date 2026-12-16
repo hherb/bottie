@@ -156,7 +156,7 @@ export function voiceCommandErrorFeedback(code: VoiceCommandErrorCode): string {
   if (code === "not_active") return "The voice conversation is no longer active.";
   if (code === "capture_active") return "Bottie is still finishing the transcript.";
   if (code === "speech_active") return "Bottie is still speaking the previous reply.";
-  if (code === "microphone_failed") return "The microphone could not start listening for the next turn.";
+  if (code === "microphone_failed") return "The microphone could not start listening.";
   if (code === "speech_unavailable") return "Local speech is unavailable, so the spoken reply cannot start.";
   if (code === "speech_playback_failed") return "Local speech failed during the spoken reply.";
   return "The voice conversation request failed. Try again.";
@@ -199,8 +199,8 @@ export function voiceTurnTranscript(status: MicrophoneStatus): string | null {
  * after the turn's capture ends. A ready transcript over the draft limit is `too_long`: it can be neither sent nor
  * resumed over, because the next capture would replace it. Resuming needs a drained reply, a turn that closed
  * without a usable transcript, or a session that lost its turn before a reply was dispatched, and never runs while
- * native input or a generation is still busy. A listening session whose capture failed ends, because reopening a
- * failed device would only fail again.
+ * native input or a generation is still busy. A listening session whose capture or recognition failed ends with that
+ * reason, because reopening would most likely fail again and only look as if nothing was heard.
  */
 export function voiceTurnAction(input: VoiceTurnInput): VoiceTurnAction {
   if (!input.active) return "none";
@@ -212,14 +212,14 @@ export function voiceTurnAction(input: VoiceTurnInput): VoiceTurnAction {
   if (!speechSettled(input.speechProgress)) return "none";
   // After the speech check because ending stops playback, and before every resume because resuming drops the turn.
   if (!input.turnSubmitted && transcriptOverDraftLimit(input.microphone)) return "too_long";
-  // Nothing heard, an empty recognition, or a failed one: the capture closed on its own and nothing will reopen it.
+  // Nothing heard, or a failed recognition: the capture closed on its own and nothing else will reopen it.
   if (
     input.phase === "listening" &&
     !input.turnSubmitted &&
     !input.resumeRequested &&
     captureSettled(input.microphone)
   ) {
-    return "resume";
+    return input.microphone.transcriptionPhase === "error" ? "end" : "resume";
   }
   if (input.phase === "finalizing" && !input.pendingReply) return "resume";
   // A session can lose its reply before adoption, which leaves it listening with a consumed turn. Recover that

@@ -754,7 +754,7 @@ fn speech_late_in_an_oversized_callback_keeps_the_turn_open() {
     confirm_speech(&mut state);
     partial_transcript(&mut state, 1, "are you there?", Instant::now());
     // A stalled device delivers 1.9 s at once: a short pause, 1.2 s of speech, and the start of the next pause. Every
-    // frame must reach the endpointer, or the end of that speech counts as silence and the turn ends 100 ms into it.
+    // frame must reach the endpointer, or the end of that speech counts as silence and the next frame ends the turn.
     let mut burst = vec![0.0_f32; 6_400];
     burst.extend([0.5_f32; 19_200]);
     burst.extend([0.0_f32; 4_800]);

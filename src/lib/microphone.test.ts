@@ -198,6 +198,17 @@ describe("microphone presentation", () => {
         speechDetectionErrorCode: "model_integrity",
       }),
     ).toBe("Recording locally · Listening for speech · 0:00 of 1:00 · Silence filter unavailable");
+    // A short dictation only meets the filter after it stopped, so the finished transcript says it too.
+    expect(
+      microphoneFeedback({
+        ...IDLE_STATUS,
+        phase: "captured",
+        permission: "granted",
+        transcriptionPhase: "ready",
+        transcriptSegments: [{ text: "Hm.", startMs: 0, endMs: 300, isFinal: true, isCorrected: false }],
+        speechDetectionErrorCode: "recognition_failed",
+      }),
+    ).toBe("Transcript ready locally · Silence filter unavailable · audio held only in native memory");
   });
 
   it("describes bounded local partial and final transcription state", () => {

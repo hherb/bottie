@@ -1,10 +1,10 @@
 # Bottie handover
 
-Last verified: 2026-12-15 (branch `fix/issues-302-303-247-voice-feedback`).
+Last verified: 2026-12-16 (branch `fix/issues-302-303-247-voice-feedback`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-15, PRs up to #301 are merged and PR #304 (#302, #303, #247) is in
+1. Check the PR list first. As of 2026-12-16, PRs up to #301 are merged and PR #304 (#302, #303, #247) is in
    review. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
@@ -37,12 +37,18 @@ Last verified: 2026-12-15 (branch `fix/issues-302-303-247-voice-feedback`).
 shows it below the microphone line once no session is active, and also shows the error of a conversation that could
 not start, which was invisible too. `VoiceTurnState.clearEndedFeedback` drops it on the next capture, discard,
 correction, sent message or new chat; the "Transcript added" line now clears on the last two as well. If a failed turn
-cannot resume, the resume error is the reason shown. An over-limit turn waits for a reply that is still speaking
-before it ends the session, since ending stops playback. Silero inference failures now reach
+left no error of its own and cannot resume, the resume error is shown. An over-limit turn waits for a reply that is
+still speaking before it ends the session, since ending stops playback. Silero inference failures now reach
 `speechDetectionErrorCode` from both workers, and the next successful inference clears them. The VAD frame trace lost
 its 64-frame cap, so no frame is dropped: the capture's 60 s ceiling already bounds it, and a dropped frame counted as
 silence, which could end a turn early. #303's mutations are pinned. The layout was checked in the browser preview with
 injected feedback, not in the native app.
+
+The review of PR #304 (2026-12-16) added: a failed recognition now ends the conversation with its reason, where it used
+to say "nothing was heard" and reopen the microphone every turn; a turn that does not fit the draft is no longer said
+to be copied into it; a finished dictation says "Silence filter unavailable" too; a refused transcript correction is
+reported. The voice test statuses moved to `page-state-voice.fixtures.ts`. Filed instead of fixed: #305 (speech
+failures leave no cause or log) and #306 (unreachable quiet-input hint, console-only turn error).
 
 2026-12-12 (#240, PR #301): the voice test gaps from the phase-0 review are closed. A finished conversation turn whose
 transcript is over the 32 KiB draft limit no longer resumes listening over it: `voiceTurnAction` returns `too_long`
@@ -241,7 +247,7 @@ the PRs, `FIX_BOTTIE.md` status lines and git history.
 
 ## Validation (2026-12-15)
 
-- Rust: `cargo test` passes 1009 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1010 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests pass
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 68 `warning:` lines (style lints, none new).
@@ -249,7 +255,7 @@ the PRs, `FIX_BOTTIE.md` status lines and git history.
   (562), `storage.rs` (541), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
   touch it.
-- Frontend: `npm test` passes 605 tests; `npm run check` is clean. `page-state-runs.test.ts` is now 515 lines;
+- Frontend: `npm test` passes 610 tests; `npm run check` is clean. `page-state-runs.test.ts` is now 515 lines;
   split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).

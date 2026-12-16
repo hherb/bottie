@@ -239,15 +239,17 @@ off-by-default audio delivery and retention, latency status, and durable input-d
 
 ### Hands-free conversation mode
 
-Research and plan: `docs/voice-mode-*` (PR #244, draft). Phase 0 merged in PR #241 (2026-11-07). On `main` since:
+Research and plan: `docs/voice-mode-*` (PR #244). Phase 0 merged in PR #241 (2026-11-07). On `main` since:
 natural speech chunks queued without inter-chunk gaps (8737bd3, 4a7c442) and an off-thread Silero release gate
 (6956041).
 
 - [ ] real-device run, especially Bluetooth input: endpoint timing and word loss under a slow first `speak`;
-- [x] Silero load failures reported and retried (#238); dropped VAD frames counted on the frame clock (#239);
+- [x] Silero load failures reported and retried (#238); dropped VAD frames counted on the frame clock (#239,
+      superseded by #247);
 - [x] phase-0 review test gaps closed; a voice turn over the draft limit ends the session and is kept (#240);
 - [x] why a session ended or could not start stays on screen (#302); Silero inference failures reported and no VAD
-      frame dropped (#247); voice test hardening (#303);
+      frame dropped (#247); voice test hardening (#303); a failed recognition ends the session with its reason (PR #304);
+- [ ] speech failures keep no cause or log (#305); quiet-input hint and thrown turn errors not shown (#306);
 - [ ] open follow-up: #237 (stream recovery reports success; needs a real device).
 
 ### Optional neural speech evaluation — MOSS-TTS-Nano

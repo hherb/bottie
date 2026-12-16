@@ -172,9 +172,7 @@ describe("voice conversation errors", () => {
       "Local speech is unavailable, so the spoken reply cannot start.",
     );
     expect(voiceCommandErrorFeedback("speech_playback_failed")).toBe("Local speech failed during the spoken reply.");
-    expect(voiceCommandErrorFeedback("microphone_failed")).toBe(
-      "The microphone could not start listening for the next turn.",
-    );
+    expect(voiceCommandErrorFeedback("microphone_failed")).toBe("The microphone could not start listening.");
     expect(voiceCommandErrorFeedback("command_failed")).toBe("The voice conversation request failed. Try again.");
   });
 });
@@ -217,7 +215,7 @@ describe("voice turn decision", () => {
     expect(voiceTurnAction(turnInput({ capturing: true, phase: "listening" }))).toBe("none");
   });
 
-  it("reopens a capture that closed without a usable transcript, once", () => {
+  it("reopens a capture that heard nothing, once, and ends on a failed recognition", () => {
     const nothingHeard: MicrophoneStatus = { ...CAPTURED_TRANSCRIPT, transcriptSegments: [] };
     const recognitionFailed: MicrophoneStatus = {
       ...CAPTURED_TRANSCRIPT,
@@ -226,7 +224,7 @@ describe("voice turn decision", () => {
       transcriptionErrorCode: "recognition_failed",
     };
     expect(voiceTurnAction(turnInput({ microphone: nothingHeard }))).toBe("resume");
-    expect(voiceTurnAction(turnInput({ microphone: recognitionFailed }))).toBe("resume");
+    expect(voiceTurnAction(turnInput({ microphone: recognitionFailed }))).toBe("end");
     expect(voiceTurnAction(turnInput({ microphone: nothingHeard, resumeRequested: true }))).toBe("none");
     // The final recognition is still running, so the turn is not settled yet.
     expect(voiceTurnAction(turnInput({ microphone: { ...nothingHeard, transcriptionPhase: "transcribing" } }))).toBe(

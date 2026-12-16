@@ -15,6 +15,7 @@ export type VoiceTurnHost = Pick<
   | "prompt"
   | "sendMessage"
   | "useMicrophoneTranscriptAsText"
+  | "microphoneTranscriptDraftError"
   | "clearMicrophoneTranscriptDraftFeedback"
 >;
 
@@ -104,7 +105,8 @@ export class VoiceTurnState {
         this.feedback = "This voice turn is over the 32 KiB text limit, so it was not sent. Its transcript was kept.";
         await this.page.voice.end();
       } else if (action === "end") {
-        // The conversation view replaces the microphone's own error line, so the failure is carried into voice feedback.
+        // The conversation view replaces the microphone's own error line, so a failed capture or recognition is
+        // carried into voice feedback.
         this.feedback = microphoneFeedback(this.page.microphone.status);
         await this.page.voice.end();
       }
@@ -131,16 +133,14 @@ export class VoiceTurnState {
     const transcript = voiceTurnTranscript(this.page.microphone.status);
     if (transcript === null) return;
     if (!this.page.canSend) {
-      this.feedback =
-        "A voice turn needs a reachable provider and a selected model. The transcript stays in your draft.";
-      this.page.useMicrophoneTranscriptAsText();
-      await this.page.voice.end();
+      await this.endWithDraftCopy(
+        "A voice turn needs a reachable provider and a selected model.",
+        " The transcript stays in your draft.",
+      );
       return;
     }
     if (this.page.prompt.trim().length > 0) {
-      this.feedback = "Finish or clear your draft first · the voice turn was copied into it.";
-      this.page.useMicrophoneTranscriptAsText();
-      await this.page.voice.end();
+      await this.endWithDraftCopy("Finish or clear your draft first", " · the voice turn was copied into it.");
       return;
     }
     this.voiceTurnSubmitted = true;
@@ -159,6 +159,12 @@ export class VoiceTurnState {
     this.voiceTurnSubmitted = false;
     this.feedback = "The voice turn was not sent. The transcript stays in your draft.";
     // The transcript is already the draft, so ending is the only recovery that cannot duplicate it.
+    await this.page.voice.end();
+  }
+  /** Ends over a turn that cannot be sent; `copied` is only claimed if the draft took it. */
+  private async endWithDraftCopy(reason: string, copied: string): Promise<void> {
+    this.page.useMicrophoneTranscriptAsText();
+    this.feedback = this.page.microphoneTranscriptDraftError ? reason : reason + copied;
     await this.page.voice.end();
   }
   /** Returns to listening when possible, otherwise ends the session so no dead microphone stays armed. */
