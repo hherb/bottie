@@ -232,18 +232,21 @@ export class PageState {
     ) {
       return false;
     }
+    let runContext: ProviderRunContext | null = null;
     this.isPersistingMessage = true;
-    if (this.speech.status.phase === "speaking") await this.speech.stop();
-    const submittedAttachments = this.attachment.beginSubmission();
-    const runContext = await this.history.persistUserMessage(
-      submittedPrompt,
-      submittedAttachments.map((attachment) => attachment.id),
-    );
-    this.isPersistingMessage = false;
-    if (!runContext) {
-      this.attachment.cancelSubmission();
-      return false;
+    try {
+      if (this.speech.status.phase === "speaking") await this.speech.stop();
+      const submittedAttachments = this.attachment.beginSubmission();
+      runContext = await this.history.persistUserMessage(
+        submittedPrompt,
+        submittedAttachments.map((attachment) => attachment.id),
+      );
+    } finally {
+      // Also after an exception: the flag locks the composer, so the draft could be neither edited nor sent again.
+      this.isPersistingMessage = false;
+      if (!runContext) this.attachment.cancelSubmission();
     }
+    if (!runContext) return false;
     const completedAttachments = this.attachment.finishSubmission();
     this.messages.push({
       id: nextMessageId(),

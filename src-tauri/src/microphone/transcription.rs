@@ -4,7 +4,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        mpsc::{SyncSender, sync_channel},
+        mpsc::{Receiver, SyncSender, sync_channel},
     },
     thread,
 };
@@ -16,7 +16,7 @@ use crate::diagnostics::Diagnostics;
 
 use super::{
     CaptureState, VoiceActivity, VoiceSegment,
-    failure::{FailureLog, SpeechFailure},
+    failure::{FailureLog, SpeechFailure, catch_panic, io_cause},
     lock,
     native_log::native_call,
     pinned_assets::prepare_pinned_model,
@@ -140,35 +140,9 @@ impl TranscriptionWorker {
         thread::Builder::new()
             .name("bottie-speech-recognition".into())
             .spawn(move || {
-                let mut transcriber = None;
-                while receiver.recv().is_ok() {
-                    if transcriber.is_none() && lock(&shared).pending_transcription.is_some() {
-                        transcriber = match WhisperTranscriber::load(&model_cache_path) {
-                            Ok(value) => Some(value),
-                            Err(failure) => {
-                                let pending = { lock(&shared).take_pending_transcription() };
-                                if let Some(job) = pending {
-                                    finish_job(&shared, &logs, &job, Err(failure));
-                                }
-                                continue;
-                            }
-                        };
-                    }
-                    loop {
-                        let pending = { lock(&shared).take_pending_transcription() };
-                        let Some(job) = pending else {
-                            break;
-                        };
-                        process_job(
-                            &shared,
-                            &logs,
-                            transcriber
-                                .as_ref()
-                                .expect("the local recognizer was initialized"),
-                            &job,
-                        );
-                    }
-                }
+                run_worker(&receiver, &shared, &logs, || {
+                    WhisperTranscriber::load(&model_cache_path)
+                })
             })
             .expect("the native speech-recognition worker should start");
         Self { wake }
@@ -177,6 +151,56 @@ impl TranscriptionWorker {
     /// Returns a bounded non-blocking wake sender for the audio owner.
     pub(super) fn wake_handle(&self) -> SyncSender<()> {
         self.wake.clone()
+    }
+}
+
+/// Recognizes pending jobs until every wake handle is gone. `load` is Whisper's; tests pass their own.
+///
+/// Nothing restarts this worker, so a panic must not end it: every later capture would wait for a model forever.
+fn run_worker<R: Recognizer>(
+    receiver: &Receiver<()>,
+    shared: &Arc<Mutex<CaptureState>>,
+    logs: &RecognitionLogs,
+    load: impl Fn() -> Result<R, SpeechFailure>,
+) {
+    let mut recognizer = None;
+    while receiver.recv().is_ok() {
+        loop {
+            let pending = lock(shared)
+                .pending_transcription
+                .as_ref()
+                .map(|job| job.capture_id);
+            let Some(capture_id) = pending else {
+                break;
+            };
+            if recognizer.is_none() {
+                match catch_panic(&load).and_then(|loaded| loaded) {
+                    Ok(loaded) => recognizer = Some(loaded),
+                    Err(failure) => {
+                        let job = { lock(shared).take_pending_transcription() };
+                        match job {
+                            Some(job) => finish_job(shared, logs, &job, Err(failure)),
+                            // The capture was discarded while the model loaded. The cause still counts.
+                            None => logs.recognition.report::<()>(capture_id, &Err(failure)),
+                        }
+                        break;
+                    }
+                }
+            }
+            let job = { lock(shared).take_pending_transcription() };
+            let (Some(loaded), Some(job)) = (&recognizer, job) else {
+                break;
+            };
+            if catch_panic(|| process_job(shared, logs, loaded, &job)).is_err() {
+                recognizer = None;
+                // Not the panic's own message: it could quote the transcript.
+                let failure = SpeechFailure::new(
+                    TranscriptionErrorCode::RecognitionFailed,
+                    "the recognizer panicked",
+                );
+                finish_job(shared, logs, &job, Err(failure));
+            }
+        }
     }
 }
 
@@ -225,7 +249,7 @@ impl WhisperTranscriber {
         std::fs::create_dir_all(cache_dir).map_err(|error| {
             SpeechFailure::new(
                 TranscriptionErrorCode::ModelUnavailable,
-                format!("create model cache: {}", error.kind()),
+                format!("create model cache: {}", io_cause(&error)),
             )
         })?;
         let model_path = prepare_pinned_model(cache_dir)?;

@@ -1,8 +1,11 @@
-/** Shared statuses for the voice conversation tests. */
+/** Shared statuses and failures for the voice conversation tests. */
+
+import { vi } from "vitest";
 
 import type { ModelInfo } from "$lib/inference";
 import type { MicrophoneStatus } from "$lib/microphone";
 import { INITIAL_VOICE_CONVERSATION_STATUS, type VoiceConversationStatus } from "$lib/voice-conversation";
+import type { PageState } from "./page-state.svelte";
 
 export const LOCAL_MODEL: ModelInfo = {
   providerId: "ollama",
@@ -72,3 +75,12 @@ export const LISTENING = status();
 export const THINKING = status({ phase: "thinking" });
 export const FINALIZING = status({ phase: "finalizing" });
 export const INACTIVE = { ...INITIAL_VOICE_CONVERSATION_STATUS };
+
+/** Makes the send path throw after it stored the turn, so only the reply is missing; `draft` was typed since. */
+export function throwAfterSending(state: PageState, draft = ""): void {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(state, "sendMessage").mockImplementation(async () => {
+    state.prompt = draft;
+    throw new Error("send path failed");
+  });
+}

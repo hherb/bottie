@@ -42,6 +42,7 @@ import {
   RECORDING_MICROPHONE,
   status,
   THINKING,
+  throwAfterSending,
   TRANSCRIPT,
 } from "./page-state-voice.fixtures";
 
@@ -312,19 +313,10 @@ describe("PageState voice conversation turns", () => {
     expect(state.prompt).toBe("");
   });
 
-  /** Makes the send path throw after it stored the turn and emptied the draft, so only the reply is missing. */
-  function throwAfterSending(state: PageState): void {
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.spyOn(state, "sendMessage").mockImplementation(async () => {
-      state.prompt = "";
-      throw new Error("send path failed");
-    });
-  }
-
   it("ends with the turn in the draft when sending it throws", async () => {
     const state = readyPage();
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.spyOn(state, "sendMessage").mockRejectedValue(new Error("send path failed"));
+    vi.spyOn(state.history, "persistUserMessage").mockRejectedValue(new Error("send path failed"));
 
     await captureOneTurn(state);
 
@@ -333,11 +325,12 @@ describe("PageState voice conversation turns", () => {
     expect(resumeVoiceListening).not.toHaveBeenCalled();
     expect(state.prompt).toBe(TRANSCRIPT);
     expect(state.voiceTurn.feedback).toBe("The voice turn was not sent. The transcript stays in your draft.");
+    expect(state.canSend).toBe(true);
   });
 
   it("says that a turn failed when listening resumes after it", async () => {
     const state = readyPage();
-    throwAfterSending(state);
+    throwAfterSending(state, "my next message");
 
     await captureOneTurn(state);
 
@@ -348,16 +341,20 @@ describe("PageState voice conversation turns", () => {
     expect(state.voice.status.active).toBe(true);
   });
 
-  it("says why when a failed turn can neither resume nor continue", async () => {
+  it.each([
+    ["microphone_failed", "The microphone could not start listening."],
+    // A refusal without an error of its own must not end the session in silence.
+    ["speech_active", "Something went wrong with that voice turn, so it may get no reply."],
+  ])("says why when a failed turn can neither resume nor continue: %s", async (refusal, feedback) => {
     const state = readyPage();
     throwAfterSending(state);
-    vi.mocked(resumeVoiceListening).mockRejectedValue("microphone_failed");
+    vi.mocked(resumeVoiceListening).mockRejectedValue(refusal);
 
     await captureOneTurn(state);
 
     await vi.waitFor(() => expect(state.voice.status.active).toBe(false));
     // Ending clears the store's error, so the resume failure has to be carried into the voice feedback.
-    await vi.waitFor(() => expect(state.voiceTurn.feedback).toBe("The microphone could not start listening."));
+    await vi.waitFor(() => expect(state.voiceTurn.feedback).toBe(feedback));
   });
 
   it("shows the first failure, not the one its recovery then ran into", async () => {

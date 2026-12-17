@@ -39,7 +39,7 @@ pub(crate) use correction::TranscriptCorrectionError;
 use devices::MicrophoneDeviceRegistry;
 pub(crate) use devices::{MicrophoneDeviceCommandError, MicrophoneInputDeviceList};
 use endpointing::EndReason;
-use failure::FailureLog;
+use failure::{FailureLog, SpeechFailure};
 use latency::MicrophoneLatency;
 use transcription::{
     TranscriptSegment, TranscriptionErrorCode, TranscriptionPhase, TranscriptionWorker,
@@ -250,16 +250,10 @@ impl MicrophoneController {
         let gate_handles = if mode == MicrophoneMode::Conversation {
             let mut gate = lock(&self.vad_gate);
             let gate = gate.get_or_insert_with(|| {
-                let shared = self.shared.clone();
-                let log = FailureLog::new(
-                    self.diagnostics.clone(),
-                    "warn",
-                    "Silence filter failed: voice turns end on loudness alone",
-                );
-                VadGate::start(self.model_cache_path.clone(), move |capture_id, outcome| {
-                    log.report(capture_id, &outcome);
-                    lock(&shared).gate_vad_error = outcome.err().map(|failure| failure.code);
-                })
+                VadGate::start(
+                    self.model_cache_path.clone(),
+                    gate_reporter(self.shared.clone(), self.diagnostics.clone()),
+                )
             });
             Some((gate.verdict(), gate.sender()))
         } else {
@@ -314,6 +308,22 @@ impl MicrophoneController {
         }
         lock(&self.shared).reset();
         self.status()
+    }
+}
+
+/// Reports the release gate's results to the status and, on failure, to the session diagnostics.
+fn gate_reporter(
+    shared: Arc<Mutex<CaptureState>>,
+    diagnostics: Diagnostics,
+) -> impl Fn(u64, Result<(), SpeechFailure>) + Send + 'static {
+    let log = FailureLog::new(
+        diagnostics,
+        "warn",
+        "Silence filter failed: voice turns end on loudness alone",
+    );
+    move |capture_id, outcome| {
+        log.report(capture_id, &outcome);
+        lock(&shared).gate_vad_error = outcome.err().map(|failure| failure.code);
     }
 }
 

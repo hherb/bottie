@@ -59,6 +59,9 @@ fn a_failed_silero_inference_recognizes_everything_and_is_reported() {
     }
 }
 
+const RECOGNITION: &str = "Speech recognition failed";
+const VAD: &str = "Silence filter failed: recordings are recognized unfiltered";
+
 /// Plays back one scripted Silero load, Silero inference and recognition result.
 struct ScriptedRecognizer {
     load: Option<Result<(), SpeechFailure>>,
@@ -83,6 +86,36 @@ impl Recognizer for ScriptedRecognizer {
     }
 }
 
+/// One silent final job of the current capture.
+fn silent_job(shared: &Mutex<CaptureState>) -> TranscriptionJob {
+    TranscriptionJob {
+        capture_id: lock(shared).capture_id,
+        generation: 1,
+        is_final: true,
+        samples: vec![0.0; 160],
+        sample_rate_hz: TARGET_SAMPLE_RATE_HZ,
+        offset_ms: 0,
+        end_ms: 10,
+    }
+}
+
+/// The headline and cause of every recorded diagnostic.
+fn recorded(diagnostics: &Diagnostics) -> Vec<(String, String)> {
+    tauri::async_runtime::block_on(diagnostics.lock())
+        .iter()
+        .map(|entry| {
+            (
+                entry.event.clone(),
+                entry.detail.clone().unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+fn entry(event: &str, cause: &str) -> (String, String) {
+    (event.to_owned(), cause.to_owned())
+}
+
 #[test]
 fn a_job_publishes_every_failure_code_and_records_its_cause() {
     use TranscriptionErrorCode::{ModelUnavailable, RecognitionFailed};
@@ -95,14 +128,14 @@ fn a_job_publishes_every_failure_code_and_records_its_cause() {
             None,
             Ok(()),
             (Some(ModelUnavailable), None),
-            vec!["host not found"],
+            entry(VAD, "host not found"),
         ),
         (
             None,
             Some(broken()),
             Ok(()),
             (Some(RecognitionFailed), None),
-            vec!["failed to decode"],
+            entry(VAD, "failed to decode"),
         ),
         // A working inference clears an earlier failure.
         (
@@ -110,28 +143,20 @@ fn a_job_publishes_every_failure_code_and_records_its_cause() {
             Some(Ok(())),
             Ok(()),
             (None, None),
-            vec!["host not found"],
+            entry(VAD, "host not found"),
         ),
         (
             None,
             None,
             broken(),
             (None, Some(RecognitionFailed)),
-            vec!["failed to decode"],
+            entry(RECOGNITION, "failed to decode"),
         ),
     ];
-    for (load, inference, recognition, codes, causes) in cases {
+    for (load, inference, recognition, codes, expected) in cases {
         let diagnostics = Diagnostics::default();
         let shared = Arc::new(Mutex::new(CaptureState::default()));
-        let job = TranscriptionJob {
-            capture_id: lock(&shared).capture_id,
-            generation: 1,
-            is_final: true,
-            samples: vec![0.0; 160],
-            sample_rate_hz: TARGET_SAMPLE_RATE_HZ,
-            offset_ms: 0,
-            end_ms: 10,
-        };
+        let job = silent_job(&shared);
         let recognizer = ScriptedRecognizer {
             load,
             inference,
@@ -148,12 +173,107 @@ fn a_job_publishes_every_failure_code_and_records_its_cause() {
             (state.recognizer_vad_error, state.transcription_error_code),
             codes
         );
-        let recorded: Vec<_> = tauri::async_runtime::block_on(diagnostics.lock())
-            .iter()
-            .filter_map(|entry| entry.detail.clone())
-            .collect();
-        assert_eq!(recorded, causes);
+        assert_eq!(recorded(&diagnostics), [expected]);
     }
+}
+
+/// Wakes the worker once for one silent job and returns what it recorded.
+fn run_worker_once<R: Recognizer>(
+    shared: &Arc<Mutex<CaptureState>>,
+    load: impl Fn() -> Result<R, SpeechFailure>,
+) -> Vec<(String, String)> {
+    let diagnostics = Diagnostics::default();
+    lock(shared).pending_transcription = Some(silent_job(shared));
+    let (wake, receiver) = sync_channel(1);
+    wake.send(()).unwrap();
+    drop(wake);
+    run_worker(
+        &receiver,
+        shared,
+        &RecognitionLogs::new(diagnostics.clone()),
+        load,
+    );
+    recorded(&diagnostics)
+}
+
+#[test]
+fn a_failed_model_load_reaches_the_status_and_the_diagnostics() {
+    let shared = Arc::new(Mutex::new(CaptureState::default()));
+    // A file where the cache folder belongs fails the real load before any download.
+    let blocked = std::env::temp_dir().join(format!("bottie-no-cache-{}", std::process::id()));
+    std::fs::write(&blocked, b"").unwrap();
+    let recorded = run_worker_once(&shared, || WhisperTranscriber::load(&blocked));
+    std::fs::remove_file(&blocked).unwrap();
+
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0].0, RECOGNITION);
+    assert!(
+        recorded[0].1.starts_with("create model cache: "),
+        "{recorded:?}"
+    );
+    let state = lock(&shared);
+    assert_eq!(state.transcription_phase, TranscriptionPhase::Error);
+    assert_eq!(
+        state.transcription_error_code,
+        Some(TranscriptionErrorCode::ModelUnavailable)
+    );
+}
+
+#[test]
+fn a_load_failure_is_recorded_even_when_its_capture_was_discarded() {
+    let shared = Arc::new(Mutex::new(CaptureState::default()));
+    let recorded = run_worker_once(&shared, || {
+        lock(&shared).pending_transcription = None;
+        Err::<ScriptedRecognizer, _>(SpeechFailure::new(
+            TranscriptionErrorCode::ModelUnavailable,
+            "host not found",
+        ))
+    });
+    assert_eq!(recorded, [entry(RECOGNITION, "host not found")]);
+    assert_eq!(lock(&shared).transcription_error_code, None);
+}
+
+/// Panics on its first job, quoting what was said, and queues a second one.
+struct PanickingRecognizer<'a> {
+    shared: &'a Mutex<CaptureState>,
+    broken: std::cell::Cell<bool>,
+}
+
+impl Recognizer for PanickingRecognizer<'_> {
+    fn prepare_vad(&self, _capture_id: u64) -> Option<Result<(), SpeechFailure>> {
+        None
+    }
+
+    fn transcribe(
+        &self,
+        _job: &TranscriptionJob,
+        _report_vad: impl FnOnce(Result<(), SpeechFailure>),
+    ) -> Result<Vec<RawTranscriptSegment>, SpeechFailure> {
+        if self.broken.take() {
+            lock(self.shared).pending_transcription = Some(silent_job(self.shared));
+            panic!("private words");
+        }
+        Ok(Vec::new())
+    }
+}
+
+#[test]
+fn a_panicking_recognizer_is_reported_without_its_message_and_replaced() {
+    let shared = Arc::new(Mutex::new(CaptureState::default()));
+    let loads = std::cell::Cell::new(0);
+    let recorded = run_worker_once(&shared, || {
+        loads.set(loads.get() + 1);
+        Ok(PanickingRecognizer {
+            shared: &shared,
+            broken: (loads.get() == 1).into(),
+        })
+    });
+    assert_eq!(recorded, [entry(RECOGNITION, "the recognizer panicked")]);
+    assert_eq!(loads.get(), 2);
+    // The second job ran on the fresh model and cleared the error.
+    let state = lock(&shared);
+    assert_eq!(state.transcription_phase, TranscriptionPhase::Ready);
+    assert_eq!(state.transcription_error_code, None);
 }
 
 #[test]

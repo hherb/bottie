@@ -1,6 +1,6 @@
 //! Catches the reason whisper.cpp logs for a failure.
 //!
-//! whisper-rs returns little more than "null pointer" when a call fails, and one Silero failure even comes back as
+//! whisper-rs returns only a generic error when a call fails, and one Silero failure even comes back as
 //! success. whisper.cpp does log the reason, on the thread that made the call. whisper-rs forwards those lines to the
 //! `log` crate, so the logger here keeps the first error line per thread and [`native_call`] hands it to the caller.
 
@@ -15,7 +15,7 @@ use super::{
 };
 
 thread_local! {
-    /// The first error line since the current [`native_call`] began: later lines only report its consequences.
+    /// The first error line since the current [`native_call`] began: later lines usually report its consequences.
     static FIRST_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
@@ -63,9 +63,10 @@ pub(super) fn strict_native_call<T>(
 fn with_logged_error<T>(call: impl FnOnce() -> T) -> (T, Option<String>) {
     static INSTALL: Once = Once::new();
     INSTALL.call_once(|| {
-        // If another logger were ever installed first, failures would lose their whisper.cpp text and strict calls
-        // their extra check, but nothing would break.
-        if log::set_logger(&NativeErrorLog).is_ok() {
+        // With another logger installed first, a failed Silero compute would count as silence again and drop speech.
+        let installed = log::set_logger(&NativeErrorLog).is_ok();
+        debug_assert!(installed, "whisper.cpp errors need Bottie's own logger");
+        if installed {
             log::set_max_level(LevelFilter::Error);
         }
         install_logging_hooks();

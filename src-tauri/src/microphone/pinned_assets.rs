@@ -15,7 +15,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use super::{
-    failure::{SpeechFailure, path_free},
+    failure::{SpeechFailure, io_cause, path_free},
     transcription::TranscriptionErrorCode::{ModelIntegrity, ModelUnavailable},
 };
 
@@ -102,13 +102,10 @@ fn download_failure(error: &ApiError) -> SpeechFailure {
     )
 }
 
-/// Names why a download failed without the paths and addresses some messages include.
+/// Names why a download failed without the paths and URLs some messages include.
 fn download_cause(error: &ApiError) -> String {
     match error {
-        ApiError::IoError(error) => error.kind().to_string(),
-        ApiError::TooManyRetries(inner) => {
-            format!("too many retries, last: {}", download_cause(inner))
-        }
+        ApiError::IoError(error) => io_cause(error),
         other => path_free(&other.to_string()),
     }
 }
@@ -123,13 +120,16 @@ fn verify_cached_file(
     let file = File::open(path).map_err(|error| {
         SpeechFailure::new(
             ModelUnavailable,
-            format!("open cached model: {}", error.kind()),
+            format!("open cached model: {}", io_cause(&error)),
         )
     })?;
-    let verified = verify_model_reader(file, expected_size, expected_sha256);
-    if matches!(&verified, Err(failure) if failure.code == ModelIntegrity) {
-        // Removing the snapshot entry makes the next `get` download the pinned revision again.
-        let _ = std::fs::remove_file(path);
+    let mut verified = verify_model_reader(file, expected_size, expected_sha256);
+    // Removing the snapshot entry makes the next `get` download the pinned revision again.
+    if let Err(failure) = &mut verified
+        && failure.code == ModelIntegrity
+        && let Err(error) = std::fs::remove_file(path)
+    {
+        failure.cause += &format!("; could not remove it: {}", io_cause(&error));
     }
     verified
 }
@@ -146,7 +146,7 @@ fn verify_model_reader(
         let count = reader.read(&mut buffer).map_err(|error| {
             SpeechFailure::new(
                 ModelUnavailable,
-                format!("read cached model: {}", error.kind()),
+                format!("read cached model: {}", io_cause(&error)),
             )
         })?;
         if count == 0 {
@@ -216,22 +216,45 @@ mod tests {
         assert_eq!(verify_cached_file(&path, 3, digest), Ok(()));
         assert!(path.exists(), "a verified file stays cached");
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(
-            verify_cached_file(&path, 3, digest),
-            Err(SpeechFailure::new(
-                ModelUnavailable,
-                "open cached model: entity not found"
-            ))
+        let missing = verify_cached_file(&path, 3, digest).unwrap_err();
+        assert_eq!(missing.code, ModelUnavailable);
+        assert!(
+            missing
+                .cause
+                .starts_with("open cached model: entity not found"),
+            "{missing:?}"
+        );
+    }
+
+    /// Otherwise every retry reports the same checksum mismatch with no hint that the repair itself fails.
+    #[cfg(unix)]
+    #[test]
+    fn a_corrupt_file_that_cannot_be_removed_says_so() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+
+        let dir = std::env::temp_dir().join(format!("bottie-locked-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("model.bin");
+        fs::write(&path, b"abd").unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+        let failure = verify_cached_file(&path, 4, "").unwrap_err();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(failure.code, ModelIntegrity);
+        assert!(
+            failure
+                .cause
+                .contains("expected 4; could not remove it: permission denied"),
+            "{failure:?}"
         );
     }
 
     #[test]
     fn a_failed_download_names_its_cause_without_a_path() {
-        let offline = ApiError::IoError(std::io::ErrorKind::NotConnected.into());
         let cases = [
             (
-                ApiError::TooManyRetries(Box::new(offline)),
-                "model download: too many retries, last: not connected",
+                ApiError::IoError(std::io::ErrorKind::NotConnected.into()),
+                "model download: not connected",
             ),
             (
                 ApiError::LockAcquisition("/Users/alice/speech-models/blob.lock".into()),

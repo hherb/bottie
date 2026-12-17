@@ -6,7 +6,6 @@
 //! the endpointer's hangover starts from the real end of the utterance.
 
 use std::{
-    panic::{AssertUnwindSafe, catch_unwind},
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard,
@@ -16,8 +15,7 @@ use std::{
 };
 
 use super::{
-    failure::SpeechFailure,
-    transcription::TranscriptionErrorCode,
+    failure::{SpeechFailure, catch_panic},
     vad_silero::{LoadPerCapture, SileroVad, SpeechWindow},
 };
 
@@ -74,8 +72,8 @@ pub(super) struct VadGate {
 
 impl VadGate {
     /// Starts the worker immediately; the model loads and downloads inside it so capture is never blocked.
-    /// `report` receives the capture id and the result of each load attempt (at most one per capture) and of each
-    /// inference, so a failure reaches the status and the diagnostics, and the next success clears it.
+    /// `report` receives the capture id and the result of each load attempt (at most one per capture), of each
+    /// inference and of a panic, so a failure reaches the status and the diagnostics, and the next success clears it.
     pub(super) fn start(
         cache_dir: PathBuf,
         report: impl Fn(u64, Result<(), SpeechFailure>) + Send + 'static,
@@ -154,7 +152,7 @@ fn run_worker<V>(
             GateCommand::Shutdown => break,
             GateCommand::Window(window) => {
                 let capture_id = window.capture_id;
-                let evaluated = catch_unwind(AssertUnwindSafe(|| {
+                let evaluated = catch_panic(|| {
                     if let Some(load) = vad.ensure(capture_id, &load) {
                         report(capture_id, load);
                     }
@@ -162,17 +160,11 @@ fn run_worker<V>(
                         let speech = infer(vad, &window.samples_16k);
                         publish_window(&window, speech, &verdict, &report);
                     }
-                }));
+                });
                 // Nothing restarts this worker, so a panic must not end it: that would disable the gate silently.
-                if evaluated.is_err() {
+                if let Err(panicked) = evaluated {
                     vad.unload();
-                    report(
-                        capture_id,
-                        Err(SpeechFailure::new(
-                            TranscriptionErrorCode::RecognitionFailed,
-                            "the release-gate worker panicked",
-                        )),
-                    );
+                    report(capture_id, Err(panicked));
                 }
             }
         }
@@ -229,7 +221,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 mod tests {
     use std::cell::{Cell, RefCell};
 
-    use super::*;
+    use super::{super::transcription::TranscriptionErrorCode, *};
 
     fn inference_failure() -> SpeechFailure {
         SpeechFailure::new(
@@ -351,13 +343,17 @@ mod tests {
                 assert!(*model > 1, "broken model");
                 Ok(None)
             },
-            |capture_id, outcome| reports.borrow_mut().push((capture_id, outcome.is_ok())),
+            |capture_id, outcome| reports.borrow_mut().push((capture_id, outcome)),
+        );
+        let panicked = SpeechFailure::new(
+            TranscriptionErrorCode::RecognitionFailed,
+            "panicked: broken model",
         );
         // Load, then the panic. The broken model is dropped and this capture has used its load attempt, so its second
         // window is skipped. The next capture loads a fresh model and is evaluated.
         assert_eq!(
             reports.into_inner(),
-            [(1, true), (1, false), (2, true), (2, true)]
+            [(1, Ok(())), (1, Err(panicked)), (2, Ok(())), (2, Ok(()))]
         );
         assert_eq!(loads.get(), 2);
         assert_eq!(*lock(&shared), verdict(2, 1_000, None));

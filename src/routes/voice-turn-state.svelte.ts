@@ -112,11 +112,13 @@ export class VoiceTurnState {
       }
     } catch (error) {
       console.warn("Could not advance the voice conversation turn", error);
-      // The draft was empty before this turn, so text in it now is the turn that was not sent.
-      if (this.voiceTurnSubmitted && this.page.prompt.trim().length > 0) await this.endWithUnsentTurn();
+      // Sending empties the draft, so it only still holds this turn's transcript if the turn was not sent.
+      if (this.page.prompt === voiceTurnTranscript(this.page.microphone.status)) await this.endWithUnsentTurn();
       else {
+        const active = this.page.voice.status.active;
         await this.recoverVoiceTurn();
-        if (this.page.voice.status.active && this.feedback === "")
+        // Recovery may have ended the session without a reason of its own. A session the user ended needs none.
+        if (active && this.feedback === "")
           this.feedback = "Something went wrong with that voice turn, so it may get no reply.";
       }
     } finally {

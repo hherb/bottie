@@ -56,7 +56,7 @@ impl SileroVad {
     /// failed, which must never be mistaken for silence.
     ///
     /// whisper.cpp logs an error but still reports success when computing a chunk fails, hence the strict call: the
-    /// segments would be built from leftover probabilities.
+    /// segments would be built from leftover or zero probabilities.
     pub(super) fn speech_window(
         &mut self,
         samples_16k: &[f32],
@@ -124,7 +124,7 @@ impl<T> LoadPerCapture<T> {
         self.value = None;
     }
 
-    /// The loaded value, if any attempt has succeeded.
+    /// The value, while one is loaded.
     pub(super) fn value(&mut self) -> Option<&mut T> {
         self.value.as_mut()
     }

@@ -36,14 +36,15 @@ Last verified: 2026-12-17 (branch `fix/issues-305-306-speech-causes`).
 
 2026-12-17 (#305, part of #306, PR #307): speech-model failures now say why in Recent diagnostics. `SpeechFailure`
 (`microphone/failure.rs`) carries the stable code plus a path-free cause from `pinned_assets.rs`, Silero and Whisper;
-the WebView still gets only the code. `FailureLog` records a cause once, and again only with another code or when it
-returns in a later capture after working in between, so eight windows a second cannot flood the 100-entry history.
+the microphone status still gets only the code. `FailureLog` records each failure (code and cause) once per capture, and
+a lasting one not again in later captures, so eight windows a second cannot flood the 100-entry history.
 `microphone/native_log.rs` is the process `log` logger (whisper-rs feature `log_backend`): it keeps the first
 whisper.cpp error line per thread. `strict_native_call` uses it to fail the one Silero call that reports a failed
-compute as success. A panic while evaluating a window no longer ends the release-gate worker: it is reported, and the
-model is loaded again. `process_job` takes a `Recognizer` trait, so a scripted recognizer now pins what it publishes.
-#306: if sending a voice turn throws, the session ends with "not sent" while the turn is still the draft; any other
-exception leaves a message when listening resumes. `transcription.rs`'s tests moved to `transcription/tests.rs`.
+compute as success. A panic no longer ends the release-gate worker or the recognition worker: it is reported, and the
+model is loaded again (the gate's at most once per capture). `process_job` takes a `Recognizer` trait, so a scripted
+recognizer now pins what it publishes. #306: if sending a voice turn throws, the session ends with "not sent" while the
+turn is still the draft, and the composer is unlocked again; any other exception leaves a message too.
+`transcription.rs`'s tests moved to `transcription/tests.rs`.
 
 2026-12-15 (#302, #303, #247, PR #304): the reason a voice conversation ended now stays on screen. `MicrophoneControl`
 shows it below the microphone line once no session is active, and also shows the error of a conversation that could
@@ -125,8 +126,9 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   step to fail; `restore_fault_tests.rs` and `restore_marker_tests.rs` drive it.
 - **Backups (2026-11-25 to 11-26, PRs #253-#268):** failures keep a path-free cause (SQLite's code text or an
   `io::ErrorKind`). Missing and damaged files are left out and counted apart (`SkippedFiles`) instead of blocking a
-  backup. Rotation keeps the newest complete automatic snapshot plus newer ones it could not read, and expires
-  permanently unreadable ones with a warning (`PayloadFault` in `storage/portable_backup/validation.rs`).
+  backup. While no retained snapshot is complete, rotation also keeps the newest complete automatic one plus newer
+  ones it could not read. It expires permanently unreadable ones with a warning, as agreed with the user in #264
+  (`PayloadFault` in `storage/portable_backup/validation.rs`).
 - **Before that (2026-10-29 to 11-25):** #235, #249, #232/#234, #246, #238/#239, #242, voice mode phase 0 (#241),
   FIX_BOTTIE items 1-8, 11-13, 15-18, 20-22 and issues #214, #216-#218, #220, #221, #223-#226 (bullets 1-2), #228,
   #230, #231.
@@ -149,7 +151,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2026-12-17)
 
-- Rust: `cargo test` passes 1019 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1027 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests pass
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 67 `warning:` lines (style lints, none new).
@@ -157,7 +159,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   (562), `storage.rs` (541), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
   touch it.
-- Frontend: `npm test` passes 612 tests; `npm run check` is clean. `page-state-runs.test.ts` is now 515 lines;
+- Frontend: `npm test` passes 613 tests; `npm run check` is clean. `page-state-runs.test.ts` is now 515 lines;
   split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
