@@ -15,7 +15,7 @@ use std::{
 };
 
 use super::{
-    transcription::TranscriptionErrorCode,
+    failure::{SpeechFailure, catch_panic},
     vad_silero::{LoadPerCapture, SileroVad, SpeechWindow},
 };
 
@@ -72,18 +72,26 @@ pub(super) struct VadGate {
 
 impl VadGate {
     /// Starts the worker immediately; the model loads and downloads inside it so capture is never blocked.
-    /// `report` receives the result of each load attempt (at most one per capture) and of each inference, so a failure
-    /// reaches the status and the next success clears it.
+    /// `report` receives the capture id and the result of each load attempt (at most one per capture), of each
+    /// inference and of a panic, so a failure reaches the status and the diagnostics, and the next success clears it.
     pub(super) fn start(
         cache_dir: PathBuf,
-        report: impl Fn(Result<(), TranscriptionErrorCode>) + Send + 'static,
+        report: impl Fn(u64, Result<(), SpeechFailure>) + Send + 'static,
     ) -> Self {
         let (commands, receiver) = sync_channel(COMMAND_CAPACITY);
         let verdict = Arc::new(Mutex::new(VadVerdict::default()));
         let shared = verdict.clone();
         let thread = thread::Builder::new()
             .name("bottie-silero-gate".to_owned())
-            .spawn(move || run_worker(receiver, shared, cache_dir, report))
+            .spawn(move || {
+                run_worker(
+                    receiver,
+                    shared,
+                    || SileroVad::load(&cache_dir),
+                    SileroVad::speech_window,
+                    report,
+                )
+            })
             .expect("the Silero release-gate worker should start");
         Self {
             commands,
@@ -128,11 +136,13 @@ pub(super) fn releases_speech(verdict: &VadVerdict, capture_id: u64, frame_ms: u
     }
 }
 
-fn run_worker(
+/// Evaluates windows until shutdown. `load` and `infer` are Silero's; tests pass their own.
+fn run_worker<V>(
     receiver: Receiver<GateCommand>,
     verdict: Arc<Mutex<VadVerdict>>,
-    cache_dir: PathBuf,
-    report: impl Fn(Result<(), TranscriptionErrorCode>),
+    load: impl Fn() -> Result<V, SpeechFailure>,
+    infer: impl Fn(&mut V, &[f32]) -> Result<Option<SpeechWindow>, SpeechFailure>,
+    report: impl Fn(u64, Result<(), SpeechFailure>),
 ) {
     // Loading may download the pinned asset on first use; until it succeeds the gate simply reports nothing. A failed
     // load is retried on the next capture.
@@ -141,14 +151,21 @@ fn run_worker(
         match command {
             GateCommand::Shutdown => break,
             GateCommand::Window(window) => {
-                if let Some(load) = vad.ensure(window.capture_id, || SileroVad::load(&cache_dir)) {
-                    report(load);
+                let capture_id = window.capture_id;
+                let evaluated = catch_panic(|| {
+                    if let Some(load) = vad.ensure(capture_id, &load) {
+                        report(capture_id, load);
+                    }
+                    if let Some(vad) = vad.value() {
+                        let speech = infer(vad, &window.samples_16k);
+                        publish_window(&window, speech, &verdict, &report);
+                    }
+                });
+                // Nothing restarts this worker, so a panic must not end it: that would disable the gate silently.
+                if let Err(panicked) = evaluated {
+                    vad.unload();
+                    report(capture_id, Err(panicked));
                 }
-                let Some(vad) = vad.value() else {
-                    continue;
-                };
-                let speech = vad.speech_window(&window.samples_16k);
-                publish_window(&window, speech, &verdict, &report);
             }
         }
     }
@@ -160,12 +177,13 @@ fn run_worker(
 /// while it takes the verdict's.
 fn publish_window(
     window: &GateWindow,
-    speech: Result<Option<SpeechWindow>, TranscriptionErrorCode>,
+    speech: Result<Option<SpeechWindow>, SpeechFailure>,
     verdict: &Mutex<VadVerdict>,
-    report: impl FnOnce(Result<(), TranscriptionErrorCode>),
+    report: impl FnOnce(u64, Result<(), SpeechFailure>),
 ) {
-    report(speech.map(|_| ()));
-    if let Some(next) = window_verdict(window, speech) {
+    let next = window_verdict(window, &speech);
+    report(window.capture_id, speech.map(|_| ()));
+    if let Some(next) = next {
         *lock(verdict) = next;
     }
 }
@@ -174,7 +192,7 @@ fn publish_window(
 /// the last verdict stays and goes stale.
 fn window_verdict(
     window: &GateWindow,
-    speech: Result<Option<SpeechWindow>, TranscriptionErrorCode>,
+    speech: &Result<Option<SpeechWindow>, SpeechFailure>,
 ) -> Option<VadVerdict> {
     let window_start_ms = window
         .window_end_ms
@@ -183,6 +201,7 @@ fn window_verdict(
         capture_id: window.capture_id,
         evaluated_at_ms: window.window_end_ms,
         last_speech_end_ms: speech
+            .as_ref()
             .ok()?
             .map(|SpeechWindow { end_ms, .. }| window_start_ms.saturating_add(end_ms)),
     })
@@ -200,7 +219,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::cell::{Cell, RefCell};
+
+    use super::{super::transcription::TranscriptionErrorCode, *};
+
+    fn inference_failure() -> SpeechFailure {
+        SpeechFailure::new(
+            TranscriptionErrorCode::RecognitionFailed,
+            "failed to compute VAD graph",
+        )
+    }
 
     fn verdict(
         capture_id: u64,
@@ -246,10 +274,9 @@ mod tests {
             samples_16k: vec![0.0; 24_000],
             window_end_ms: 2_000,
         };
-        let failed = Err(TranscriptionErrorCode::RecognitionFailed);
-        assert_eq!(window_verdict(&window, failed), None);
+        assert_eq!(window_verdict(&window, &Err(inference_failure())), None);
         assert_eq!(
-            window_verdict(&window, Ok(None)),
+            window_verdict(&window, &Ok(None)),
             Some(verdict(7, 2_000, None))
         );
         // Speech ending 1 s into a 1.5 s window that itself started 500 ms into the capture.
@@ -258,7 +285,7 @@ mod tests {
             end_ms: 1_000,
         };
         assert_eq!(
-            window_verdict(&window, Ok(Some(speech))),
+            window_verdict(&window, &Ok(Some(speech))),
             Some(verdict(7, 2_000, Some(1_500)))
         );
     }
@@ -271,22 +298,65 @@ mod tests {
             window_end_ms: 2_000,
         };
         let before = verdict(7, 1_900, Some(1_800));
-        let failed = TranscriptionErrorCode::RecognitionFailed;
         for (speech, report, after) in [
-            (Err(failed), Err(failed), before),
+            (Err(inference_failure()), Err(inference_failure()), before),
             (Ok(None), Ok(()), verdict(7, 2_000, None)),
         ] {
             let shared = Mutex::new(before);
             let mut reported = None;
-            publish_window(&window, speech, &shared, |outcome| {
+            publish_window(&window, speech, &shared, |capture_id, outcome| {
                 assert!(
                     shared.try_lock().is_ok(),
                     "reporting under the verdict lock can deadlock"
                 );
-                reported = Some(outcome);
+                reported = Some((capture_id, outcome));
             });
-            assert_eq!((reported, *lock(&shared)), (Some(report), after));
+            assert_eq!((reported, *lock(&shared)), (Some((7, report)), after));
         }
+    }
+
+    #[test]
+    fn a_panicking_window_is_reported_and_the_worker_keeps_going() {
+        let (commands, receiver) = sync_channel(3);
+        for capture_id in [1, 1, 2] {
+            commands
+                .send(GateCommand::Window(GateWindow {
+                    capture_id,
+                    samples_16k: vec![0.0; 16_000],
+                    window_end_ms: 1_000,
+                }))
+                .unwrap();
+        }
+        drop(commands);
+        let shared = Arc::new(Mutex::new(VadVerdict::default()));
+        let loads = Cell::new(0);
+        let reports = RefCell::new(Vec::new());
+        run_worker(
+            receiver,
+            shared.clone(),
+            || {
+                loads.set(loads.get() + 1);
+                Ok(loads.get())
+            },
+            // The first loaded model is broken; the next one works.
+            |model, _| {
+                assert!(*model > 1, "broken model");
+                Ok(None)
+            },
+            |capture_id, outcome| reports.borrow_mut().push((capture_id, outcome)),
+        );
+        let panicked = SpeechFailure::new(
+            TranscriptionErrorCode::RecognitionFailed,
+            "panicked: broken model",
+        );
+        // Load, then the panic. The broken model is dropped and this capture has used its load attempt, so its second
+        // window is skipped. The next capture loads a fresh model and is evaluated.
+        assert_eq!(
+            reports.into_inner(),
+            [(1, Ok(())), (1, Err(panicked)), (2, Ok(())), (2, Ok(()))]
+        );
+        assert_eq!(loads.get(), 2);
+        assert_eq!(*lock(&shared), verdict(2, 1_000, None));
     }
 
     #[test]

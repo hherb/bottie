@@ -2,9 +2,9 @@
 
 This roadmap favors complete vertical slices over building every backend subsystem in isolation. Each milestone should leave the desktop application usable and preserve the Rust/WebView security boundary.
 
-## Current focus (2026-12-15)
+## Current focus (2026-12-17)
 
-- PRs up to #301 are merged. In review: PR #304 (voice: #302, #303, #247).
+- PRs up to #304 are merged. In review: PR #307 (speech failure causes: #305, part of #306).
 - `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: the
   follow-up audit listed in `FIX_BOTTIE.md`.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime
@@ -249,7 +249,8 @@ natural speech chunks queued without inter-chunk gaps (8737bd3, 4a7c442) and an 
 - [x] phase-0 review test gaps closed; a voice turn over the draft limit ends the session and is kept (#240);
 - [x] why a session ended or could not start stays on screen (#302); Silero inference failures reported and no VAD
       frame dropped (#247); voice test hardening (#303); a failed recognition ends the session with its reason (PR #304);
-- [ ] speech failures keep no cause or log (#305); quiet-input hint and thrown turn errors not shown (#306);
+- [x] speech-model failures recorded with their cause in the session diagnostics (#305);
+- [ ] quiet-input hint can never appear (#306; needs real microphones). The thrown turn error from #306 is now shown;
 - [ ] open follow-up: #237 (stream recovery reports success; needs a real device).
 
 ### Optional neural speech evaluation — MOSS-TTS-Nano

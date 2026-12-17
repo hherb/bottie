@@ -42,6 +42,7 @@ import {
   RECORDING_MICROPHONE,
   status,
   THINKING,
+  throwAfterSending,
   TRANSCRIPT,
 } from "./page-state-voice.fixtures";
 
@@ -82,6 +83,13 @@ describe("PageState voice conversation turns", () => {
     return state;
   }
 
+  /** Starts a conversation, then reports `microphone`: one finished capture with a transcript unless given. */
+  async function captureOneTurn(state: PageState, microphone = CAPTURED_TRANSCRIPT): Promise<void> {
+    await state.voiceTurn.start();
+    vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...microphone });
+    await state.voice.refresh();
+  }
+
   it("starts one conversation over the selected input", async () => {
     vi.mocked(startVoiceConversation).mockResolvedValue(LISTENING);
     const state = readyPage();
@@ -94,17 +102,12 @@ describe("PageState voice conversation turns", () => {
   });
 
   it("submits a finished capture through the ordinary send path exactly once", async () => {
-    vi.mocked(startVoiceConversation).mockResolvedValue(LISTENING);
-    vi.mocked(armVoiceReply).mockResolvedValue(THINKING);
-    vi.mocked(getVoiceConversationStatus).mockResolvedValue(LISTENING);
     const state = readyPage();
     const persist = vi
       .spyOn(state.history, "persistUserMessage")
       .mockResolvedValue({ conversationId: "conversation", requestMessageId: "request" });
 
-    await state.voiceTurn.start();
-    vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
-    await state.voice.refresh();
+    await captureOneTurn(state);
 
     await vi.waitFor(() => expect(armVoiceReply).toHaveBeenCalledOnce());
     await vi.waitFor(() => expect(persist).toHaveBeenCalledOnce());
@@ -127,9 +130,7 @@ describe("PageState voice conversation turns", () => {
     const state = readyPage();
     const persist = vi.spyOn(state.history, "persistUserMessage");
 
-    await state.voiceTurn.start();
-    vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
-    await state.voice.refresh();
+    await captureOneTurn(state);
     await vi.waitFor(() => expect(armVoiceReply).toHaveBeenCalledOnce());
 
     const ending = state.voiceTurn.end();
@@ -145,9 +146,7 @@ describe("PageState voice conversation turns", () => {
   it("reopens listening once when a turn closed with nothing heard", async () => {
     const state = readyPage();
 
-    await state.voiceTurn.start();
-    vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT, transcriptSegments: [] });
-    await state.voice.refresh();
+    await captureOneTurn(state, { ...CAPTURED_TRANSCRIPT, transcriptSegments: [] });
 
     await vi.waitFor(() => expect(resumeVoiceListening).toHaveBeenCalledOnce());
     expect(armVoiceReply).not.toHaveBeenCalled();
@@ -160,14 +159,12 @@ describe("PageState voice conversation turns", () => {
   it("ends a session whose microphone failed and says why", async () => {
     const state = readyPage();
 
-    await state.voiceTurn.start();
-    vi.mocked(getMicrophoneStatus).mockResolvedValue({
+    await captureOneTurn(state, {
       ...IDLE_MICROPHONE,
       phase: "error",
       permission: "denied",
       errorCode: "permission_denied",
     });
-    await state.voice.refresh();
 
     await vi.waitFor(() => expect(endVoiceConversation).toHaveBeenCalledOnce());
     expect(resumeVoiceListening).not.toHaveBeenCalled();
@@ -179,14 +176,12 @@ describe("PageState voice conversation turns", () => {
   it("ends a session whose recognition failed, instead of reopening as if nothing was heard", async () => {
     const state = readyPage();
 
-    await state.voiceTurn.start();
-    vi.mocked(getMicrophoneStatus).mockResolvedValue({
+    await captureOneTurn(state, {
       ...CAPTURED_TRANSCRIPT,
       transcriptSegments: [],
       transcriptionPhase: "error",
       transcriptionErrorCode: "model_unavailable",
     });
-    await state.voice.refresh();
 
     await vi.waitFor(() => expect(state.voice.status.active).toBe(false));
     expect(resumeVoiceListening).not.toHaveBeenCalled();
@@ -200,9 +195,7 @@ describe("PageState voice conversation turns", () => {
     const draft = "a".repeat(32 * 1_024 - 10);
     state.prompt = draft;
 
-    await state.voiceTurn.start();
-    vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
-    await state.voice.refresh();
+    await captureOneTurn(state);
 
     await vi.waitFor(() => expect(state.voice.status.active).toBe(false));
     expect(state.prompt).toBe(draft);
@@ -226,9 +219,7 @@ describe("PageState voice conversation turns", () => {
     const state = new PageState();
     state.microphone.status = { ...IDLE_MICROPHONE };
 
-    await state.voiceTurn.start();
-    vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
-    await state.voice.refresh();
+    await captureOneTurn(state);
 
     await vi.waitFor(() => expect(endVoiceConversation).toHaveBeenCalledOnce());
     expect(armVoiceReply).not.toHaveBeenCalled();
@@ -242,9 +233,7 @@ describe("PageState voice conversation turns", () => {
     const state = readyPage();
     vi.spyOn(state.history, "persistUserMessage").mockResolvedValue(null);
 
-    await state.voiceTurn.start();
-    vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
-    await state.voice.refresh();
+    await captureOneTurn(state);
 
     await vi.waitFor(() => expect(endVoiceConversation).toHaveBeenCalledOnce());
     expect(armVoiceReply).toHaveBeenCalledOnce();
@@ -300,14 +289,12 @@ describe("PageState voice conversation turns", () => {
     const state = readyPage();
     const persist = vi.spyOn(state.history, "persistUserMessage");
 
-    await state.voiceTurn.start();
-    vi.mocked(getMicrophoneStatus).mockResolvedValue({
+    await captureOneTurn(state, {
       ...CAPTURED_TRANSCRIPT,
       transcriptSegments: [
         { text: "word ".repeat(7_000), startMs: 0, endMs: 1_000, isFinal: true, isCorrected: false },
       ],
     });
-    await state.voice.refresh();
 
     await vi.waitFor(() => expect(endVoiceConversation).toHaveBeenCalledOnce());
     // Reopening listening would start a new capture over the transcript, so it is never requested.
@@ -326,19 +313,48 @@ describe("PageState voice conversation turns", () => {
     expect(state.prompt).toBe("");
   });
 
-  it("says why when a failed turn can neither resume nor continue", async () => {
+  it("ends with the turn in the draft when sending it throws", async () => {
     const state = readyPage();
-    vi.spyOn(state, "sendMessage").mockRejectedValue(new Error("send path failed"));
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.mocked(resumeVoiceListening).mockRejectedValue("microphone_failed");
+    vi.spyOn(state.history, "persistUserMessage").mockRejectedValue(new Error("send path failed"));
 
-    await state.voiceTurn.start();
-    vi.mocked(getMicrophoneStatus).mockResolvedValue({ ...CAPTURED_TRANSCRIPT });
-    await state.voice.refresh();
+    await captureOneTurn(state);
+
+    await vi.waitFor(() => expect(state.voice.status.active).toBe(false));
+    // Listening again would only end the next turn, because the draft is no longer empty.
+    expect(resumeVoiceListening).not.toHaveBeenCalled();
+    expect(state.prompt).toBe(TRANSCRIPT);
+    expect(state.voiceTurn.feedback).toBe("The voice turn was not sent. The transcript stays in your draft.");
+    expect(state.canSend).toBe(true);
+  });
+
+  it("says that a turn failed when listening resumes after it", async () => {
+    const state = readyPage();
+    throwAfterSending(state, "my next message");
+
+    await captureOneTurn(state);
+
+    await vi.waitFor(() => expect(resumeVoiceListening).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(state.voiceTurn.feedback).toBe("Something went wrong with that voice turn, so it may get no reply."),
+    );
+    expect(state.voice.status.active).toBe(true);
+  });
+
+  it.each([
+    ["microphone_failed", "The microphone could not start listening."],
+    // A refusal without an error of its own must not end the session in silence.
+    ["speech_active", "Something went wrong with that voice turn, so it may get no reply."],
+  ])("says why when a failed turn can neither resume nor continue: %s", async (refusal, feedback) => {
+    const state = readyPage();
+    throwAfterSending(state);
+    vi.mocked(resumeVoiceListening).mockRejectedValue(refusal);
+
+    await captureOneTurn(state);
 
     await vi.waitFor(() => expect(state.voice.status.active).toBe(false));
     // Ending clears the store's error, so the resume failure has to be carried into the voice feedback.
-    await vi.waitFor(() => expect(state.voiceTurn.feedback).toBe("The microphone could not start listening."));
+    await vi.waitFor(() => expect(state.voiceTurn.feedback).toBe(feedback));
   });
 
   it("shows the first failure, not the one its recovery then ran into", async () => {

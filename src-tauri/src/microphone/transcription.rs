@@ -4,18 +4,21 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        mpsc::{SyncSender, sync_channel},
+        mpsc::{Receiver, SyncSender, sync_channel},
     },
     thread,
 };
 
 use serde::Serialize;
-use whisper_rs::{
-    FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters, install_logging_hooks,
-};
+use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
+
+use crate::diagnostics::Diagnostics;
 
 use super::{
-    CaptureState, VoiceActivity, VoiceSegment, lock,
+    CaptureState, VoiceActivity, VoiceSegment,
+    failure::{FailureLog, SpeechFailure, catch_panic, io_cause},
+    lock,
+    native_log::native_call,
     pinned_assets::prepare_pinned_model,
     vad_silero::{LoadPerCapture, SileroVad, SpeechWindow, lock_vad, speech_sample_bounds},
 };
@@ -127,44 +130,19 @@ pub(super) struct TranscriptionWorker {
 
 impl TranscriptionWorker {
     /// Starts a worker that remains idle and model-free until explicit capture produces speech.
-    pub(super) fn start(model_cache_path: PathBuf, shared: Arc<Mutex<CaptureState>>) -> Self {
+    pub(super) fn start(
+        model_cache_path: PathBuf,
+        shared: Arc<Mutex<CaptureState>>,
+        diagnostics: Diagnostics,
+    ) -> Self {
         let (wake, receiver) = sync_channel(1);
+        let logs = RecognitionLogs::new(diagnostics);
         thread::Builder::new()
             .name("bottie-speech-recognition".into())
             .spawn(move || {
-                let mut transcriber = None;
-                while receiver.recv().is_ok() {
-                    if transcriber.is_none() && lock(&shared).pending_transcription.is_some() {
-                        transcriber = match WhisperTranscriber::load(&model_cache_path) {
-                            Ok(value) => Some(value),
-                            Err(code) => {
-                                let pending = { lock(&shared).take_pending_transcription() };
-                                if let Some(job) = pending {
-                                    lock(&shared).apply_transcription(
-                                        job.capture_id,
-                                        job.generation,
-                                        job.is_final,
-                                        Err(code),
-                                    );
-                                }
-                                continue;
-                            }
-                        };
-                    }
-                    loop {
-                        let pending = { lock(&shared).take_pending_transcription() };
-                        let Some(job) = pending else {
-                            break;
-                        };
-                        process_job(
-                            &shared,
-                            transcriber
-                                .as_ref()
-                                .expect("the local recognizer was initialized"),
-                            job,
-                        );
-                    }
-                }
+                run_worker(&receiver, &shared, &logs, || {
+                    WhisperTranscriber::load(&model_cache_path)
+                })
             })
             .expect("the native speech-recognition worker should start");
         Self { wake }
@@ -176,6 +154,88 @@ impl TranscriptionWorker {
     }
 }
 
+/// Recognizes pending jobs until every wake handle is gone. `load` is Whisper's; tests pass their own.
+///
+/// Nothing restarts this worker, so a panic must not end it: every later capture would wait for a model forever.
+fn run_worker<R: Recognizer>(
+    receiver: &Receiver<()>,
+    shared: &Arc<Mutex<CaptureState>>,
+    logs: &RecognitionLogs,
+    load: impl Fn() -> Result<R, SpeechFailure>,
+) {
+    let mut recognizer = None;
+    while receiver.recv().is_ok() {
+        loop {
+            let pending = lock(shared)
+                .pending_transcription
+                .as_ref()
+                .map(|job| job.capture_id);
+            let Some(capture_id) = pending else {
+                break;
+            };
+            if recognizer.is_none() {
+                match catch_panic(&load).and_then(|loaded| loaded) {
+                    Ok(loaded) => recognizer = Some(loaded),
+                    Err(failure) => {
+                        let job = { lock(shared).take_pending_transcription() };
+                        match job {
+                            Some(job) => finish_job(shared, logs, &job, Err(failure)),
+                            // The capture was discarded while the model loaded. The cause still counts.
+                            None => logs.recognition.report::<()>(capture_id, &Err(failure)),
+                        }
+                        break;
+                    }
+                }
+            }
+            let job = { lock(shared).take_pending_transcription() };
+            let (Some(loaded), Some(job)) = (&recognizer, job) else {
+                break;
+            };
+            if catch_panic(|| process_job(shared, logs, loaded, &job)).is_err() {
+                recognizer = None;
+                // Not the panic's own message: it could quote the transcript.
+                let failure = SpeechFailure::new(
+                    TranscriptionErrorCode::RecognitionFailed,
+                    "the recognizer panicked",
+                );
+                finish_job(shared, logs, &job, Err(failure));
+            }
+        }
+    }
+}
+
+/// Where the recognition worker records why Whisper or its Silero filter failed.
+struct RecognitionLogs {
+    recognition: FailureLog,
+    vad: FailureLog,
+}
+
+impl RecognitionLogs {
+    fn new(diagnostics: Diagnostics) -> Self {
+        Self {
+            recognition: FailureLog::new(diagnostics.clone(), "error", "Speech recognition failed"),
+            vad: FailureLog::new(
+                diagnostics,
+                "warn",
+                "Silence filter failed: recordings are recognized unfiltered",
+            ),
+        }
+    }
+}
+
+/// What [`process_job`] needs from a recognizer, so tests can script results without a model.
+trait Recognizer {
+    /// Loads Silero for this capture if it is missing; returns the attempt's result only when one was made.
+    fn prepare_vad(&self, capture_id: u64) -> Option<Result<(), SpeechFailure>>;
+
+    /// Recognizes one snapshot. `report_vad` receives the result of the Silero inference, if one ran.
+    fn transcribe(
+        &self,
+        job: &TranscriptionJob,
+        report_vad: impl FnOnce(Result<(), SpeechFailure>),
+    ) -> Result<Vec<RawTranscriptSegment>, SpeechFailure>;
+}
+
 struct WhisperTranscriber {
     context: WhisperContext,
     /// Silero is an enhancement: when its asset is unavailable, recognition still runs over the whole snapshot. It
@@ -185,31 +245,35 @@ struct WhisperTranscriber {
 }
 
 impl WhisperTranscriber {
-    fn load(cache_dir: &PathBuf) -> Result<Self, TranscriptionErrorCode> {
-        std::fs::create_dir_all(cache_dir).map_err(|_| TranscriptionErrorCode::ModelUnavailable)?;
+    fn load(cache_dir: &PathBuf) -> Result<Self, SpeechFailure> {
+        std::fs::create_dir_all(cache_dir).map_err(|error| {
+            SpeechFailure::new(
+                TranscriptionErrorCode::ModelUnavailable,
+                format!("create model cache: {}", io_cause(&error)),
+            )
+        })?;
         let model_path = prepare_pinned_model(cache_dir)?;
-        install_logging_hooks();
-        let context =
+        let context = native_call(|| {
             WhisperContext::new_with_params(model_path, WhisperContextParameters::default())
-                .map_err(|_| TranscriptionErrorCode::RecognitionFailed)?;
+        })?;
         Ok(Self {
             context,
             vad: Mutex::new(LoadPerCapture::default()),
             cache_dir: cache_dir.clone(),
         })
     }
+}
 
-    /// Loads Silero for this capture if it is missing; returns the attempt's result only when one was made.
-    fn prepare_vad(&self, capture_id: u64) -> Option<Result<(), TranscriptionErrorCode>> {
+impl Recognizer for WhisperTranscriber {
+    fn prepare_vad(&self, capture_id: u64) -> Option<Result<(), SpeechFailure>> {
         lock_vad(&self.vad).ensure(capture_id, || SileroVad::load(&self.cache_dir))
     }
 
-    /// Recognizes one snapshot. `report_vad` receives the result of the Silero inference, if one ran.
     fn transcribe(
         &self,
         job: &TranscriptionJob,
-        report_vad: impl FnOnce(Result<(), TranscriptionErrorCode>),
-    ) -> Result<Vec<RawTranscriptSegment>, TranscriptionErrorCode> {
+        report_vad: impl FnOnce(Result<(), SpeechFailure>),
+    ) -> Result<Vec<RawTranscriptSegment>, SpeechFailure> {
         let audio = resample_linear(&job.samples, job.sample_rate_hz, TARGET_SAMPLE_RATE_HZ);
         // Silero decides whether this window contains speech at all and where it starts and ends, so a noisy or empty
         // snapshot becomes an honest empty transcript instead of a Whisper hallucination. Without its asset, or when its
@@ -235,10 +299,7 @@ impl WhisperTranscriber {
         };
         let audio = &audio[start_sample..end_sample];
         let window_offset_ms = job.offset_ms.saturating_add(window.start_ms);
-        let mut state = self
-            .context
-            .create_state()
-            .map_err(|_| TranscriptionErrorCode::RecognitionFailed)?;
+        let mut state = native_call(|| self.context.create_state())?;
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
         params.set_language(None);
         params.set_translate(false);
@@ -247,9 +308,7 @@ impl WhisperTranscriber {
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
         params.set_n_threads(MODEL_RUNTIME_THREADS);
-        state
-            .full(params, &audio)
-            .map_err(|_| TranscriptionErrorCode::RecognitionFailed)?;
+        native_call(|| state.full(params, audio))?;
         Ok(state
             .as_iter()
             .filter_map(|segment| {
@@ -271,32 +330,53 @@ impl WhisperTranscriber {
 
 fn process_job(
     shared: &Arc<Mutex<CaptureState>>,
-    transcriber: &WhisperTranscriber,
-    job: TranscriptionJob,
+    logs: &RecognitionLogs,
+    recognizer: &impl Recognizer,
+    job: &TranscriptionJob,
 ) {
-    if let Some(load) = transcriber.prepare_vad(job.capture_id) {
-        lock(shared).recognizer_vad_error = load.err();
+    let report_vad = |outcome: Result<(), SpeechFailure>| {
+        logs.vad.report(job.capture_id, &outcome);
+        lock(shared).recognizer_vad_error = outcome.err().map(|failure| failure.code);
+    };
+    if let Some(load) = recognizer.prepare_vad(job.capture_id) {
+        report_vad(load);
     }
     lock(shared).mark_transcribing(job.capture_id, job.generation);
-    let result = transcriber.transcribe(&job, |outcome| {
-        lock(shared).recognizer_vad_error = outcome.err();
-    });
-    lock(shared).apply_transcription(job.capture_id, job.generation, job.is_final, result);
+    let result = recognizer.transcribe(job, report_vad);
+    finish_job(shared, logs, job, result);
+}
+
+/// Records a recognition result's cause, then hands the result with its stable code to the capture state.
+fn finish_job(
+    shared: &Arc<Mutex<CaptureState>>,
+    logs: &RecognitionLogs,
+    job: &TranscriptionJob,
+    result: Result<Vec<RawTranscriptSegment>, SpeechFailure>,
+) {
+    logs.recognition.report(job.capture_id, &result);
+    lock(shared).apply_transcription(
+        job.capture_id,
+        job.generation,
+        job.is_final,
+        result.map_err(|failure| failure.code),
+    );
 }
 
 /// Picks the part of a snapshot to recognize, or `None` when Silero heard no speech in it.
 ///
 /// `detected` is `None` while Silero is not loaded; nothing is reported then, so the load failure stays visible.
 fn recognition_window(
-    detected: Option<Result<Option<SpeechWindow>, TranscriptionErrorCode>>,
+    detected: Option<Result<Option<SpeechWindow>, SpeechFailure>>,
     whole_snapshot: SpeechWindow,
-    report_vad: impl FnOnce(Result<(), TranscriptionErrorCode>),
+    report_vad: impl FnOnce(Result<(), SpeechFailure>),
 ) -> Option<SpeechWindow> {
-    let Some(detected) = detected else {
-        return Some(whole_snapshot);
+    let (window, outcome) = match detected {
+        None => return Some(whole_snapshot),
+        Some(Ok(window)) => (window, Ok(())),
+        Some(Err(failure)) => (Some(whole_snapshot), Err(failure)),
     };
-    report_vad(detected.map(|_| ()));
-    detected.unwrap_or(Some(whole_snapshot))
+    report_vad(outcome);
+    window
 }
 
 /// Applies strict text, count, ordering, and timing limits to untrusted recognizer output.
@@ -386,92 +466,4 @@ fn timestamp_to_milliseconds(timestamp: i64) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn trims_to_speech_and_resamples_without_exposing_silence() {
-        let activity = vec![
-            VoiceSegment {
-                activity: VoiceActivity::Silence,
-                start_ms: 0,
-                end_ms: 100,
-            },
-            VoiceSegment {
-                activity: VoiceActivity::Speech,
-                start_ms: 100,
-                end_ms: 300,
-            },
-            VoiceSegment {
-                activity: VoiceActivity::Silence,
-                start_ms: 300,
-                end_ms: 400,
-            },
-        ];
-        let job =
-            TranscriptionJob::from_capture(1, 1, false, &[0.5; 400], 1_000, &activity).unwrap();
-        assert_eq!(job.samples.len(), 200);
-        assert_eq!(job.offset_ms, 100);
-        assert_eq!(job.end_ms, 300);
-        assert_eq!(resample_linear(&job.samples, 1_000, 16_000).len(), 3_200);
-    }
-
-    #[test]
-    fn a_failed_silero_inference_recognizes_everything_and_is_reported() {
-        let whole = SpeechWindow {
-            start_ms: 0,
-            end_ms: 900,
-        };
-        let part = SpeechWindow {
-            start_ms: 100,
-            end_ms: 300,
-        };
-        let failed = TranscriptionErrorCode::RecognitionFailed;
-        let cases = [
-            // Not loaded: the load failure was already reported and must not be cleared here.
-            (None, Some(whole), None),
-            (Some(Err(failed)), Some(whole), Some(Err(failed))),
-            // Any completed inference clears an earlier failure, whether or not it heard speech.
-            (Some(Ok(Some(part))), Some(part), Some(Ok(()))),
-            (Some(Ok(None)), None, Some(Ok(()))),
-        ];
-        for (detected, expected, expected_report) in cases {
-            let mut report = None;
-            let window = recognition_window(detected, whole, |outcome| report = Some(outcome));
-            assert_eq!((window, report), (expected, expected_report));
-        }
-    }
-
-    #[test]
-    #[ignore = "downloads and executes Bottie's pinned local speech model"]
-    fn live_pinned_model_loads_and_runs_a_bounded_native_snapshot() {
-        let cache = std::env::temp_dir().join("bottie-live-speech-model");
-        let transcriber = WhisperTranscriber::load(&cache).expect("pinned model should load");
-        let sample_count = TARGET_SAMPLE_RATE_HZ as usize * 5;
-        let samples = (0..sample_count)
-            .map(|index| {
-                let phase =
-                    index as f32 * 440.0 * std::f32::consts::TAU / TARGET_SAMPLE_RATE_HZ as f32;
-                phase.sin() * 0.1
-            })
-            .collect();
-        let job = TranscriptionJob {
-            capture_id: 1,
-            generation: 1,
-            is_final: true,
-            samples,
-            sample_rate_hz: TARGET_SAMPLE_RATE_HZ,
-            offset_ms: 0,
-            end_ms: 5_000,
-        };
-        assert_eq!(
-            transcriber.prepare_vad(job.capture_id),
-            Some(Ok(())),
-            "the pinned Silero model should load"
-        );
-        let result = transcriber
-            .transcribe(&job, |outcome| assert_eq!(outcome, Ok(())))
-            .expect("local inference should complete");
-        assert!(result.iter().all(|segment| segment.end_ms <= job.end_ms));
-    }
-}
+mod tests;

@@ -335,6 +335,7 @@ pub fn run() {
                 microphone: MicrophoneController::new(
                     speech_model_cache_path,
                     remembered_microphone,
+                    diagnostics.clone(),
                 ),
                 speech: Arc::new(SpeechController::with_local_runtime(
                     remembered_voice,

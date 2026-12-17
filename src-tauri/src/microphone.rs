@@ -7,7 +7,9 @@ mod capture_state;
 mod correction;
 mod devices;
 pub(crate) mod endpointing;
+mod failure;
 pub(crate) mod latency;
+mod native_log;
 mod pinned_assets;
 mod transcription;
 mod vad;
@@ -26,6 +28,8 @@ use std::{
 
 use serde::Serialize;
 
+use crate::diagnostics::Diagnostics;
+
 pub(crate) use audio::{CapturedAudio, CapturedAudioError, CapturedAudioFormat};
 use buffer::CaptureBuffer;
 use capture::capture_worker;
@@ -35,6 +39,7 @@ pub(crate) use correction::TranscriptCorrectionError;
 use devices::MicrophoneDeviceRegistry;
 pub(crate) use devices::{MicrophoneDeviceCommandError, MicrophoneInputDeviceList};
 use endpointing::EndReason;
+use failure::{FailureLog, SpeechFailure};
 use latency::MicrophoneLatency;
 use transcription::{
     TranscriptSegment, TranscriptionErrorCode, TranscriptionPhase, TranscriptionWorker,
@@ -142,6 +147,8 @@ pub(crate) struct MicrophoneController {
     devices: Mutex<MicrophoneDeviceRegistry>,
     transcription: Option<TranscriptionWorker>,
     model_cache_path: PathBuf,
+    /// Where the speech workers record why a model failed.
+    diagnostics: Diagnostics,
     /// Started on the first conversation capture; the worker loads and verifies the VAD asset off the capture path.
     vad_gate: Mutex<Option<VadGate>>,
 }
@@ -165,6 +172,7 @@ impl Default for MicrophoneController {
             devices: Mutex::new(MicrophoneDeviceRegistry::default()),
             transcription: None,
             model_cache_path: PathBuf::default(),
+            diagnostics: Diagnostics::default(),
             vad_gate: Mutex::new(None),
         }
     }
@@ -172,9 +180,17 @@ impl Default for MicrophoneController {
 
 impl MicrophoneController {
     /// Starts the process-lifetime local speech worker without loading its model before user capture.
-    pub(crate) fn new(model_cache_path: PathBuf, remembered_input_token: Option<String>) -> Self {
+    pub(crate) fn new(
+        model_cache_path: PathBuf,
+        remembered_input_token: Option<String>,
+        diagnostics: Diagnostics,
+    ) -> Self {
         let shared = Arc::new(Mutex::new(CaptureState::default()));
-        let transcription = TranscriptionWorker::start(model_cache_path.clone(), shared.clone());
+        let transcription = TranscriptionWorker::start(
+            model_cache_path.clone(),
+            shared.clone(),
+            diagnostics.clone(),
+        );
         Self {
             shared,
             worker: Mutex::new(Worker::default()),
@@ -183,6 +199,7 @@ impl MicrophoneController {
             )),
             transcription: Some(transcription),
             model_cache_path,
+            diagnostics,
             vad_gate: Mutex::new(None),
         }
     }
@@ -233,10 +250,10 @@ impl MicrophoneController {
         let gate_handles = if mode == MicrophoneMode::Conversation {
             let mut gate = lock(&self.vad_gate);
             let gate = gate.get_or_insert_with(|| {
-                let shared = self.shared.clone();
-                VadGate::start(self.model_cache_path.clone(), move |outcome| {
-                    lock(&shared).gate_vad_error = outcome.err();
-                })
+                VadGate::start(
+                    self.model_cache_path.clone(),
+                    gate_reporter(self.shared.clone(), self.diagnostics.clone()),
+                )
             });
             Some((gate.verdict(), gate.sender()))
         } else {
@@ -291,6 +308,22 @@ impl MicrophoneController {
         }
         lock(&self.shared).reset();
         self.status()
+    }
+}
+
+/// Reports the release gate's results to the status and, on failure, to the session diagnostics.
+fn gate_reporter(
+    shared: Arc<Mutex<CaptureState>>,
+    diagnostics: Diagnostics,
+) -> impl Fn(u64, Result<(), SpeechFailure>) + Send + 'static {
+    let log = FailureLog::new(
+        diagnostics,
+        "warn",
+        "Silence filter failed: voice turns end on loudness alone",
+    );
+    move |capture_id, outcome| {
+        log.report(capture_id, &outcome);
+        lock(&shared).gate_vad_error = outcome.err().map(|failure| failure.code);
     }
 }
 
