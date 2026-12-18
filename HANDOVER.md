@@ -39,9 +39,10 @@ Last verified: 2026-12-18 (branch `audit/storage-followup`).
 2026-12-18 (storage slice of the follow-up audit): schema 26 is new. It adds a data step and indexes, nothing else.
 
 - `chunks_for_text` (`memory_chunks.rs`) stored ever-shorter repeats after a chunk that ended in a whitespace run. Every
-  text file ending in a newline had this: 1,500 characters plus a newline gave 166 chunks instead of 2, and the
-  repeats could fill the top 50 semantic hits. The loop now resumes after the run. Schema 26 re-chunks only the sources
-  that hold a repeat, so other sources keep their embeddings.
+  text file ending in a newline had this: 1,500 characters plus a newline gave 166 chunks instead of 2, and the repeats
+  could fill the top 50 semantic hits. A one-character chunk before a run longer than a window also lost all the text
+  after the run. The loop now resumes after the run. Schema 26 recomputes each source's chunk ids and re-chunks only the
+  sources whose stored ids differ, so other sources keep their embeddings.
 - Schema 26 also indexes six foreign-key child columns. Each deleted message used to scan `messages` and
   `provider_runs`. `every_foreign_key_column_leads_an_index` pins this.
 - A promotion marker left by the previous build no longer locks out the next build (`marker_paths`).

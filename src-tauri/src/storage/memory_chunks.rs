@@ -76,19 +76,21 @@ pub(super) fn chunks_for_text(source_kind: &str, source_id: &str, text: &str) ->
     while start < characters.len() {
         let window_end = (start + MAX_CHUNK_CHARACTERS).min(characters.len());
         let end = chunk_end(&characters, start, window_end);
-        if end <= start {
-            break;
-        }
         // An overlapping start whose window ends inside a whitespace run (at the end of the
-        // text, or longer than a window) trims back to the previous end: that chunk would only
-        // repeat the previous one, one character shorter each time. Resume after the run instead.
-        if let Some(previous_end) = chunks
+        // text, or longer than a window) trims back to the previous end, or to the start itself
+        // when it sits on the run: such a chunk adds nothing new. Resume after the run instead.
+        let previous_end = chunks
             .last()
-            .map(|previous: &MemoryChunk| previous.end_character)
-            && end <= previous_end
-        {
-            start = skip_whitespace(&characters, previous_end);
-            continue;
+            .map(|previous: &MemoryChunk| previous.end_character);
+        if end <= start || previous_end.is_some_and(|previous_end| end <= previous_end) {
+            match previous_end.map(|previous_end| skip_whitespace(&characters, previous_end)) {
+                Some(resume) if resume > start => {
+                    start = resume;
+                    continue;
+                }
+                // Cannot happen (a first start is never whitespace), but never loop forever.
+                _ => break,
+            }
         }
         let chunk_text = characters[start..end].iter().collect::<String>();
         chunks.push(MemoryChunk {
@@ -133,36 +135,50 @@ pub(super) fn backfill_memory_chunks(transaction: &Transaction<'_>) -> Result<()
     Ok(())
 }
 
-/// Schema-26 repair: before it, `chunks_for_text` stored a run of ever-shorter repeats after a
-/// chunk that ended in a whitespace run (every text file ending in a newline). Re-chunks only
-/// the sources holding such a repeat, a chunk ending no later than its predecessor. Every other
-/// source keeps its rows, and with them the embeddings that cascade-delete with a chunk row.
-pub(super) fn rechunk_sources_with_repeated_chunks(
+/// Schema-26 repair: before it, `chunks_for_text` stored ever-shorter repeats after a chunk
+/// that ended in a whitespace run (every text file ending in a newline), and could drop the
+/// text after a long run. Recomputes each chunked source's chunk ids and re-chunks only the
+/// sources whose stored ids differ. Every other source keeps its rows, and with them the
+/// embeddings that cascade-delete with a chunk row.
+pub(super) fn rechunk_sources_whose_chunks_differ(
     transaction: &Transaction<'_>,
 ) -> Result<(), StorageError> {
-    let mut statement = transaction.prepare(
-        "SELECT DISTINCT later.source_kind, later.source_id
-         FROM memory_chunks AS later
-         JOIN memory_chunks AS earlier
-           ON earlier.source_kind = later.source_kind
-          AND earlier.source_id = later.source_id
-          AND earlier.chunking_version = later.chunking_version
-          AND earlier.ordinal = later.ordinal - 1
-         WHERE later.end_character <= earlier.end_character
-         ORDER BY later.source_kind, later.source_id",
-    )?;
-    let sources = statement
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    drop(statement);
+    let sources = {
+        let mut statement = transaction
+            .prepare("SELECT DISTINCT source_kind, source_id FROM memory_chunks ORDER BY 1, 2")?;
+        let rows = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))?;
+        rows.collect::<Result<Vec<(String, String)>, _>>()?
+    };
     for (source_kind, source_id) in sources {
         // The table's CHECK allows only these two kinds.
-        if source_kind == MemoryChunkSourceKind::Message.as_str() {
-            refresh_message_chunks(transaction, &source_id)?;
+        let is_message = source_kind == MemoryChunkSourceKind::Message.as_str();
+        let text = if is_message {
+            message_source(transaction, &source_id)?.map(|(_, _, _, text)| text)
         } else {
-            refresh_attachment_chunks(transaction, &source_id)?;
+            attachment_source(transaction, &source_id)?.map(|(_, text)| text)
+        };
+        let expected = text.map_or_else(Vec::new, |text| {
+            chunks_for_text(&source_kind, &source_id, &text)
+                .into_iter()
+                .map(|chunk| chunk.id)
+                .collect()
+        });
+        let stored = transaction
+            .prepare(
+                "SELECT id FROM memory_chunks
+                 WHERE source_kind = ?1 AND source_id = ?2
+                 ORDER BY chunking_version, ordinal",
+            )?
+            .query_map(params![source_kind, source_id], |row| {
+                row.get::<_, String>(0)
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        if stored != expected {
+            if is_message {
+                refresh_message_chunks(transaction, &source_id)?;
+            } else {
+                refresh_attachment_chunks(transaction, &source_id)?;
+            }
         }
     }
     Ok(())
@@ -191,7 +207,30 @@ fn refresh_message_chunks_with_policy(
     enforce_exclusion: bool,
 ) -> Result<(), StorageError> {
     delete_source_chunks(transaction, MemoryChunkSourceKind::Message, message_id)?;
-    let source = transaction
+    if let Some((profile_id, conversation_id, created_at_ms, text)) =
+        message_source(transaction, message_id)?
+    {
+        if enforce_exclusion && conversation_memory_is_excluded(transaction, &conversation_id)? {
+            return Ok(());
+        }
+        insert_source_chunks(
+            transaction,
+            MemoryChunkSourceKind::Message,
+            message_id,
+            &profile_id,
+            created_at_ms,
+            &text,
+        )?;
+    }
+    Ok(())
+}
+
+/// Loads an eligible final message's profile, conversation, creation time and joined answer text.
+fn message_source(
+    transaction: &Transaction<'_>,
+    message_id: &str,
+) -> Result<Option<(String, String, i64, String)>, StorageError> {
+    transaction
         .query_row(
             "SELECT conversations.profile_id, conversations.id, messages.created_at_ms,
                     (SELECT group_concat(ordered_blocks.text_content, '')
@@ -218,21 +257,8 @@ fn refresh_message_chunks_with_policy(
                 ))
             },
         )
-        .optional()?;
-    if let Some((profile_id, conversation_id, created_at_ms, text)) = source {
-        if enforce_exclusion && conversation_memory_is_excluded(transaction, &conversation_id)? {
-            return Ok(());
-        }
-        insert_source_chunks(
-            transaction,
-            MemoryChunkSourceKind::Message,
-            message_id,
-            &profile_id,
-            created_at_ms,
-            &text,
-        )?;
-    }
-    Ok(())
+        .optional()
+        .map_err(Into::into)
 }
 
 /// Reads the schema-19 preference only for current-runtime chunk refreshes.
@@ -262,19 +288,7 @@ pub(super) fn refresh_attachment_chunks(
         MemoryChunkSourceKind::Attachment,
         attachment_id,
     )?;
-    let source = transaction
-        .query_row(
-            "SELECT attachments.created_at_ms, attachment_extractions.text_content
-             FROM attachments
-             JOIN attachment_extractions
-               ON attachment_extractions.attachment_id = attachments.id
-             WHERE attachments.id = ?1 AND attachment_extractions.state = 'ready'
-               AND length(trim(attachment_extractions.text_content)) > 0",
-            [attachment_id],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
-        )
-        .optional()?;
-    if let Some((created_at_ms, text)) = source {
+    if let Some((created_at_ms, text)) = attachment_source(transaction, attachment_id)? {
         insert_source_chunks(
             transaction,
             MemoryChunkSourceKind::Attachment,
@@ -285,6 +299,26 @@ pub(super) fn refresh_attachment_chunks(
         )?;
     }
     Ok(())
+}
+
+/// Loads a ready extraction's attachment creation time and non-blank text.
+fn attachment_source(
+    transaction: &Transaction<'_>,
+    attachment_id: &str,
+) -> Result<Option<(i64, String)>, StorageError> {
+    transaction
+        .query_row(
+            "SELECT attachments.created_at_ms, attachment_extractions.text_content
+             FROM attachments
+             JOIN attachment_extractions
+               ON attachment_extractions.attachment_id = attachments.id
+             WHERE attachments.id = ?1 AND attachment_extractions.state = 'ready'
+               AND length(trim(attachment_extractions.text_content)) > 0",
+            [attachment_id],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+        )
+        .optional()
+        .map_err(Into::into)
 }
 
 impl ConversationStore {

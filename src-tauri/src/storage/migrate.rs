@@ -6,7 +6,7 @@ use super::{
     CURRENT_SCHEMA_VERSION, ConversationStore, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME,
     StorageError,
     generated_assets_migration::{MIGRATION_23, MIGRATION_24, MIGRATION_25},
-    memory_chunks::{backfill_memory_chunks, rechunk_sources_with_repeated_chunks},
+    memory_chunks::{backfill_memory_chunks, rechunk_sources_whose_chunks_differ},
     memory_chunks_migration::MIGRATION_17,
     memory_exclusion_migration::MIGRATION_19,
     memory_lexical_migration::MIGRATION_16,
@@ -160,7 +160,7 @@ impl ConversationStore {
                 connection,
                 MIGRATION_26,
                 26,
-                rechunk_sources_with_repeated_chunks,
+                rechunk_sources_whose_chunks_differ,
             )?;
         }
         Ok(())

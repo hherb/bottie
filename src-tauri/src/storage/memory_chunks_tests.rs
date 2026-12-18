@@ -91,6 +91,14 @@ fn a_long_whitespace_gap_resumes_at_the_next_word_without_repeats() {
         .map(|chunk| chunk.text)
         .collect::<Vec<_>>();
     assert_eq!(texts, ["hello", "world"]);
+
+    // A one-character chunk makes the overlapping restart land on the run itself.
+    let text = format!("a{}b", " ".repeat(MAX_CHUNK_CHARACTERS + 100));
+    let texts = chunks_for_text("message", "source-1", &text)
+        .into_iter()
+        .map(|chunk| chunk.text)
+        .collect::<Vec<_>>();
+    assert_eq!(texts, ["a", "b"]);
 }
 
 /// No chunk may end at or before its predecessor: such a chunk only repeats earlier text.
@@ -108,10 +116,10 @@ fn every_chunk_ends_after_the_one_before_it() {
     }
 }
 
-/// Schema 26 re-chunks only sources the old loop flooded, so other sources keep their rows
+/// Schema 26 re-chunks only sources the old loop got wrong, so other sources keep their rows
 /// (and with them their embeddings, which cascade-delete with a chunk row).
 #[test]
-fn migration_26_rechunks_only_sources_with_repeated_chunks() {
+fn migration_26_rechunks_only_sources_whose_chunks_differ() {
     let path = test_database_path();
     let store = ConversationStore::initialize(path.clone()).expect("storage should initialize");
     let conversation = store
@@ -131,6 +139,13 @@ fn migration_26_rechunks_only_sources_with_repeated_chunks() {
         "plain kingfisher",
         None,
     );
+    let truncated = append_message(
+        &store,
+        &conversation.id,
+        StoredRole::User,
+        &format!("a{}b", " ".repeat(MAX_CHUNK_CHARACTERS + 100)),
+        None,
+    );
     let connection = store.open().expect("store should open");
     // The shape the old loop stored: a later chunk ending where its predecessor ended.
     connection
@@ -144,6 +159,14 @@ fn migration_26_rechunks_only_sources_with_repeated_chunks() {
             params![flooded.id, "a".repeat(64)],
         )
         .expect("a repeated tail chunk should insert");
+    // The shape the old loop stored for a one-character chunk before a long run: no tail.
+    connection
+        .execute(
+            "DELETE FROM memory_chunks
+             WHERE source_kind = 'message' AND source_id = ?1 AND ordinal > 0",
+            [&truncated.id],
+        )
+        .expect("the lost tail should be removable");
     let healthy_row_before = chunk_row_id(&store, &healthy.id);
     connection
         .execute_batch(
@@ -171,6 +194,15 @@ fn migration_26_rechunks_only_sources_with_repeated_chunks() {
         ["hello marigold"]
     );
     assert_eq!(chunk_row_id(&store, &healthy.id), healthy_row_before);
+    assert_eq!(
+        store
+            .memory_chunks_for_source_for_test(MemoryChunkSourceKind::Message, &truncated.id)
+            .expect("restored chunks should load")
+            .iter()
+            .map(|chunk| chunk.text.as_str())
+            .collect::<Vec<_>>(),
+        ["a", "b"]
+    );
 }
 
 /// Reads the SQLite rowid of a one-chunk message; a re-chunked row gets a new one.

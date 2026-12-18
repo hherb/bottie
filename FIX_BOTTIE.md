@@ -307,7 +307,8 @@ The audit's baseline:
 **Storage, done 2026-12-18 (branch `audit/storage-followup`).** Search, memory, branching, retention and lifecycle
 modules and the migration SQL. Fixed:
 - `chunks_for_text` stored ever-shorter repeats after a chunk that ended in a whitespace run. Any text file ending in a
-  newline had this. Schema 26 re-chunks only the affected sources.
+  newline had this. After a one-character chunk, it could also drop the text that followed a long run. Schema 26
+  re-chunks only the sources whose stored chunk ids differ from fresh ones.
 - Six foreign-key child columns had no index, so deletes scanned whole tables. Schema 26 adds the indexes, and a test
   now requires every foreign-key column to lead an index.
 - A promotion marker left by the previous build locked out the next build after an app upgrade.
