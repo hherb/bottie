@@ -195,6 +195,48 @@ fn restart_finishes_a_promoted_target_left_before_cleanup() {
     assert!(!migration_marker_path(&path).exists());
 }
 
+/// A marker left by the previous build must not lock out the next one after an app upgrade.
+#[test]
+fn an_upgraded_build_finishes_a_promotion_marked_by_the_previous_build() {
+    let path = test_database_path();
+    drop(version_one_fixture(&path, "previous-build"));
+    ConversationStore::initialize_with_migration_fault(
+        path.clone(),
+        MigrationFault::AfterLivePromotion,
+    )
+    .expect_err("post-promotion fault should emulate process interruption");
+    let previous = super::CURRENT_SCHEMA_VERSION - 1;
+    // Migration 26 changes no schema, so rewinding its ledger row gives a valid v25 store.
+    Connection::open(&path)
+        .and_then(|connection| {
+            connection.execute(
+                "DELETE FROM schema_migrations WHERE version > ?1",
+                [previous],
+            )?;
+            connection.pragma_update(None, "user_version", previous)
+        })
+        .expect("live store should rewind to the previous build's version");
+    let marker_path = migration_marker_path(&path);
+    let mut marker: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&marker_path).expect("marker should read"))
+            .expect("marker should parse");
+    marker["targetVersion"] = previous.into();
+    std::fs::write(&marker_path, marker.to_string()).expect("marker should rewrite");
+
+    let reopened = ConversationStore::initialize(path.clone())
+        .expect("the next build should finish the old promotion, then migrate");
+
+    assert_eq!(
+        reopened
+            .status()
+            .expect("status should load")
+            .schema_version,
+        super::CURRENT_SCHEMA_VERSION
+    );
+    assert!(conversation_exists(&path, "previous-build"));
+    assert!(!migration_marker_path(&path).exists());
+}
+
 #[test]
 fn restart_restores_source_when_a_marked_live_store_is_damaged() {
     let path = test_database_path();
