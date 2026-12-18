@@ -1,8 +1,6 @@
 //! Bounded native conversation search before the later FTS-backed memory milestone.
 
-use std::collections::HashMap;
-
-use rusqlite::params;
+use std::collections::{HashMap, HashSet};
 
 use super::{
     ConversationLifecycle, ConversationSearchResult, ConversationStore, DEFAULT_PROFILE_ID,
@@ -27,7 +25,8 @@ struct SearchableConversation {
 struct MessageMatch {
     message_id: String,
     branch_id: String,
-    snippet: String,
+    /// Whitespace-normalized block text; the snippet is cut only for the chosen match.
+    text: String,
 }
 
 impl ConversationStore {
@@ -45,14 +44,14 @@ impl ConversationStore {
                 "Conversation search is limited to {MAX_SEARCH_QUERY_CHARACTERS} characters."
             )));
         }
-        let folded_query = query.to_lowercase();
+        let folded_query = fold_case(&query);
         let connection = self.open()?;
         let conversations = load_searchable_conversations(&connection)?;
         let message_matches = load_message_matches(&connection, &folded_query)?;
         let mut results = Vec::new();
 
         for conversation in conversations {
-            let title_matches = conversation.title.to_lowercase().contains(&folded_query);
+            let title_matches = fold_case(&conversation.title).contains(&folded_query);
             let message_match = message_matches.get(&conversation.id);
             if !title_matches && message_match.is_none() {
                 continue;
@@ -60,17 +59,18 @@ impl ConversationStore {
             let (snippet, branch_id) = if title_matches {
                 (conversation.title.clone(), conversation.current_branch_id)
             } else {
-                let matched = message_match.expect("a non-title result must have message content");
-                let branch_id = if message_is_visible_on_branch(
-                    &connection,
-                    &conversation.current_branch_id,
-                    &matched.message_id,
-                )? {
-                    conversation.current_branch_id
-                } else {
-                    matched.branch_id.clone()
-                };
-                (matched.snippet.clone(), branch_id)
+                let matches = message_match.expect("a non-title result must have message content");
+                // Opening a result selects its branch durably: keep the selected branch
+                // whenever any of its messages match, else take the newest match's branch.
+                let lineage = branch_lineage(&connection, &conversation.current_branch_id)?;
+                let (matched, branch_id) = matches
+                    .iter()
+                    .find(|matched| lineage.contains(&matched.message_id))
+                    .map_or_else(
+                        || (&matches[0], matches[0].branch_id.clone()),
+                        |matched| (matched, conversation.current_branch_id),
+                    );
+                (matching_snippet(&matched.text, &folded_query), branch_id)
             };
             results.push(ConversationSearchResult {
                 conversation_id: conversation.id,
@@ -122,11 +122,12 @@ fn load_searchable_conversations(
     .collect()
 }
 
-/// Selects the newest matching visible-text block for each searchable conversation.
+/// Lists each searchable conversation's matching messages, newest first, with the first
+/// matching visible-text block of each.
 fn load_message_matches(
     connection: &rusqlite::Connection,
     folded_query: &str,
-) -> Result<HashMap<String, MessageMatch>, StorageError> {
+) -> Result<HashMap<String, Vec<MessageMatch>>, StorageError> {
     let mut statement = connection.prepare(
         "SELECT conversations.id, messages.id, messages.branch_id, message_blocks.text_content
          FROM conversations
@@ -145,36 +146,37 @@ fn load_message_matches(
             row.get::<_, String>(3)?,
         ))
     })?;
-    let mut matches = HashMap::new();
+    let mut matches: HashMap<String, Vec<MessageMatch>> = HashMap::new();
     for row in rows {
         let (conversation_id, message_id, branch_id, content) = row?;
-        if matches.contains_key(&conversation_id) {
+        let conversation_matches = matches.entry(conversation_id).or_default();
+        // Rows come grouped by message, so a matched message is always the last one listed.
+        if conversation_matches
+            .last()
+            .is_some_and(|matched| matched.message_id == message_id)
+        {
             continue;
         }
-        let normalized = normalized_search_text(&content);
-        if normalized.to_lowercase().contains(folded_query) {
-            matches.insert(
-                conversation_id,
-                MessageMatch {
-                    message_id,
-                    branch_id,
-                    snippet: matching_snippet(&normalized, folded_query),
-                },
-            );
+        let text = normalized_search_text(&content);
+        if fold_case(&text).contains(folded_query) {
+            conversation_matches.push(MessageMatch {
+                message_id,
+                branch_id,
+                text,
+            });
         }
     }
+    matches.retain(|_, conversation_matches| !conversation_matches.is_empty());
     Ok(matches)
 }
 
-/// Reports whether a matching message is already visible on the selected branch lineage.
-fn message_is_visible_on_branch(
+/// Lists the messages visible on a branch: its newest message and that message's ancestors.
+fn branch_lineage(
     connection: &rusqlite::Connection,
     branch_id: &str,
-    message_id: &str,
-) -> Result<bool, StorageError> {
-    connection
-        .query_row(
-            "WITH RECURSIVE lineage(id, parent_message_id) AS (
+) -> Result<HashSet<String>, StorageError> {
+    let mut statement = connection.prepare(
+        "WITH RECURSIVE lineage(id, parent_message_id) AS (
                  SELECT id, parent_message_id FROM messages
                  WHERE id = (
                      SELECT id FROM messages WHERE branch_id = ?1 ORDER BY sequence DESC LIMIT 1
@@ -183,11 +185,25 @@ fn message_is_visible_on_branch(
                  SELECT messages.id, messages.parent_message_id
                  FROM messages JOIN lineage ON messages.id = lineage.parent_message_id
              )
-             SELECT EXISTS (SELECT 1 FROM lineage WHERE id = ?2)",
-            params![branch_id, message_id],
-            |row| row.get(0),
-        )
-        .map_err(Into::into)
+             SELECT id FROM lineage",
+    )?;
+    let ids = statement
+        .query_map([branch_id], |row| row.get(0))?
+        .collect::<Result<HashSet<_>, _>>()?;
+    Ok(ids)
+}
+
+/// Lowercases one character at a time, as the snippet offsets require, and folds Greek final
+/// sigma to medial sigma: `str::to_lowercase` picks either one by position within a word.
+fn fold_case(value: &str) -> String {
+    value.chars().flat_map(fold_character).collect()
+}
+
+/// Folds one character the way `fold_case` does.
+fn fold_character(character: char) -> impl Iterator<Item = char> {
+    character
+        .to_lowercase()
+        .map(|folded| if folded == 'ς' { 'σ' } else { folded })
 }
 
 /// Collapses whitespace so queries and stored blocks use the same phrase-search shape.
@@ -200,7 +216,7 @@ fn matching_snippet(content: &str, folded_query: &str) -> String {
     let mut folded_content = String::new();
     let mut source_characters = Vec::new();
     for (source_index, character) in content.chars().enumerate() {
-        for folded_character in character.to_lowercase() {
+        for folded_character in fold_character(character) {
             folded_content.push(folded_character);
             source_characters.push(source_index);
         }
