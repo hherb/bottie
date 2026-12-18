@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-17 (branch `fix/issues-305-306-speech-causes`).
+Last verified: 2026-12-18 (branch `audit/storage-followup`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-17, PRs up to #304 are merged and PR #307 (#305, part of #306) is
-   in review. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-18, PRs up to #307 are merged. In progress: the storage slice of the
+   follow-up audit (branch `audit/storage-followup`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -34,7 +34,7 @@ Last verified: 2026-12-17 (branch `fix/issues-305-306-speech-causes`).
 
 ## Audit fixes done
 
-2026-12-17 (#305, part of #306, PR #307): speech-model failures now say why in Recent diagnostics. `SpeechFailure`
+2026-12-17 (#305, part of #306, PR #307, merged): speech-model failures now say why in Recent diagnostics. `SpeechFailure`
 (`microphone/failure.rs`) carries the stable code plus a path-free cause from `pinned_assets.rs`, Silero and Whisper;
 the microphone status still gets only the code. `FailureLog` records each failure (code and cause) once per capture, and
 a lasting one not again in later captures, so eight windows a second cannot flood the 100-entry history.
