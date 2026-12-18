@@ -46,6 +46,14 @@ impl StorageError {
         }
     }
 
+    /// Logs which migration step failed and why, then returns the generic `migration()` failure
+    /// the user sees (#310). `cause` must never contain a path: pass an error code or
+    /// `sqlite_cause`.
+    pub(super) fn migration_step(step: &str, cause: impl std::fmt::Display) -> Self {
+        eprintln!("[bottie] storage migration failed at {step}: {cause}");
+        Self::migration()
+    }
+
     /// Rejects a database created by a newer application without mutating it.
     pub(super) fn newer_schema() -> Self {
         Self {
@@ -270,5 +278,33 @@ impl From<rusqlite::Error> for StorageError {
 impl From<std::io::Error> for StorageError {
     fn from(_: std::io::Error) -> Self {
         Self::internal()
+    }
+}
+
+/// SQLite's code and fixed text for an error, such as "Error code 13: database or disk is full".
+/// SQLite's own message is left out because it can name a file path.
+pub(super) fn sqlite_cause(error: &rusqlite::Error) -> String {
+    error
+        .sqlite_error()
+        .map_or("not a SQLite error".into(), ToString::to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sqlite_cause_keeps_the_code_text_and_drops_a_message_that_names_a_path() {
+        let error = rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
+            Some("cannot write /Users/someone/Bottie/conversations.sqlite3".into()),
+        );
+        let cause = sqlite_cause(&error);
+        assert!(cause.contains("disk is full"), "{cause}");
+        assert!(!cause.contains("/Users"), "{cause}");
+        assert_eq!(
+            sqlite_cause(&rusqlite::Error::InvalidQuery),
+            "not a SQLite error"
+        );
     }
 }

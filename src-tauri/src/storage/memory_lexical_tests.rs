@@ -301,3 +301,172 @@ fn normalizes_fts_syntax_and_enforces_native_query_and_result_bounds() {
         "invalid_request"
     );
 }
+
+/// Inserts `count` final one-block messages straight into SQLite, with every trigger in place,
+/// so the lexical index holds one row per message. Ids are `<prefix>-<n>`.
+fn insert_indexed_messages(
+    connection: &rusqlite::Connection,
+    conversation_id: &str,
+    branch_id: &str,
+    prefix: &str,
+    first_sequence: usize,
+    count: usize,
+) {
+    for index in 0..count {
+        let message_id = format!("{prefix}-{index}");
+        connection
+            .execute(
+                "INSERT INTO messages
+                 (id, conversation_id, branch_id, role, state, created_at_ms, sequence)
+                 VALUES (?1, ?2, ?3, 'user', 'final', 1, ?4)",
+                rusqlite::params![
+                    message_id,
+                    conversation_id,
+                    branch_id,
+                    (first_sequence + index) as i64
+                ],
+            )
+            .expect("cost fixture message should insert");
+        connection
+            .execute(
+                "INSERT INTO message_blocks (id, message_id, ordinal, block_type, text_content)
+                 VALUES (?1, ?2, 0, 'text', 'ordinary indexed words')",
+                rusqlite::params![format!("{message_id}-block"), message_id],
+            )
+            .expect("cost fixture block should insert");
+    }
+}
+
+/// Counts the SQLite virtual-machine steps one statement takes, its triggers included. Unlike a
+/// timing, this count is the same on every machine, so it can show how cost grows with size.
+fn vm_steps(connection: &rusqlite::Connection, sql: &str, id: &str) -> u64 {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    };
+    let steps = Arc::new(AtomicU64::new(0));
+    let counter = Arc::clone(&steps);
+    connection
+        .progress_handler(
+            1,
+            Some(move || {
+                counter.fetch_add(1, Ordering::Relaxed);
+                false
+            }),
+        )
+        .expect("progress handler should install");
+    connection
+        .execute(sql, [id])
+        .expect("measured statement should run");
+    connection
+        .progress_handler(1, None::<fn() -> bool>)
+        .expect("progress handler should clear");
+    steps.load(Ordering::Relaxed)
+}
+
+#[test]
+fn removing_one_indexed_message_does_not_scan_the_whole_lexical_index() {
+    let store =
+        ConversationStore::initialize(test_database_path()).expect("storage should initialize");
+    let conversation = store
+        .create_conversation("Lexical cost")
+        .expect("conversation should create");
+    let connection = store.open().expect("store should open");
+    let (conversation_id, branch_id) = (&conversation.id, &conversation.current_branch_id);
+
+    insert_indexed_messages(&connection, conversation_id, branch_id, "small", 0, 100);
+    let small = vm_steps(&connection, "DELETE FROM messages WHERE id = ?1", "small-0");
+    insert_indexed_messages(&connection, conversation_id, branch_id, "large", 100, 2_000);
+    let large = vm_steps(&connection, "DELETE FROM messages WHERE id = ?1", "small-1");
+
+    // A scan of the index would make the second delete about twenty times dearer.
+    assert!(
+        large < small * 2,
+        "deleting one message took {small} steps at 99 rows but {large} at 2,098"
+    );
+    let remaining: i64 = connection
+        .query_row("SELECT COUNT(*) FROM memory_lexical_index", [], |row| {
+            row.get(0)
+        })
+        .expect("index rows should count");
+    assert_eq!(remaining, 2_098);
+}
+
+#[test]
+fn migration_27_maps_existing_index_rows_and_keeps_them_in_step() {
+    let path = test_database_path();
+    let store = ConversationStore::initialize(path.clone()).expect("storage should initialize");
+    let conversation = store
+        .create_conversation("Lexical rowid upgrade")
+        .expect("conversation should create");
+    let kept = append_message(
+        &store,
+        &conversation.id,
+        StoredRole::User,
+        "kept lupin",
+        None,
+    );
+    let removed = append_message(
+        &store,
+        &conversation.id,
+        StoredRole::User,
+        "gone tansy",
+        None,
+    );
+    let connection = store.open().expect("store should open");
+    // Put back schema 16's index and triggers, as a version 26 store has them.
+    connection
+        .execute_batch(&format!(
+            "{}{}DELETE FROM schema_migrations WHERE version >= 27; PRAGMA user_version = 26;",
+            super::memory_lexical::REMOVE_LEXICAL_SCHEMA_FOR_TEST,
+            super::memory_lexical_migration::MIGRATION_16,
+        ))
+        .expect("fixture should become a version 26 store");
+    drop(connection);
+    drop(store);
+
+    let store = ConversationStore::initialize(path).expect("version 26 should upgrade");
+    let connection = store.open().expect("store should open");
+    let unmapped = |connection: &rusqlite::Connection| -> i64 {
+        connection
+            .query_row(
+                "SELECT COUNT(*) FROM memory_lexical_index
+                 LEFT JOIN memory_lexical_rows ON memory_lexical_rows.row_id = memory_lexical_index.rowid
+                 WHERE memory_lexical_rows.source_id IS NOT memory_lexical_index.source_id",
+                [],
+                |row| row.get(0),
+            )
+            .expect("unmapped rows should count")
+    };
+    assert_eq!(unmapped(&connection), 0);
+
+    connection
+        .execute("DELETE FROM messages WHERE id = ?1", [&removed.id])
+        .expect("message should delete");
+    connection
+        .execute(
+            "UPDATE message_blocks SET text_content = 'kept yarrow' WHERE message_id = ?1",
+            [&kept.id],
+        )
+        .expect("block should update");
+    let search = |query| {
+        store
+            .search_memory_lexically(query, MemoryLexicalFilters::default())
+            .expect("search should run")
+            .len()
+    };
+    assert_eq!(
+        (search("tansy"), search("lupin"), search("yarrow")),
+        (0, 0, 1)
+    );
+    let mapped_ids: Vec<String> = connection
+        .prepare("SELECT source_id FROM memory_lexical_rows")
+        .and_then(|mut statement| {
+            statement
+                .query_map([], |row| row.get(0))?
+                .collect::<Result<_, _>>()
+        })
+        .expect("mapping rows should list");
+    assert_eq!(mapped_ids, vec![kept.id]);
+    assert_eq!(unmapped(&connection), 0);
+}

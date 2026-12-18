@@ -5,11 +5,12 @@ use rusqlite::{Connection, Transaction, params};
 use super::{
     CURRENT_SCHEMA_VERSION, ConversationStore, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME,
     StorageError,
+    error::sqlite_cause,
     generated_assets_migration::{MIGRATION_23, MIGRATION_24, MIGRATION_25},
     memory_chunks::{backfill_memory_chunks, rechunk_sources_whose_chunks_differ},
     memory_chunks_migration::MIGRATION_17,
     memory_exclusion_migration::MIGRATION_19,
-    memory_lexical_migration::MIGRATION_16,
+    memory_lexical_migration::{MIGRATION_16, MIGRATION_27},
     memory_semantic_migration::MIGRATION_18,
     migrations::{
         MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7,
@@ -50,6 +51,7 @@ pub(super) const MIGRATION_NAMES: [&str; CURRENT_SCHEMA_VERSION as usize] = [
     "generated image request retry contract",
     "ordered generated image edit lineage",
     "memory chunk repair and foreign-key indexes",
+    "rowid-keyed lexical index maintenance",
 ];
 
 /// Returns the exact ledger name for one supported schema version.
@@ -163,45 +165,52 @@ impl ConversationStore {
                 rechunk_sources_whose_chunks_differ,
             )?;
         }
+        if version < 27 {
+            apply_migration(connection, MIGRATION_27, 27)?;
+        }
         Ok(())
     }
 }
 
 /// Applies one migration's SQL plus a Rust data step, recorded in one immediate transaction,
-/// so a crash leaves either none or all of it.
+/// so a crash leaves either none or all of it. A failed step logs the version, the step and a
+/// path-free cause (#310), since the user only ever sees the generic `migration_failed`.
 fn apply_migration_with_backfill(
     connection: &mut Connection,
     sql: &str,
     version: i64,
     backfill: fn(&Transaction<'_>) -> Result<(), StorageError>,
 ) -> Result<(), StorageError> {
-    let transaction =
-        connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    transaction.execute_batch(sql)?;
-    backfill(&transaction)?;
-    transaction.execute(
-        "INSERT INTO schema_migrations (version, name, applied_at_ms) VALUES (?1, ?2, ?3)",
-        params![version, migration_name(version)?, now_ms()?],
-    )?;
-    transaction.pragma_update(None, "user_version", version)?;
-    transaction.commit()?;
-    Ok(())
+    let failed = |step: &'static str| {
+        move |error: rusqlite::Error| {
+            StorageError::migration_step(&format!("schema {version} {step}"), sqlite_cause(&error))
+        }
+    };
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(failed("begin"))?;
+    transaction.execute_batch(sql).map_err(failed("SQL"))?;
+    // The data steps turn SQLite errors into `StorageError` themselves, so only the code is left.
+    backfill(&transaction).map_err(|error| {
+        StorageError::migration_step(&format!("schema {version} data step"), error.code)
+    })?;
+    transaction
+        .execute(
+            "INSERT INTO schema_migrations (version, name, applied_at_ms) VALUES (?1, ?2, ?3)",
+            params![version, migration_name(version)?, now_ms()?],
+        )
+        .map_err(failed("ledger"))?;
+    transaction
+        .pragma_update(None, "user_version", version)
+        .map_err(failed("version"))?;
+    transaction.commit().map_err(failed("commit"))
 }
 
-/// Applies and records one migration inside its own immediate transaction.
+/// Applies and records one migration that has no data step.
 fn apply_migration(
     connection: &mut Connection,
     sql: &str,
     version: i64,
 ) -> Result<(), StorageError> {
-    let transaction =
-        connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    transaction.execute_batch(sql)?;
-    transaction.execute(
-        "INSERT INTO schema_migrations (version, name, applied_at_ms) VALUES (?1, ?2, ?3)",
-        params![version, migration_name(version)?, now_ms()?],
-    )?;
-    transaction.pragma_update(None, "user_version", version)?;
-    transaction.commit()?;
-    Ok(())
+    apply_migration_with_backfill(connection, sql, version, |_| Ok(()))
 }

@@ -42,6 +42,16 @@ pub(crate) struct MemoryHybridHit {
     pub(crate) created_at_ms: i64,
 }
 
+/// Fused memory hits, and whether semantic search took part in them.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MemoryHybridResults {
+    /// Fused hits, best first.
+    pub(crate) hits: Vec<MemoryHybridHit>,
+    /// False when semantic search failed, so `hits` match keywords only. Callers pass this on,
+    /// so "nothing related was found" is not mistaken for "semantic search was down" (#310).
+    pub(crate) semantic_available: bool,
+}
+
 impl ConversationStore {
     /// Retrieves bounded candidates under one filter contract and fuses their source ranks.
     pub(crate) fn search_memory_hybrid(
@@ -49,22 +59,27 @@ impl ConversationStore {
         query: &str,
         embedder: &mut impl SemanticEmbedder,
         filters: MemorySearchFilters,
-    ) -> Result<Vec<MemoryHybridHit>, StorageError> {
+    ) -> Result<MemoryHybridResults, StorageError> {
         let query = normalized_memory_query(query)?;
         filters.validate()?;
         if query.is_empty() || filters.limit == 0 {
-            return Ok(Vec::new());
+            return Ok(MemoryHybridResults {
+                hits: Vec::new(),
+                semantic_available: true,
+            });
         }
         let candidate_filters = filters.with_candidate_limit();
         let lexical = self.search_memory_lexically(&query, candidate_filters.clone())?;
         let semantic = self
             .search_memory_semantically(&query, embedder, candidate_filters)
-            .unwrap_or_else(|error| {
+            .inspect_err(|error| {
                 // Lexical results still answer, so log why semantic ones are missing (#226).
                 eprintln!("[bottie] semantic memory search failed: {}", error.code);
-                Vec::new()
             });
-        Ok(fuse_ranked_hits(lexical, semantic, filters.limit))
+        Ok(MemoryHybridResults {
+            semantic_available: semantic.is_ok(),
+            hits: fuse_ranked_hits(lexical, semantic.unwrap_or_default(), filters.limit),
+        })
     }
 }
 

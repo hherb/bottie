@@ -332,4 +332,40 @@ fn keeps_archived_files_excludes_trash_and_omits_chunk_for_lexical_fallback() {
             .get("chunk")
             .is_none()
     );
+    // Semantic search ran and found nothing, so the result is not marked keyword-only.
+    assert!(serialized.get("keywordOnly").is_none());
+}
+
+/// Fails every embedding, as a model that cannot load does.
+struct FailingEmbedder;
+
+impl SemanticEmbedder for FailingEmbedder {
+    fn embed(&mut self, _texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        Err("model_unavailable".into())
+    }
+}
+
+#[test]
+fn marks_file_results_keyword_only_when_semantic_search_fails() {
+    let path = test_database_path();
+    let store = ConversationStore::initialize(path.clone()).expect("storage should initialize");
+    let conversation = store
+        .create_conversation("Keyword-only files")
+        .expect("conversation should create");
+    let attachment_id = ready_attachment(&store, &path, "notes.txt", "violet keyword file phrase");
+    associate_attachment(&store, &conversation.id, &attachment_id);
+
+    let result = store
+        .execute_search_attached_files(
+            SearchAttachedFilesArguments {
+                query: "violet phrase".into(),
+                ..SearchAttachedFilesArguments::default()
+            },
+            &mut FailingEmbedder,
+        )
+        .expect("keyword search should still answer");
+
+    assert_eq!(result.matches.len(), 1);
+    let serialized = serde_json::to_value(&result).expect("result should serialize");
+    assert_eq!(serialized["keywordOnly"], serde_json::json!(true));
 }
