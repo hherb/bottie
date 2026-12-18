@@ -384,8 +384,8 @@ CREATE INDEX conversation_attachments_attachment_idx
     ON conversation_attachments(attachment_id, conversation_id);
 "#;
 
-/// Indexes every foreign-key child column, so a cascading delete finds children by index
-/// instead of scanning the child table once per deleted parent row.
+/// Indexes the six foreign-key child columns that had no index (all but the one-row `profiles`
+/// table), so a cascading delete finds children by index instead of scanning the child table.
 pub(super) const MIGRATION_26: &str = r#"
 CREATE INDEX IF NOT EXISTS branches_conversation_idx ON branches(conversation_id);
 CREATE INDEX IF NOT EXISTS conversations_current_branch_idx

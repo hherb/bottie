@@ -101,6 +101,20 @@ fn a_long_whitespace_gap_resumes_at_the_next_word_without_repeats() {
     assert_eq!(texts, ["a", "b"]);
 }
 
+/// Text with no whitespace (CJK, a long URL or base64) still advances by about one window.
+#[test]
+fn text_without_whitespace_overlaps_by_the_usual_amount() {
+    let text = "字".repeat(5_000);
+    let chunks = chunks_for_text("message", "source-1", &text);
+    assert_eq!(chunks.len(), 5);
+    for pair in chunks.windows(2) {
+        assert_eq!(
+            pair[1].start_character,
+            pair[0].end_character - CHUNK_OVERLAP_CHARACTERS
+        );
+    }
+}
+
 /// No chunk may end at or before its predecessor: such a chunk only repeats earlier text.
 #[test]
 fn every_chunk_ends_after_the_one_before_it() {
@@ -146,19 +160,29 @@ fn migration_26_rechunks_only_sources_whose_chunks_differ() {
         &format!("a{}b", " ".repeat(MAX_CHUNK_CHARACTERS + 100)),
         None,
     );
+    // Text files end in a newline, so attachments are the main victims of the old loop.
+    let document_path = path.with_file_name("chunk-repair-notes.md");
+    fs::write(&document_path, "attachment heron\n").expect("document fixture should write");
+    let attachment = store
+        .ingest_attachment(&document_path)
+        .expect("attachment should ingest");
+    process_pending_attachments(&store);
     let connection = store.open().expect("store should open");
     // The shape the old loop stored: a later chunk ending where its predecessor ended.
-    connection
-        .execute(
-            "INSERT INTO memory_chunks
-             (id, source_kind, source_id, profile_id, chunking_version, ordinal,
-              start_character, end_character, text_content, content_sha256, source_created_at_ms)
-             SELECT ?2, source_kind, source_id, profile_id, chunking_version, 1,
-                    1, end_character, substr(text_content, 2), ?2, source_created_at_ms
-             FROM memory_chunks WHERE source_kind = 'message' AND source_id = ?1",
-            params![flooded.id, "a".repeat(64)],
-        )
-        .expect("a repeated tail chunk should insert");
+    for (source_id, id) in [(&flooded.id, "a"), (&attachment.id, "b")] {
+        let inserted = connection
+            .execute(
+                "INSERT INTO memory_chunks
+                 (id, source_kind, source_id, profile_id, chunking_version, ordinal,
+                  start_character, end_character, text_content, content_sha256, source_created_at_ms)
+                 SELECT ?2, source_kind, source_id, profile_id, chunking_version, 1,
+                        1, end_character, substr(text_content, 2), ?2, source_created_at_ms
+                 FROM memory_chunks WHERE source_id = ?1",
+                params![source_id, id.repeat(64)],
+            )
+            .expect("a repeated tail chunk should insert");
+        assert_eq!(inserted, 1, "the source should have one chunk to repeat");
+    }
     // The shape the old loop stored for a one-character chunk before a long run: no tail.
     connection
         .execute(
@@ -178,30 +202,28 @@ fn migration_26_rechunks_only_sources_whose_chunks_differ() {
     drop(store);
 
     let store = ConversationStore::initialize(path).expect("version 25 should upgrade");
-    let repaired = store
-        .memory_chunks_for_source_for_test(MemoryChunkSourceKind::Message, &flooded.id)
-        .expect("repaired chunks should load");
 
     assert_eq!(
         store.status().expect("status should load").schema_version,
         super::CURRENT_SCHEMA_VERSION
     );
+    let texts = |kind, id: &str| -> Vec<String> {
+        let chunks = store.memory_chunks_for_source_for_test(kind, id);
+        let chunks = chunks.expect("repaired chunks should load");
+        chunks.into_iter().map(|chunk| chunk.text).collect()
+    };
     assert_eq!(
-        repaired
-            .iter()
-            .map(|chunk| chunk.text.as_str())
-            .collect::<Vec<_>>(),
+        texts(MemoryChunkSourceKind::Message, &flooded.id),
         ["hello marigold"]
     );
     assert_eq!(chunk_row_id(&store, &healthy.id), healthy_row_before);
     assert_eq!(
-        store
-            .memory_chunks_for_source_for_test(MemoryChunkSourceKind::Message, &truncated.id)
-            .expect("restored chunks should load")
-            .iter()
-            .map(|chunk| chunk.text.as_str())
-            .collect::<Vec<_>>(),
+        texts(MemoryChunkSourceKind::Message, &truncated.id),
         ["a", "b"]
+    );
+    assert_eq!(
+        texts(MemoryChunkSourceKind::Attachment, &attachment.id),
+        ["attachment heron"]
     );
 }
 

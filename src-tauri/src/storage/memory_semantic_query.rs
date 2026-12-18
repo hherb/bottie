@@ -64,6 +64,10 @@ impl ConversationStore {
                 StorageError::internal()
             })?;
         let [embedding] = embeddings.as_slice() else {
+            eprintln!(
+                "[bottie] semantic query embedding returned {} vectors",
+                embeddings.len()
+            );
             return Err(StorageError::internal());
         };
         validate_query_embedding(embedding)?;
@@ -149,39 +153,41 @@ impl ConversationStore {
                      )
                )
              ORDER BY memory_vector_index.distance",
-        )?;
+        ).map_err(knn_failure("prepare"))?;
         let query = embedding_bytes(embedding);
-        let rows = statement.query_map(
-            params![
-                query,
-                limit,
-                DEFAULT_PROFILE_ID,
-                EMBEDDING_VERSION,
-                EMBEDDING_MODEL_VARIANT,
-                EMBEDDING_DIMENSIONS as i64,
-                CHUNKING_VERSION,
-                INDEX_GENERATION,
-                source_kind,
-                filters.created_after_ms,
-                filters.created_before_ms,
-                filters.conversation_id,
-            ],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, i64>(2)?,
-                    row.get::<_, i64>(3)?,
-                    row.get::<_, i64>(4)?,
-                    row.get::<_, String>(5)?,
-                    row.get::<_, f64>(6)?,
-                    row.get::<_, i64>(7)?,
-                ))
-            },
-        )?;
+        let rows = statement
+            .query_map(
+                params![
+                    query,
+                    limit,
+                    DEFAULT_PROFILE_ID,
+                    EMBEDDING_VERSION,
+                    EMBEDDING_MODEL_VARIANT,
+                    EMBEDDING_DIMENSIONS as i64,
+                    CHUNKING_VERSION,
+                    INDEX_GENERATION,
+                    source_kind,
+                    filters.created_after_ms,
+                    filters.created_before_ms,
+                    filters.conversation_id,
+                ],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, i64>(3)?,
+                        row.get::<_, i64>(4)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, f64>(6)?,
+                        row.get::<_, i64>(7)?,
+                    ))
+                },
+            )
+            .map_err(knn_failure("query"))?;
         rows.map(|row| {
             let (source_kind, source_id, ordinal, start, end, excerpt, distance, created_at_ms) =
-                row?;
+                row.map_err(knn_failure("row"))?;
             Ok(MemorySemanticHit {
                 source_kind: MemorySourceKind::from_database(&source_kind)?,
                 source_id,
@@ -205,6 +211,7 @@ fn normalized_semantic_query(value: &str) -> Result<String, StorageError> {
 /// Rejects vectors that cannot match the compiled sqlite-vec contract.
 fn validate_query_embedding(embedding: &[f32]) -> Result<(), StorageError> {
     if embedding.len() != EMBEDDING_DIMENSIONS || embedding.iter().any(|value| !value.is_finite()) {
+        eprintln!("[bottie] semantic query embedding has the wrong size or a non-finite value");
         return Err(StorageError::internal());
     }
     Ok(())
@@ -216,4 +223,15 @@ fn embedding_bytes(embedding: &[f32]) -> Vec<u8> {
         .iter()
         .flat_map(|value| value.to_ne_bytes())
         .collect()
+}
+
+/// Logs a failed KNN step with SQLite's code and fixed text only; its message can name a path.
+fn knn_failure(step: &'static str) -> impl FnOnce(rusqlite::Error) -> StorageError {
+    move |error| {
+        let cause = error
+            .sqlite_error()
+            .map_or("not a SQLite error".into(), ToString::to_string);
+        eprintln!("[bottie] semantic memory search {step} failed: {cause}");
+        StorageError::internal()
+    }
 }

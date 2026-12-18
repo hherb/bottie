@@ -13,10 +13,11 @@ Last verified: 2026-12-18 (branch `audit/storage-followup`).
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
    Doable here: #308 (the lexical FTS triggers scan the whole index on every change; forgetting a long conversation
-   takes seconds), then the next slices of the follow-up audit in `FIX_BOTTIE.md` (native tools, then workers), and the
-   semantic-indexer causes added to #226. #226's last bullet (spawners outside `SPAWN_LOCK`) may have shown up once: on
-   2026-12-10 the Kastellan test `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs
-   on a heavily loaded Mac (details in the issue). If it recurs, do it.
+   takes seconds), #310 (a failed staged migration loses its cause; keyword-only memory search is not marked), then the
+   next slices of the follow-up audit in `FIX_BOTTIE.md` (native tools, then workers), and the semantic-indexer causes
+   added to #226. #226's last bullet (spawners outside `SPAWN_LOCK`) may have shown up once: on 2026-12-10 the Kastellan
+   test `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs on a heavily loaded Mac
+   (details in the issue). If it recurs, do it.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. Two issues
@@ -36,25 +37,31 @@ Last verified: 2026-12-18 (branch `audit/storage-followup`).
 
 ## Audit fixes done
 
-2026-12-18 (storage slice of the follow-up audit, PR #309): schema 26 is new. It adds a data step and indexes, nothing else.
+2026-12-18 (storage slice of the follow-up audit, PR #309): schema 26 is new. It adds a data step and indexes, nothing
+else.
 
 - `chunks_for_text` (`memory_chunks.rs`) stored ever-shorter repeats after a chunk that ended in a whitespace run. Every
   text file ending in a newline had this: 1,500 characters plus a newline gave 166 chunks instead of 2, and the repeats
   could fill the top 50 semantic hits. A one-character chunk before a run longer than a window also lost all the text
   after the run. The loop now resumes after the run. Schema 26 recomputes each source's chunk ids and re-chunks only the
   sources whose stored ids differ, so other sources keep their embeddings.
+- Text with no whitespace (CJK, a long URL or base64) started each chunk one character after the last: 5,000 characters
+  gave 3,801 chunks. `next_chunk_start` now looks back for a word boundary only as far as `chunk_end` looks forward
+  (300 characters), so such text overlaps by the usual 200. The same schema-26 pass repairs it.
 - Schema 26 also indexes six foreign-key child columns. Each deleted message used to scan `messages` and
   `provider_runs`. `every_foreign_key_column_leads_an_index` pins this.
-- A promotion marker left by the previous build no longer locks out the next build (`marker_paths`).
+- A promotion marker left by the previous build no longer locks out the next build (`marker_paths`). A newer build's
+  marker is still refused.
 - Search keeps the selected branch when it has a match, instead of opening, and so selecting, a newer match's branch.
   It also folds Greek final sigma consistently.
-- `search_memory_hybrid` logs a semantic failure instead of dropping it.
+- `search_memory_hybrid` logs a semantic failure instead of dropping it, and each failed step in
+  `memory_semantic_query.rs` logs its cause (SQLite's code and fixed text only, never a path).
 - Schema-version pins in tests now use `CURRENT_SCHEMA_VERSION`.
 
-2026-12-17 (#305, part of #306, PR #307, merged): speech-model failures now say why in Recent diagnostics. `SpeechFailure`
-(`microphone/failure.rs`) carries the stable code plus a path-free cause from `pinned_assets.rs`, Silero and Whisper;
-the microphone status still gets only the code. `FailureLog` records each failure (code and cause) once per capture, and
-a lasting one not again in later captures, so eight windows a second cannot flood the 100-entry history.
+2026-12-17 (#305, part of #306, PR #307, merged): speech-model failures now say why in Recent diagnostics.
+`SpeechFailure` (`microphone/failure.rs`) carries the stable code plus a path-free cause from `pinned_assets.rs`, Silero
+and Whisper; the microphone status still gets only the code. `FailureLog` records each failure (code and cause) once per
+capture, and a lasting one not again in later captures, so eight windows a second cannot flood the 100-entry history.
 `microphone/native_log.rs` is the process `log` logger (whisper-rs feature `log_backend`): it keeps the first
 whisper.cpp error line per thread. `strict_native_call` uses it to fail the one Silero call that reports a failed
 compute as success. A panic no longer ends the release-gate worker or the recognition worker: it is reported, and the
@@ -132,7 +139,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2026-12-18)
 
-- Rust: `cargo test` passes 1035 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1036 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests pass
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 67 `warning:` lines (style lints, none new).

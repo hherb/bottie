@@ -181,21 +181,16 @@ fn restart_finishes_a_promoted_target_left_before_cleanup() {
     assert_eq!(database_version(&path), super::CURRENT_SCHEMA_VERSION);
     assert!(migration_marker_path(&path).exists());
 
-    let reopened = ConversationStore::initialize(path.clone())
+    ConversationStore::initialize(path.clone())
         .expect("restart should accept and finish the promoted target");
 
-    assert_eq!(
-        reopened
-            .status()
-            .expect("status should load")
-            .schema_version,
-        super::CURRENT_SCHEMA_VERSION
-    );
+    assert_eq!(database_version(&path), super::CURRENT_SCHEMA_VERSION);
     assert!(conversation_exists(&path, "promoted-target"));
     assert!(!migration_marker_path(&path).exists());
 }
 
-/// A marker left by the previous build must not lock out the next one after an app upgrade.
+/// A marker left by the previous build must not lock out the next one after an app upgrade, but a
+/// newer build's marker must still be refused: finishing or undoing it would lose its migration.
 #[test]
 fn an_upgraded_build_finishes_a_promotion_marked_by_the_previous_build() {
     let path = test_database_path();
@@ -205,7 +200,22 @@ fn an_upgraded_build_finishes_a_promotion_marked_by_the_previous_build() {
         MigrationFault::AfterLivePromotion,
     )
     .expect_err("post-promotion fault should emulate process interruption");
-    let previous = super::CURRENT_SCHEMA_VERSION - 1; // 26 adds only re-runnable indexes
+    let marker_path = migration_marker_path(&path);
+    let set_marker_target = |target: i64| {
+        let mut marker: serde_json::Value =
+            serde_json::from_slice(&fs::read(&marker_path).expect("marker should read"))
+                .expect("marker should parse");
+        marker["targetVersion"] = target.into();
+        fs::write(&marker_path, marker.to_string()).expect("marker should rewrite");
+    };
+    set_marker_target(CURRENT_SCHEMA_VERSION + 1);
+    let newer = ConversationStore::initialize(path.clone())
+        .expect_err("a newer build's marker should be refused");
+    assert_eq!(newer.code, "migration_failed");
+    assert_eq!(database_version(&path), CURRENT_SCHEMA_VERSION);
+    assert!(marker_path.exists());
+
+    let previous = CURRENT_SCHEMA_VERSION - 1; // the newest migration must be safe to re-run
     Connection::open(&path)
         .and_then(|connection| {
             connection.execute(
@@ -215,25 +225,14 @@ fn an_upgraded_build_finishes_a_promotion_marked_by_the_previous_build() {
             connection.pragma_update(None, "user_version", previous)
         })
         .expect("live store should rewind to the previous build's version");
-    let marker_path = migration_marker_path(&path);
-    let mut marker: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&marker_path).expect("marker should read"))
-            .expect("marker should parse");
-    marker["targetVersion"] = previous.into();
-    std::fs::write(&marker_path, marker.to_string()).expect("marker should rewrite");
+    set_marker_target(previous);
 
-    let reopened = ConversationStore::initialize(path.clone())
+    ConversationStore::initialize(path.clone())
         .expect("the next build should finish the old promotion, then migrate");
 
-    assert_eq!(
-        reopened
-            .status()
-            .expect("status should load")
-            .schema_version,
-        super::CURRENT_SCHEMA_VERSION
-    );
+    assert_eq!(database_version(&path), CURRENT_SCHEMA_VERSION);
     assert!(conversation_exists(&path, "previous-build"));
-    assert!(!migration_marker_path(&path).exists());
+    assert!(!marker_path.exists());
 }
 
 #[test]

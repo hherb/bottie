@@ -424,10 +424,15 @@ fn next_chunk_start(characters: &[char], previous_start: usize, previous_end: us
     let desired = previous_end
         .saturating_sub(CHUNK_OVERLAP_CHARACTERS)
         .max(previous_start + 1);
-    let mut aligned = desired;
-    while aligned > previous_start + 1 && !characters[aligned - 1].is_whitespace() {
-        aligned -= 1;
-    }
+    // Look back no further than `chunk_end` looks for a split: text with no whitespace (CJK, a
+    // long URL) would otherwise walk to `previous_start + 1` and start one chunk per character.
+    let earliest = desired
+        .saturating_sub(MAX_CHUNK_CHARACTERS - MIN_CHUNK_SPLIT_CHARACTERS)
+        .max(previous_start + 1);
+    let aligned = (earliest..=desired)
+        .rev()
+        .find(|index| characters[index - 1].is_whitespace())
+        .unwrap_or(desired);
     let candidate = skip_whitespace(characters, aligned);
     if candidate >= previous_end {
         desired
