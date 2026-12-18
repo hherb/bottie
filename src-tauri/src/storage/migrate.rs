@@ -14,7 +14,7 @@ use super::{
     migrations::{
         MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7,
         MIGRATION_8, MIGRATION_9, MIGRATION_10, MIGRATION_11, MIGRATION_12, MIGRATION_13,
-        MIGRATION_14, MIGRATION_15,
+        MIGRATION_14, MIGRATION_15, MIGRATION_26,
     },
     now_ms,
     retention_migration::MIGRATION_20,
@@ -49,7 +49,7 @@ pub(super) const MIGRATION_NAMES: [&str; CURRENT_SCHEMA_VERSION as usize] = [
     "assistant-owned generated image assets",
     "generated image request retry contract",
     "ordered generated image edit lineage",
-    "memory chunk repeated-tail repair",
+    "memory chunk repair and foreign-key indexes",
 ];
 
 /// Returns the exact ledger name for one supported schema version.
@@ -156,10 +156,9 @@ impl ConversationStore {
             apply_migration(connection, MIGRATION_25, 25)?;
         }
         if version < 26 {
-            // Data only: no schema change, so no SQL.
             apply_migration_with_backfill(
                 connection,
-                "",
+                MIGRATION_26,
                 26,
                 rechunk_sources_with_repeated_chunks,
             )?;

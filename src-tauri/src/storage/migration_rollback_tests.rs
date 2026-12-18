@@ -205,7 +205,7 @@ fn an_upgraded_build_finishes_a_promotion_marked_by_the_previous_build() {
         MigrationFault::AfterLivePromotion,
     )
     .expect_err("post-promotion fault should emulate process interruption");
-    let previous = super::CURRENT_SCHEMA_VERSION - 1; // 26 is data-only: a valid v25 schema
+    let previous = super::CURRENT_SCHEMA_VERSION - 1; // 26 adds only re-runnable indexes
     Connection::open(&path)
         .and_then(|connection| {
             connection.execute(

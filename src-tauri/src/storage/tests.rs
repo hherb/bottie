@@ -86,6 +86,36 @@ fn initializes_ordered_migrations_and_default_local_profile() {
     assert_eq!(status.journal_mode, "wal");
 }
 
+/// With foreign keys on, deleting a parent row searches every child column that references it.
+/// An unindexed child column makes that a full scan per deleted row, so forgetting a long
+/// conversation took seconds while holding the write lock. `profiles` has one row, so it is exempt.
+#[test]
+fn every_foreign_key_column_leads_an_index() {
+    let store = ConversationStore::initialize(test_database_path()).expect("store should open");
+    let unindexed = store
+        .open()
+        .expect("store should open")
+        .prepare(
+            "SELECT tables.name || '.' || keys.\"from\"
+             FROM sqlite_schema AS tables, pragma_foreign_key_list(tables.name) AS keys
+             WHERE tables.type = 'table' AND tables.name <> 'profiles'
+               AND NOT EXISTS (
+                   SELECT 1 FROM pragma_index_list(tables.name) AS indexes,
+                                 pragma_index_info(indexes.name) AS columns
+                   WHERE columns.seqno = 0 AND columns.name = keys.\"from\"
+               )
+             ORDER BY 1",
+        )
+        .and_then(|mut statement| {
+            statement
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .expect("foreign keys should list");
+
+    assert_eq!(unindexed, Vec::<String>::new());
+}
+
 #[test]
 fn upgrades_a_version_two_store_without_rewriting_existing_messages() {
     let path = test_database_path();
