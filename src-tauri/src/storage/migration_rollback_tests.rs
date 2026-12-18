@@ -205,8 +205,7 @@ fn an_upgraded_build_finishes_a_promotion_marked_by_the_previous_build() {
         MigrationFault::AfterLivePromotion,
     )
     .expect_err("post-promotion fault should emulate process interruption");
-    let previous = super::CURRENT_SCHEMA_VERSION - 1;
-    // Migration 26 changes no schema, so rewinding its ledger row gives a valid v25 store.
+    let previous = super::CURRENT_SCHEMA_VERSION - 1; // 26 is data-only: a valid v25 schema
     Connection::open(&path)
         .and_then(|connection| {
             connection.execute(
