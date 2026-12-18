@@ -339,11 +339,11 @@ impl ConversationStore {
         if self.recovery_required.load(Ordering::Acquire) {
             return Err(StorageError::recovery_required());
         }
-        self.open_unchecked()
+        Ok(self.open_unchecked()?)
     }
 
     /// Opens one configured connection while startup recovery is inspecting or replacing the store.
-    fn open_unchecked(&self) -> Result<Connection, StorageError> {
+    fn open_unchecked(&self) -> rusqlite::Result<Connection> {
         let connection = Connection::open(&self.path)?;
         connection.busy_timeout(SQLITE_BUSY_TIMEOUT)?;
         connection.pragma_update(None, "foreign_keys", true)?;

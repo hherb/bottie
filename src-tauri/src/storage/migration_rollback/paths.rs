@@ -40,7 +40,8 @@ pub(super) fn recovery_path(
         .parent()
         .ok_or_else(StorageError::migration)?
         .join(RECOVERY_DIRECTORY);
-    fs::create_dir_all(&directory).map_err(|_| StorageError::migration())?;
+    fs::create_dir_all(&directory)
+        .map_err(|error| StorageError::migration_step("recovery directory", error.kind()))?;
     Ok(directory.join(format!(
         "{RECOVERY_PREFIX}-{}-{operation_id}-v{source_version}.sqlite3",
         now_ms().map_err(|_| StorageError::migration())?

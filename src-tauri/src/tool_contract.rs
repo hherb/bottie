@@ -84,7 +84,7 @@ pub(crate) fn memory_tool_definitions() -> [ToolDefinition; 3] {
             name: SEARCH_MEMORY_TOOL_NAME,
             description: concat!(
                 "Find relevant final conversation messages. Use open_memory with returned provenance when ",
-                "surrounding turns are needed."
+                "surrounding turns are needed. keywordOnly: true means differently worded matches may be missing."
             ),
             input_schema: search_schema(MAX_SEARCH_MEMORY_RESULTS),
         },
@@ -97,7 +97,7 @@ pub(crate) fn memory_tool_definitions() -> [ToolDefinition; 3] {
             name: SEARCH_ATTACHED_FILES_TOOL_NAME,
             description: concat!(
                 "Find relevant excerpts in retained extracted documents associated with active or archived ",
-                "conversations."
+                "conversations. keywordOnly: true means differently worded excerpts may be missing."
             ),
             input_schema: search_schema(MAX_SEARCH_ATTACHED_FILE_RESULTS),
         },

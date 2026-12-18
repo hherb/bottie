@@ -173,8 +173,9 @@ impl ConversationStore {
 }
 
 /// Applies one migration's SQL plus a Rust data step, recorded in one immediate transaction,
-/// so a crash leaves either none or all of it. A failed step logs the version, the step and a
-/// path-free cause (#310), since the user only ever sees the generic `migration_failed`.
+/// so a crash leaves either none or all of it. A failed SQLite step logs the version, the step and
+/// a path-free cause (#310), since the user only ever sees the generic `migration_failed`; a data
+/// step logs only its error code.
 fn apply_migration_with_backfill(
     connection: &mut Connection,
     sql: &str,

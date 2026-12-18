@@ -323,7 +323,7 @@ modules and the migration SQL. Fixed:
 
 Filed: #308 (lexical FTS triggers scan the whole index) and #310 (staged-migration failures lose their cause; a
 keyword-only memory search is not marked), both fixed in PR #313; #312 (semantic chunk triggers count whole tables);
-more dropped causes in the semantic indexer (#226). Found clean:
+#314 (staged-migration failures PR #313 left unlogged); more dropped causes in the semantic indexer (#226). Found clean:
 branching, retention, lifecycle cascades, `memory_lexical/filters/open/tool/file_tool`.
 
 Not audited yet:

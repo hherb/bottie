@@ -12,11 +12,11 @@ Last verified: 2026-12-18 (branch `fix/issues-308-310`).
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #312 (the semantic chunk triggers count both whole tables per changed chunk), then the next slices
-   of the follow-up audit in `FIX_BOTTIE.md` (native tools, then workers), and the semantic-indexer causes added to
-   #226. #226's last bullet (spawners outside `SPAWN_LOCK`) may have shown up once: on 2026-12-10 the Kastellan test
-   `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs on a heavily loaded Mac
-   (details in the issue). If it recurs, do it.
+   Doable here: #312 (the semantic chunk triggers count both whole tables per changed chunk), #314 (staged-migration
+   failures that still log no cause), then the next slices of the follow-up audit in `FIX_BOTTIE.md` (native tools, then
+   workers), and the semantic-indexer causes added to #226. #226's last bullet (spawners outside `SPAWN_LOCK`) may have
+   shown up once: on 2026-12-10 the Kastellan test `the_probe_runs_the_inbox_subcommand` timed out in one of three full
+   `cargo test` runs on a heavily loaded Mac (details in the issue). If it recurs, do it.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. Two issues
@@ -36,24 +36,29 @@ Last verified: 2026-12-18 (branch `fix/issues-308-310`).
 
 ## Audit fixes done
 
-2026-12-18 (#308, #310, PR #313): schema 27 is new. It changes triggers only, and re-indexes nothing.
+2026-12-18 (#308, #310, PR #313): schema 27 is new. It adds a rowid mapping table and rewrites the lexical triggers; it
+re-indexes nothing.
 
 - #308: the lexical FTS5 triggers found a source's row with `WHERE source_id = ?` on an `UNINDEXED` column, which read
   the whole index once or twice per changed block, message or extraction. Schema 27 adds `memory_lexical_rows`, an
   indexed `(source_kind, source_id) → rowid` table, and the triggers now delete by rowid. The mapping is built from
-  the rowids the index already has. One message delete cost 3,867 SQLite steps at 99 indexed rows and 71,833 at 2,098;
-  it now stays flat. `removing_one_indexed_message_does_not_scan_the_whole_lexical_index` counts the steps with a
-  progress handler (dev-only rusqlite feature `hooks`), so it does not depend on timing.
-- #310: a failed migration step now logs the schema version, the step and SQLite's code text (`migrate.rs`), and
-  `staged_migration` logs a failed candidate copy, candidate check or safety copy (`StorageError::migration_step`,
-  `error::sqlite_cause`). The user still sees `migration_failed`. When semantic search fails, `search_memory` and
-  `search_attached_files` results carry `keywordOnly: true` (left out otherwise), from
-  `MemoryHybridResults.semantic_available`.
-- `migration_rollback.rs`'s pure path helpers moved verbatim to `migration_rollback/paths.rs` (504 → 461 lines).
-- Filed instead of fixed: #312 (the semantic chunk triggers' per-row `COUNT(*)`, the smaller half of #308).
+  the rowids the index already has. One message delete cost 3,867 SQLite steps at about 100 indexed rows and 71,833 at
+  about 2,100; it now stays flat, and so does adding a block.
+  `changing_one_indexed_message_does_not_scan_the_whole_lexical_index` counts the steps with a progress handler
+  (dev-only rusqlite feature `hooks`), so it does not depend on timing. The schema-27 tests, including the attachment
+  triggers' mapping and the dropped duplicate rows, are in `memory_lexical_tests/rowids.rs`.
+- #310: a failed SQLite migration step now logs the schema version, the step and SQLite's code text (`migrate.rs`; a
+  data step logs only its error code). `staged_migration` logs a failed candidate copy, open or check, recovery
+  directory, safety copy or promotion marker, and removes the candidate if the recovery directory fails
+  (`StorageError::migration_step`, `error::sqlite_cause`). The user still sees `migration_failed`. When semantic search
+  fails, `search_memory` and `search_attached_files` results carry `keywordOnly: true` (left out otherwise), from
+  `MemoryHybridResults.semantic_available`, and both tool descriptions say what it means.
+- `migration_rollback.rs`'s pure path helpers moved to `migration_rollback/paths.rs` (500 → 470 lines).
+- Filed instead of fixed: #312 (the semantic chunk triggers' per-row `COUNT(*)`, the smaller half of #308) and #314
+  (the staged-migration failures that still log no cause, or a misleading one).
 
-2026-12-18 (storage slice of the follow-up audit, PR #309, merged): schema 26 is new. It adds a data step and indexes, nothing
-else.
+2026-12-18 (storage slice of the follow-up audit, PR #309, merged): schema 26 is new. It adds a data step and indexes,
+nothing else.
 
 - `chunks_for_text` (`memory_chunks.rs`) stored ever-shorter repeats after a chunk that ended in a whitespace run. Every
   text file ending in a newline had this: 1,500 characters plus a newline gave 166 chunks instead of 2, and the repeats
@@ -87,7 +92,7 @@ turn is still the draft, and the composer is unlocked again; any other exception
 
 Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git history:
 
-- **Voice feedback and tests (2026-12-11 to 12-16, PRs #301, #304):** a voice session's end reason, and the error of
+- **Voice feedback and tests (2026-12-12 to 12-16, PRs #301, #304):** a voice session's end reason, and the error of
   one that could not start, stay on screen until the next capture, sent message or new chat. A failed recognition ends
   the conversation with its reason. Silero inference failures reach `speechDetectionErrorCode`. A turn over the 32 KiB
   draft limit ends the session with the transcript kept. Agreed with the user: the 32 KiB streamed-reply cap still
@@ -134,7 +139,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2026-12-18)
 
-- Rust: `cargo test` passes 1041 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1043 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 67 `warning:` lines (style lints, none new).

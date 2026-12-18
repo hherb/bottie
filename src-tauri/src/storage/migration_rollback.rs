@@ -163,7 +163,9 @@ fn staged_migration(
         if fault == MigrationFault::BeforeCandidateMigration {
             return Err(StorageError::migration());
         }
-        let mut connection = candidate_store.open_unchecked()?;
+        let mut connection = candidate_store.open_unchecked().map_err(|error| {
+            StorageError::migration_step("candidate open", sqlite_cause(&error))
+        })?;
         candidate_store.migrate(&mut connection)?;
         drop(connection);
         if fault == MigrationFault::AfterCandidateMigration {
@@ -177,7 +179,8 @@ fn staged_migration(
         validate_source_snapshot(&candidate, &source_snapshot)
             .map_err(|_| StorageError::migration_step("candidate check", "source rows differ"))
     })();
-    // A failed schema step was logged by the migration runner, a failed check just above.
+    // The open and checks above log their cause, and so does the migration runner for each
+    // schema's SQL, data, ledger, version and commit step. A few rarer failures are not logged (#314).
     if candidate_result.is_err() {
         remove_database_files(&candidate);
         return Err(StorageError::migration());
@@ -187,7 +190,13 @@ fn staged_migration(
         return Err(StorageError::migration());
     }
 
-    let recovery = recovery_path(live, operation_id, source_version)?;
+    let recovery = match recovery_path(live, operation_id, source_version) {
+        Ok(recovery) => recovery,
+        Err(error) => {
+            remove_database_files(&candidate);
+            return Err(error);
+        }
+    };
     let safety_copy_failure = match copy_database(live, &recovery) {
         Err(error) => Some(sqlite_cause(&error)),
         Ok(())
@@ -355,7 +364,7 @@ fn write_marker(live: &Path, marker: &PromotionMarker) -> Result<(), StorageErro
         Ok::<(), std::io::Error>(())
     })();
     let _ = fs::remove_file(&temporary);
-    result.map_err(|_| StorageError::migration())
+    result.map_err(|error| StorageError::migration_step("promotion marker", error.kind()))
 }
 
 /// Loads a strict bounded promotion marker without accepting extra fields.
