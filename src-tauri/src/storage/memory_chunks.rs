@@ -79,6 +79,17 @@ pub(super) fn chunks_for_text(source_kind: &str, source_id: &str, text: &str) ->
         if end <= start {
             break;
         }
+        // An overlapping start whose window ends inside a whitespace run (at the end of the
+        // text, or longer than a window) trims back to the previous end: that chunk would only
+        // repeat the previous one, one character shorter each time. Resume after the run instead.
+        if let Some(previous_end) = chunks
+            .last()
+            .map(|previous: &MemoryChunk| previous.end_character)
+            && end <= previous_end
+        {
+            start = skip_whitespace(&characters, previous_end);
+            continue;
+        }
         let chunk_text = characters[start..end].iter().collect::<String>();
         chunks.push(MemoryChunk {
             id: chunk_id(
@@ -118,6 +129,41 @@ pub(super) fn backfill_memory_chunks(transaction: &Transaction<'_>) -> Result<()
     )?;
     for attachment_id in attachment_ids {
         refresh_attachment_chunks(transaction, &attachment_id)?;
+    }
+    Ok(())
+}
+
+/// Schema-26 repair: before it, `chunks_for_text` stored a run of ever-shorter repeats after a
+/// chunk that ended in a whitespace run (every text file ending in a newline). Re-chunks only
+/// the sources holding such a repeat, a chunk ending no later than its predecessor. Every other
+/// source keeps its rows, and with them the embeddings that cascade-delete with a chunk row.
+pub(super) fn rechunk_sources_with_repeated_chunks(
+    transaction: &Transaction<'_>,
+) -> Result<(), StorageError> {
+    let mut statement = transaction.prepare(
+        "SELECT DISTINCT later.source_kind, later.source_id
+         FROM memory_chunks AS later
+         JOIN memory_chunks AS earlier
+           ON earlier.source_kind = later.source_kind
+          AND earlier.source_id = later.source_id
+          AND earlier.chunking_version = later.chunking_version
+          AND earlier.ordinal = later.ordinal - 1
+         WHERE later.end_character <= earlier.end_character
+         ORDER BY later.source_kind, later.source_id",
+    )?;
+    let sources = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(statement);
+    for (source_kind, source_id) in sources {
+        // The table's CHECK allows only these two kinds.
+        if source_kind == MemoryChunkSourceKind::Message.as_str() {
+            refresh_message_chunks(transaction, &source_id)?;
+        } else {
+            refresh_attachment_chunks(transaction, &source_id)?;
+        }
     }
     Ok(())
 }

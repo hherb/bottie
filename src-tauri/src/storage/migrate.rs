@@ -1,12 +1,12 @@
 //! Transactional orchestration for ordered conversation-store migrations.
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, Transaction, params};
 
 use super::{
     CURRENT_SCHEMA_VERSION, ConversationStore, DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME,
     StorageError,
     generated_assets_migration::{MIGRATION_23, MIGRATION_24, MIGRATION_25},
-    memory_chunks::backfill_memory_chunks,
+    memory_chunks::{backfill_memory_chunks, rechunk_sources_with_repeated_chunks},
     memory_chunks_migration::MIGRATION_17,
     memory_exclusion_migration::MIGRATION_19,
     memory_lexical_migration::MIGRATION_16,
@@ -49,6 +49,7 @@ pub(super) const MIGRATION_NAMES: [&str; CURRENT_SCHEMA_VERSION as usize] = [
     "assistant-owned generated image assets",
     "generated image request retry contract",
     "ordered generated image edit lineage",
+    "memory chunk repeated-tail repair",
 ];
 
 /// Returns the exact ledger name for one supported schema version.
@@ -128,7 +129,7 @@ impl ConversationStore {
             apply_migration(connection, MIGRATION_16, 16)?;
         }
         if version < 17 {
-            apply_memory_chunk_migration(connection)?;
+            apply_migration_with_backfill(connection, MIGRATION_17, 17, backfill_memory_chunks)?;
         }
         if version < 18 {
             apply_migration(connection, MIGRATION_18, 18)?;
@@ -154,21 +155,36 @@ impl ConversationStore {
         if version < 25 {
             apply_migration(connection, MIGRATION_25, 25)?;
         }
+        if version < 26 {
+            // Data only: no schema change, so no SQL.
+            apply_migration_with_backfill(
+                connection,
+                "",
+                26,
+                rechunk_sources_with_repeated_chunks,
+            )?;
+        }
         Ok(())
     }
 }
 
-/// Creates and backfills the Rust-derived chunk catalog in one immediate transaction.
-fn apply_memory_chunk_migration(connection: &mut Connection) -> Result<(), StorageError> {
+/// Applies one migration's SQL plus a Rust data step, recorded in one immediate transaction,
+/// so a crash leaves either none or all of it.
+fn apply_migration_with_backfill(
+    connection: &mut Connection,
+    sql: &str,
+    version: i64,
+    backfill: fn(&Transaction<'_>) -> Result<(), StorageError>,
+) -> Result<(), StorageError> {
     let transaction =
         connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    transaction.execute_batch(MIGRATION_17)?;
-    backfill_memory_chunks(&transaction)?;
+    transaction.execute_batch(sql)?;
+    backfill(&transaction)?;
     transaction.execute(
-        "INSERT INTO schema_migrations (version, name, applied_at_ms) VALUES (17, ?1, ?2)",
-        params![migration_name(17)?, now_ms()?],
+        "INSERT INTO schema_migrations (version, name, applied_at_ms) VALUES (?1, ?2, ?3)",
+        params![version, migration_name(version)?, now_ms()?],
     )?;
-    transaction.pragma_update(None, "user_version", 17)?;
+    transaction.pragma_update(None, "user_version", version)?;
     transaction.commit()?;
     Ok(())
 }

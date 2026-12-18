@@ -69,6 +69,123 @@ fn chunks_unicode_deterministically_with_bounded_overlap_and_exact_offsets() {
     }
 }
 
+/// Text files nearly always end in a newline; the last chunk must still be the last one.
+#[test]
+fn trailing_whitespace_ends_chunking_after_the_last_word() {
+    let chunks = chunks_for_text("attachment", "source-1", "hello\n");
+    assert_eq!(chunks.len(), 1);
+    assert_eq!(chunks[0].text, "hello");
+
+    let long = format!("{}\n", "word ".repeat(300).trim_end());
+    let chunks = chunks_for_text("attachment", "source-1", &long);
+    assert_eq!(chunks.len(), 2, "1,499 characters fit in two chunks");
+    assert_eq!(chunks[1].end_character, long.chars().count() - 1);
+}
+
+/// A whitespace run longer than one window must not yield one sub-slice per character.
+#[test]
+fn a_long_whitespace_gap_resumes_at_the_next_word_without_repeats() {
+    let text = format!("hello{}world", " ".repeat(MAX_CHUNK_CHARACTERS + 300));
+    let texts = chunks_for_text("message", "source-1", &text)
+        .into_iter()
+        .map(|chunk| chunk.text)
+        .collect::<Vec<_>>();
+    assert_eq!(texts, ["hello", "world"]);
+}
+
+/// No chunk may end at or before its predecessor: such a chunk only repeats earlier text.
+#[test]
+fn every_chunk_ends_after_the_one_before_it() {
+    let text = format!(
+        "{}\n\n{}\n{}\n",
+        "alpha beta ".repeat(150),
+        " ".repeat(2_000),
+        "gamma delta ".repeat(150)
+    );
+    let chunks = chunks_for_text("attachment", "source-1", &text);
+    for pair in chunks.windows(2) {
+        assert!(pair[1].end_character > pair[0].end_character, "{pair:?}");
+    }
+}
+
+/// Schema 26 re-chunks only sources the old loop flooded, so other sources keep their rows
+/// (and with them their embeddings, which cascade-delete with a chunk row).
+#[test]
+fn migration_26_rechunks_only_sources_with_repeated_chunks() {
+    let path = test_database_path();
+    let store = ConversationStore::initialize(path.clone()).expect("storage should initialize");
+    let conversation = store
+        .create_conversation("Chunk repair")
+        .expect("conversation should create");
+    let flooded = append_message(
+        &store,
+        &conversation.id,
+        StoredRole::User,
+        "hello marigold",
+        None,
+    );
+    let healthy = append_message(
+        &store,
+        &conversation.id,
+        StoredRole::Assistant,
+        "plain kingfisher",
+        None,
+    );
+    let connection = store.open().expect("store should open");
+    // The shape the old loop stored: a later chunk ending where its predecessor ended.
+    connection
+        .execute(
+            "INSERT INTO memory_chunks
+             (id, source_kind, source_id, profile_id, chunking_version, ordinal,
+              start_character, end_character, text_content, content_sha256, source_created_at_ms)
+             SELECT ?2, source_kind, source_id, profile_id, chunking_version, 1,
+                    1, end_character, substr(text_content, 2), ?2, source_created_at_ms
+             FROM memory_chunks WHERE source_kind = 'message' AND source_id = ?1",
+            params![flooded.id, "a".repeat(64)],
+        )
+        .expect("a repeated tail chunk should insert");
+    let healthy_row_before = chunk_row_id(&store, &healthy.id);
+    connection
+        .execute_batch(
+            "DELETE FROM schema_migrations WHERE version = 26;
+             PRAGMA user_version = 25;",
+        )
+        .expect("fixture should become a version 25 store");
+    drop(connection);
+    drop(store);
+
+    let store = ConversationStore::initialize(path).expect("version 25 should upgrade");
+    let repaired = store
+        .memory_chunks_for_source_for_test(MemoryChunkSourceKind::Message, &flooded.id)
+        .expect("repaired chunks should load");
+
+    assert_eq!(
+        store.status().expect("status should load").schema_version,
+        super::CURRENT_SCHEMA_VERSION
+    );
+    assert_eq!(
+        repaired
+            .iter()
+            .map(|chunk| chunk.text.as_str())
+            .collect::<Vec<_>>(),
+        ["hello marigold"]
+    );
+    assert_eq!(chunk_row_id(&store, &healthy.id), healthy_row_before);
+}
+
+/// Reads the SQLite rowid of a one-chunk message; a re-chunked row gets a new one.
+fn chunk_row_id(store: &ConversationStore, message_id: &str) -> i64 {
+    store
+        .open()
+        .expect("store should open")
+        .query_row(
+            "SELECT rowid FROM memory_chunks WHERE source_kind = 'message' AND source_id = ?1",
+            [message_id],
+            |row| row.get(0),
+        )
+        .expect("the one chunk should exist")
+}
+
 #[test]
 fn migration_backfills_final_messages_and_ready_documents_without_reasoning() {
     let path = test_database_path();
@@ -154,7 +271,7 @@ fn migration_backfills_final_messages_and_ready_documents_without_reasoning() {
             .status()
             .expect("status should load")
             .schema_version,
-        25
+        super::CURRENT_SCHEMA_VERSION
     );
     assert!(message_chunks.len() > 1);
     assert!(attachment_chunks.len() > 1);

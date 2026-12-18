@@ -140,7 +140,7 @@ fn upgrades_version_twenty_four_with_an_empty_lineage_table() {
     connection
         .execute_batch(
             "DROP TABLE generated_asset_sources;
-             DELETE FROM schema_migrations WHERE version = 25;
+             DELETE FROM schema_migrations WHERE version >= 25;
              PRAGMA user_version = 24;",
         )
         .expect("fixture should become a version 24 store");
@@ -160,7 +160,7 @@ fn upgrades_version_twenty_four_with_an_empty_lineage_table() {
             .status()
             .expect("status should load")
             .schema_version,
-        25
+        super::CURRENT_SCHEMA_VERSION
     );
     assert_eq!(source_count, 0);
 }
