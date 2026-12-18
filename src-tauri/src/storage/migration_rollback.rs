@@ -13,11 +13,18 @@ use serde::{Deserialize, Serialize};
 use super::{
     CURRENT_SCHEMA_VERSION, ConversationStore, StorageError,
     backup::{copy_database, remove_database_files},
+    error::sqlite_cause,
     migration_validation::{
         SourceSnapshot, read_only_connection, schema_is_empty, source_snapshot,
         validate_connection, validate_database, validate_source_snapshot,
     },
-    now_ms,
+};
+
+mod paths;
+
+use paths::{
+    candidate_file_name, candidate_path, is_strict_leaf, leaf_name, recovery_metadata,
+    recovery_path,
 };
 
 const CANDIDATE_PREFIX: &str = ".bottie-migration-candidate";
@@ -141,9 +148,12 @@ fn staged_migration(
     if fault == MigrationFault::BeforeCandidateCopy {
         return Err(StorageError::migration());
     }
-    if copy_database(live, &candidate).is_err() {
+    if let Err(error) = copy_database(live, &candidate) {
         remove_database_files(&candidate);
-        return Err(StorageError::migration());
+        return Err(StorageError::migration_step(
+            "candidate copy",
+            sqlite_cause(&error),
+        ));
     }
     let candidate_store = ConversationStore {
         path: candidate.clone(),
@@ -153,18 +163,24 @@ fn staged_migration(
         if fault == MigrationFault::BeforeCandidateMigration {
             return Err(StorageError::migration());
         }
-        let mut connection = candidate_store.open_unchecked()?;
+        let mut connection = candidate_store.open_unchecked().map_err(|error| {
+            StorageError::migration_step("candidate open", sqlite_cause(&error))
+        })?;
         candidate_store.migrate(&mut connection)?;
         drop(connection);
         if fault == MigrationFault::AfterCandidateMigration {
             return Err(StorageError::migration());
         }
-        validate_database(&candidate, CURRENT_SCHEMA_VERSION, true)?;
+        validate_database(&candidate, CURRENT_SCHEMA_VERSION, true)
+            .map_err(|_| StorageError::migration_step("candidate check", "schema or integrity"))?;
         if fault == MigrationFault::DuringCandidateValidation {
             return Err(StorageError::migration());
         }
         validate_source_snapshot(&candidate, &source_snapshot)
+            .map_err(|_| StorageError::migration_step("candidate check", "source rows differ"))
     })();
+    // The open and checks above log their cause, and so does the migration runner for each
+    // schema's SQL, data, ledger, version and commit step. A few rarer failures are not logged (#314).
     if candidate_result.is_err() {
         remove_database_files(&candidate);
         return Err(StorageError::migration());
@@ -174,15 +190,28 @@ fn staged_migration(
         return Err(StorageError::migration());
     }
 
-    let recovery = recovery_path(live, operation_id, source_version)?;
-    if copy_database(live, &recovery).is_err()
-        || fault == MigrationFault::DuringSafetyCopyValidation
-        || validate_database(&recovery, source_version, false).is_err()
-        || validate_source_snapshot(&recovery, &source_snapshot).is_err()
-    {
+    let recovery = match recovery_path(live, operation_id, source_version) {
+        Ok(recovery) => recovery,
+        Err(error) => {
+            remove_database_files(&candidate);
+            return Err(error);
+        }
+    };
+    let safety_copy_failure = match copy_database(live, &recovery) {
+        Err(error) => Some(sqlite_cause(&error)),
+        Ok(())
+            if fault == MigrationFault::DuringSafetyCopyValidation
+                || validate_database(&recovery, source_version, false).is_err()
+                || validate_source_snapshot(&recovery, &source_snapshot).is_err() =>
+        {
+            Some("the copy does not match the source".into())
+        }
+        Ok(()) => None,
+    };
+    if let Some(cause) = safety_copy_failure {
         remove_database_files(&candidate);
         remove_database_files(&recovery);
-        return Err(StorageError::migration());
+        return Err(StorageError::migration_step("safety copy", cause));
     }
     let marker = PromotionMarker {
         operation_id: operation_id.to_string(),
@@ -335,7 +364,7 @@ fn write_marker(live: &Path, marker: &PromotionMarker) -> Result<(), StorageErro
         Ok::<(), std::io::Error>(())
     })();
     let _ = fs::remove_file(&temporary);
-    result.map_err(|_| StorageError::migration())
+    result.map_err(|error| StorageError::migration_step("promotion marker", error.kind()))
 }
 
 /// Loads a strict bounded promotion marker without accepting extra fields.
@@ -386,65 +415,6 @@ fn marker_paths(live: &Path, marker: &PromotionMarker) -> Result<(PathBuf, PathB
         parent.join(&marker.candidate_file),
         parent.join(RECOVERY_DIRECTORY).join(&marker.recovery_file),
     ))
-}
-
-/// Accepts one UTF-8 filename component without parent, root, or traversal syntax.
-fn is_strict_leaf(value: &str) -> bool {
-    let path = Path::new(value);
-    path.components().count() == 1 && path.file_name().and_then(|name| name.to_str()) == Some(value)
-}
-
-/// Builds one same-directory candidate path from its operation identity.
-fn candidate_path(live: &Path, operation_id: uuid::Uuid) -> Result<PathBuf, StorageError> {
-    Ok(live
-        .parent()
-        .ok_or_else(StorageError::migration)?
-        .join(candidate_file_name(operation_id)))
-}
-
-/// Builds the strict candidate leaf name.
-fn candidate_file_name(operation_id: uuid::Uuid) -> String {
-    format!("{CANDIDATE_PREFIX}-{operation_id}.sqlite3")
-}
-
-/// Builds one source-version recovery path inside the dedicated managed directory.
-fn recovery_path(
-    live: &Path,
-    operation_id: uuid::Uuid,
-    source_version: i64,
-) -> Result<PathBuf, StorageError> {
-    let directory = live
-        .parent()
-        .ok_or_else(StorageError::migration)?
-        .join(RECOVERY_DIRECTORY);
-    fs::create_dir_all(&directory).map_err(|_| StorageError::migration())?;
-    Ok(directory.join(format!(
-        "{RECOVERY_PREFIX}-{}-{operation_id}-v{source_version}.sqlite3",
-        now_ms().map_err(|_| StorageError::migration())?
-    )))
-}
-
-/// Returns a native-only leaf filename without permitting directory traversal.
-fn leaf_name(path: &Path) -> Result<String, StorageError> {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .map(ToOwned::to_owned)
-        .ok_or_else(StorageError::migration)
-}
-
-/// Parses only exact managed migration recovery filenames.
-fn recovery_metadata(path: &Path) -> Option<(i64, uuid::Uuid, i64)> {
-    let name = path.file_name()?.to_str()?;
-    let body = name
-        .strip_prefix(&format!("{RECOVERY_PREFIX}-"))?
-        .strip_suffix(".sqlite3")?;
-    let version_at = body.rfind("-v")?;
-    let source_version = body[(version_at + 2)..].parse().ok()?;
-    let timestamp_and_id = &body[..version_at];
-    let id_at = timestamp_and_id.find('-')?;
-    let timestamp_ms = timestamp_and_id[..id_at].parse().ok()?;
-    let operation_id = uuid::Uuid::parse_str(&timestamp_and_id[(id_at + 1)..]).ok()?;
-    Some((timestamp_ms, operation_id, source_version))
 }
 
 /// Lists only regular files matching the exact managed recovery-point contract.

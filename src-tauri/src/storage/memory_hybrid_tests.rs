@@ -164,7 +164,8 @@ fn hybrid_query_applies_one_filter_contract_and_excludes_trash() {
                 ..super::memory_filters::MemorySearchFilters::default()
             },
         )
-        .expect("hybrid query should succeed");
+        .expect("hybrid query should succeed")
+        .hits;
     let conversation_scoped = store
         .search_memory_hybrid(
             "north orchard",
@@ -176,7 +177,8 @@ fn hybrid_query_applies_one_filter_contract_and_excludes_trash() {
                 ..super::memory_filters::MemorySearchFilters::default()
             },
         )
-        .expect("conversation-scoped hybrid query should succeed");
+        .expect("conversation-scoped hybrid query should succeed")
+        .hits;
 
     assert_eq!(retained_across_lifecycle.len(), 1);
     assert_eq!(retained_across_lifecycle[0].source_id, retained_id);
@@ -184,6 +186,12 @@ fn hybrid_query_applies_one_filter_contract_and_excludes_trash() {
     assert_eq!(conversation_scoped[0].source_id, retained_id);
     assert!(conversation_scoped[0].lexical_rank.is_some());
     assert!(conversation_scoped[0].semantic_rank.is_some());
+    assert!(
+        store
+            .search_memory_hybrid("north", &mut embedder, Default::default())
+            .expect("hybrid query should succeed")
+            .semantic_available
+    );
 }
 
 #[test]
@@ -198,7 +206,8 @@ fn hybrid_query_enforces_bounds_before_embedding() {
             &mut embedder,
             super::memory_filters::MemorySearchFilters::default(),
         )
-        .expect("empty hybrid query should succeed");
+        .expect("empty hybrid query should succeed")
+        .hits;
     let zero = store
         .search_memory_hybrid(
             "north",
@@ -208,7 +217,8 @@ fn hybrid_query_enforces_bounds_before_embedding() {
                 ..super::memory_filters::MemorySearchFilters::default()
             },
         )
-        .expect("zero-limit hybrid query should succeed");
+        .expect("zero-limit hybrid query should succeed")
+        .hits;
     let invalid_filter = store.search_memory_hybrid(
         "north",
         &mut embedder,
@@ -257,6 +267,8 @@ fn hybrid_query_falls_back_to_lexical_results_when_semantic_embedding_is_unavail
         )
         .expect("lexical retrieval should remain available");
 
+    assert!(!hits.semantic_available);
+    let hits = hits.hits;
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].source_id, message_id);
     assert!(hits[0].lexical_rank.is_some());

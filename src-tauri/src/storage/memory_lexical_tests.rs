@@ -301,3 +301,5 @@ fn normalizes_fts_syntax_and_enforces_native_query_and_result_bounds() {
         "invalid_request"
     );
 }
+
+mod rowids;

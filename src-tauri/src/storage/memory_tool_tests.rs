@@ -300,4 +300,44 @@ fn keeps_archived_messages_excludes_trash_and_omits_chunk_for_lexical_fallback()
             .get("chunk")
             .is_none()
     );
+    // Semantic search ran and found nothing, so the result is not marked keyword-only.
+    assert!(serialized.get("keywordOnly").is_none());
+}
+
+/// Fails every embedding, as a model that cannot load does.
+struct FailingEmbedder;
+
+impl SemanticEmbedder for FailingEmbedder {
+    fn embed(&mut self, _texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+        Err("model_unavailable".into())
+    }
+}
+
+#[test]
+fn marks_results_keyword_only_when_semantic_search_fails() {
+    let store =
+        ConversationStore::initialize(test_database_path()).expect("storage should initialize");
+    let conversation = store
+        .create_conversation("Keyword-only memory")
+        .expect("conversation should create");
+    append_message(
+        &store,
+        &conversation.id,
+        StoredRole::User,
+        "violet keyword phrase",
+    );
+
+    let result = store
+        .execute_search_memory(
+            SearchMemoryArguments {
+                query: "violet phrase".into(),
+                ..SearchMemoryArguments::default()
+            },
+            &mut FailingEmbedder,
+        )
+        .expect("keyword search should still answer");
+
+    assert_eq!(result.matches.len(), 1);
+    let serialized = serde_json::to_value(&result).expect("result should serialize");
+    assert_eq!(serialized["keywordOnly"], json!(true));
 }

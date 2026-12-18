@@ -255,7 +255,7 @@ fn redacts_storage_failures_and_keeps_lexical_search_available_without_embedding
         "search_memory",
         json!({"query": "north"}),
     ));
-    assert_eq!(fallback, json!({"matches": []}));
+    assert_eq!(fallback, json!({"matches": [], "keywordOnly": true}));
     assert!(!fallback.to_string().contains("fixture"));
 }
 

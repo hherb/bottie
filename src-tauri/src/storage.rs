@@ -131,7 +131,7 @@ pub(crate) use types::{
     StoredMessage, StoredProviderRun, StoredReasoningEffort, StoredRole, StoredUsage,
 };
 
-const CURRENT_SCHEMA_VERSION: i64 = 26;
+const CURRENT_SCHEMA_VERSION: i64 = 27;
 const DEFAULT_PROFILE_ID: &str = "local";
 const DEFAULT_PROFILE_NAME: &str = "Local profile";
 const DEFAULT_BRANCH_NAME: &str = "Main";
@@ -339,11 +339,11 @@ impl ConversationStore {
         if self.recovery_required.load(Ordering::Acquire) {
             return Err(StorageError::recovery_required());
         }
-        self.open_unchecked()
+        Ok(self.open_unchecked()?)
     }
 
     /// Opens one configured connection while startup recovery is inspecting or replacing the store.
-    fn open_unchecked(&self) -> Result<Connection, StorageError> {
+    fn open_unchecked(&self) -> rusqlite::Result<Connection> {
         let connection = Connection::open(&self.path)?;
         connection.busy_timeout(SQLITE_BUSY_TIMEOUT)?;
         connection.pragma_update(None, "foreign_keys", true)?;

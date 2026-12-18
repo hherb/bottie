@@ -43,6 +43,10 @@ pub(crate) struct SearchAttachedFilesArguments {
 pub(crate) struct SearchAttachedFilesResult {
     /// Ranked retained-document matches.
     pub(crate) matches: Vec<SearchAttachedFileMatch>,
+    /// True when semantic search failed and the matches share keywords with the query only, so
+    /// text worded differently may be missing (#310). Left out of the JSON when false.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) keyword_only: bool,
 }
 
 /// One ranked, bounded file excerpt and its durable native provenance.
@@ -123,8 +127,12 @@ impl ConversationStore {
                 .unwrap_or(DEFAULT_SEARCH_ATTACHED_FILE_RESULTS)
                 .min(MAX_SEARCH_ATTACHED_FILE_RESULTS),
         };
-        let hits = self.search_memory_hybrid(&arguments.query, embedder, filters)?;
-        self.load_search_attached_file_results(hits, conversation_id.as_deref())
+        let results = self.search_memory_hybrid(&arguments.query, embedder, filters)?;
+        let hits = results.hits;
+        Ok(SearchAttachedFilesResult {
+            keyword_only: !results.semantic_available,
+            ..self.load_search_attached_file_results(hits, conversation_id.as_deref())?
+        })
     }
 
     /// Resolves ranked native identities into bounded file provenance after retrieval.
@@ -199,7 +207,10 @@ impl ConversationStore {
                 matches.len() + 1,
             )?);
         }
-        Ok(SearchAttachedFilesResult { matches })
+        Ok(SearchAttachedFilesResult {
+            matches,
+            keyword_only: false,
+        })
     }
 }
 
