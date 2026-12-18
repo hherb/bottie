@@ -43,8 +43,10 @@ only the typed information it needs to render the interface.
 - Search active and archived histories and reopen the exact branch containing a match.
 - Export the visible lineage as readable Markdown or versioned JSON, with portable attachment and generated-image
   bundles when needed.
-- Create verified backups that include durable generated PNGs, recover from corruption, and use forward-only staged
-  database migrations.
+- Create verified backups that include durable generated PNGs, keep daily automatic backups (seven retained), recover
+  from corruption, and use forward-only staged database migrations.
+- Restore from a backup safely: Bottie keeps a safety copy of the current data first, rolls back to it if the restore
+  fails, and keeps the store paused across a relaunch until an interrupted restore or recovery is resolved.
 
 ### Bring context under your control
 
@@ -65,11 +67,19 @@ only the typed information it needs to render the interface.
   truncated. PDF text extraction must already have completed on the Localmail server.
 - Review each tool call, stable outcome, duration, and retained result in the conversation audit.
 
+### Talk hands-free
+
+- Choose **Start conversation** in the composer to talk to the selected model without clicking for every turn. Bottie
+  detects the end of your turn locally, sends the transcript as an ordinary message, and speaks the reply sentence by
+  sentence while it streams. **Interrupt** takes the turn back; **End conversation** stops.
+- Recognition (Whisper) and silence detection (Silero) run on the device. Audio never leaves it in this mode; only the
+  text of each finished turn is sent to the selected provider.
+
 ### Hand tasks to a Kastellan agent
 
 - Start a message with `@kastellan:` to hand the task to a [Kastellan](https://github.com/hherb/kastellan) agent
   instead of the selected model. Kastellan may take minutes; the reply lands in the same conversation, and the composer
-  stays free meanwhile.
+  stays free meanwhile. The waiting response shows Kastellan's live progress, with **Stop** and **Correct**.
 - Choose Kastellan on this computer or on another host reached over `ssh` in Settings → Kastellan agent, and check the
   route with Test connection. See [`docs/kastellan.md`](docs/kastellan.md).
 
@@ -138,10 +148,13 @@ pass is already executing, its bounded PCM copy is released when that pass retur
 an already-inactive capture owner, including its short final unwind, while continuing to reject overlapping starting
 or recording owners.
 
-The speech model is downloaded only after explicit capture first produces speech, from the immutable repository
-revision and file identity in `runtime-assets.json`, into Bottie's app-owned cache. Native code verifies its exact
-32,152,673-byte SHA-256 contract before loading it. Transcript text remains session-only and is not inserted into a
-conversation or sent to a provider.
+The speech models are downloaded only after explicit capture, from the immutable repository revisions and file
+identities in `runtime-assets.json`, into Bottie's app-owned cache: Whisper tiny Q5 (32,152,673 bytes) for recognition
+and Silero VAD v6.2.0 (885,098 bytes), which keeps silence and room noise from becoming invented transcript text.
+Native code verifies each file's exact size and SHA-256 before loading it. If a model cannot be fetched, verified,
+loaded, or run, the microphone status shows a stable code ("Silence filter unavailable" for Silero) and Settings →
+Recent diagnostics records a path-free cause. A push-to-talk transcript remains session-only and is not inserted into
+a conversation or sent to a provider until you choose **Use transcript as text** and send the draft.
 
 After capture stops, provider delivery and local retention remain two separate, off-by-default choices. **Send
 recording** is available only when the selected oMLX or OpenAI-compatible model explicitly advertises audio input.
@@ -181,6 +194,23 @@ contained `run_python` tool and does not run automatically. Restart the updated 
 then use **Play response aloud**. See [Nano setup and integration](docs/moss-nano-integration.md) for cache reuse and
 platform qualification. The browser preview can render deterministic voice controls for layout
 review but cannot capture, recognize, or play audio.
+
+### Hands-free voice conversation
+
+**Start conversation** opens one native, half-duplex conversation session on the selected input. Rust owns the whole
+turn: the energy detector reacts to speech, a Silero release gate re-checks the trailing audio about every 120 ms so a
+noisy room does not end the turn early, and a deterministic end-of-turn decision ends it when the transcript settles,
+the sentence ends, or the pause is long enough. The final transcript goes through the ordinary send path, so provider,
+model, tool, and draft-limit rules are unchanged. The reply is reduced to speakable sentences and played while it is
+still streaming, with the voice chosen in Settings.
+
+Capture is closed while Bottie thinks and gated while it speaks, so Bottie never transcribes its own voice; voice
+barge-in is not supported yet, so **Interrupt** is a button. The session ends by itself, with the reason kept on screen,
+when a turn is over the 32 KiB draft limit (the transcript is kept), when no model is ready or the draft is not empty
+(the turn is copied into the draft), when the send fails (the transcript stays in the draft), or when recognition
+fails. Push-to-talk and typed chat are unaffected while no session is active. Real-device qualification, especially
+with Bluetooth input, is still outstanding; see the
+[voice mode implementation plan](docs/voice-mode-implementation-plan.md).
 
 ## Application updates
 
@@ -787,6 +817,10 @@ latest completed slice.
 
 ## Project documentation
 
+- [User manual](docs/manual/users/index.html) — how to use Bottie, from first run to troubleshooting (open the HTML file
+  in a browser)
+- [Programmer's manual](docs/manual/developers/index.md) — architecture, frontend, native Rust, storage, security,
+  testing, and operations for contributors
 - [`ROADMAP.md`](ROADMAP.md) — product principles, completed milestones, and upcoming work
 - [`HANDOVER.md`](HANDOVER.md) — current implementation state, validation evidence, limitations, and next slice
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — documentation, style, TDD, and slice-completion requirements
@@ -795,11 +829,14 @@ latest completed slice.
 - [`LICENSE`](LICENSE) and [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt) — distributable project and locked
   dependency terms
 - [`MODEL-NOTICE.txt`](MODEL-NOTICE.txt) and [`runtime-assets.json`](runtime-assets.json) — reviewed Gemma terms notice
-  plus immutable EmbeddingGemma, Whisper, and ONNX Runtime identities
+  plus immutable EmbeddingGemma, Whisper, Silero VAD, and ONNX Runtime identities
 - [`RELEASES/0.10.0.md`](RELEASES/0.10.0.md) — tester-facing 0.10.0 beta notes and distribution cautions
 - [`MIGRATION-ROLLBACK.md`](MIGRATION-ROLLBACK.md) — forward-only migration and recovery contract
 - [`docs/moss-nano-evaluation.md`](docs/moss-nano-evaluation.md) — original CPU trial, measurements, and owner audition
 - [`docs/moss-nano-integration.md`](docs/moss-nano-integration.md) — optional native speech setup, playback, and validation
+- [`docs/voice-mode-implementation-plan.md`](docs/voice-mode-implementation-plan.md) — hands-free voice phases and status
+- [`docs/kastellan.md`](docs/kastellan.md) — `@kastellan:` requests and host settings
+- [`FIX_BOTTIE.md`](FIX_BOTTIE.md) — audit backlog and per-item status
 
 ## Current boundaries
 

@@ -471,7 +471,8 @@ Every implementation slice should include, in proportion to its risk:
 - explicit cancellation and error-path coverage;
 - secret-redaction and trust-boundary review;
 - native manual verification of the meaningful user flow;
-- updated `README.md`, `HANDOVER.md`, and roadmap status when behavior changes;
+- updated `README.md`, `HANDOVER.md`, the user and programmer's manuals (`docs/manual/`), and roadmap status when
+  behavior changes;
 - clean results from the standard verification commands.
 
 ## Release-shaped checkpoints

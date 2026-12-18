@@ -38,11 +38,15 @@ and parsing policy. Re-validate SSRF policy at redirects/resolution, not only th
 or diagnostics. Test loopback/private/link-local/credential-bearing/malformed destinations where relevant.
 
 Extensions are untrusted. Detect/validate native content, bound it, copy to app-owned storage, and normalize images.
-Treat Markdown, documents, email, search results, provider output, and tool JSON as hostile. Preserve Markdown
-sanitization, custom preview protocols, and CSP; never introduce raw HTML for convenience.
+Treat Markdown, documents, email, search results, provider output, Kastellan progress lines, and tool JSON as hostile.
+Preserve Markdown sanitization, custom preview protocols, and CSP; never introduce raw HTML for convenience.
 
 Microphone/transcript, speech, updater, Python, and image-worker/model state have dedicated controllers. Separate user
-actions are separate grants: recording audio does not authorize sending or retaining it. Downloads/workers require
+actions are separate grants: recording audio does not authorize sending or retaining it. Hands-free conversation is
+the one place where a finished turn is sent without a click, and only inside a session the user started with **Start
+conversation**; it sends text through the ordinary send path and never audio. Capture stays closed or gated while
+Bottie thinks or speaks, so it cannot hear and answer itself. Speech models download only after explicit capture and
+load only when their bytes match the pinned size and SHA-256 in `runtime-assets.json`. Downloads/workers require
 pinned identity/integrity, bounded versioned protocols, staged promotion, and deterministic cleanup.
 
 Kastellan requests (`src-tauri/src/kastellan/`) spawn `kastellan-cli` locally or through `ssh`. User text never reaches a

@@ -31,8 +31,10 @@ async fn get_widget_status(state: tauri::State<'_, AppState>) -> Result<WidgetSt
 }
 ```
 
-Register the function in `tauri::generate_handler!` in `lib.rs`, add to `AppState` only for a long-lived dependency,
-add the TypeScript adapter, and test both sides.
+Put the command in the feature's command module (`provider_commands.rs`, `audio_commands.rs`,
+`local_image_commands.rs`, `storage_commands/`, or the feature module itself) rather than in `lib.rs`. Register it in
+`tauri::generate_handler!` in `lib.rs`, add to `AppState` only for a long-lived dependency, add the TypeScript adapter,
+and test both sides.
 
 Review every command:
 
@@ -57,6 +59,12 @@ Use transactions or staged promotion for multi-step durability. Failures must le
 recovery. User-visible errors and diagnostics may not leak paths, URLs with credentials, headers, SQL, or raw upstream
 messages.
 
+Keep the cause of a failure, not only its code. The pattern used across backups, restore, and speech models is a
+stable code for the WebView plus a path-free cause for diagnostics: SQLite's code text, an `io::ErrorKind`, or a
+fixed phrase. `record_diagnostic` (`diagnostics.rs`) writes to the bounded session history (100 entries) that Settings
+shows as Recent diagnostics and can export. Record a lasting failure once, not on every retry or audio window; see
+`FailureLog` in `microphone/failure.rs`.
+
 ## Async and cancellation
 
 Provider/channel work is async; `rusqlite`, many filesystem/platform calls, and model work block. Do not hold a
@@ -65,6 +73,10 @@ synchronous lock guard across `.await`. Keep lock scope small and document order
 Dropping a frontend promise is not cancellation. Long operations need a native identity, overlap policy, cancellation
 checks, idempotent terminal cleanup, stale-session protection, and durable terminal outcome where applicable. Test
 cancellation before start, during work, and racing completion.
+
+Long-lived workers must survive a panic in one job. The speech recognition worker and the Silero release gate catch a
+panic, report it, and load the model again instead of ending the thread. Give such a worker a trait seam (for example
+`process_job` takes a `Recognizer`) so a test can script its results.
 
 ## Providers, networks, and workers
 
@@ -78,14 +90,27 @@ package/executable identity, frame size, deadline, ordering, and exit validation
 Python/image specialist docs before those changes.
 
 `kastellan/` is the one route that is not an inference provider: it records a provider run for durability but answers
-through Kastellan's operator CLI in the background. Keep its planning and exit-code interpretation pure in
-`transport.rs`, and read `docs/kastellan.md` before changing it.
+through `kastellan-cli session` in the background (`session.rs`, `session_run.rs`), with live progress, Stop, and
+Correct. Keep its planning and exit-code interpretation pure in `transport.rs`, and read `docs/kastellan.md` before
+changing it.
+
+## Audio and voice
+
+`microphone/` owns capture (one session slot, 60 s / 32 MiB), the energy VAD, the Silero gate, the pure endpointer,
+Whisper recognition, and transcript corrections. `speech/` owns playback: OS voices, the optional MOSS-TTS-Nano worker,
+the process-lifetime CPAL output owner (`audio_owner.rs`), and streaming speech (`streaming.rs`, with pure text
+shaping in `streaming/text.rs`). `voice/` is the hands-free state machine that ties a conversation turn to one
+generation run and its speech session. The capture/playback interlock is a safety property: Bottie must never
+transcribe its own voice, so test that no frame reaches recognition while it speaks. Read
+`docs/voice-mode-implementation-plan.md` before changing this area.
 
 ## Tests
 
-Unit/domain tests sit near modules; larger test modules are included under `#[cfg(test)]` in `lib.rs`; black-box tests
-live in `src-tauri/tests/`. Prefer fake providers/clocks/transports, temporary stores, and local servers. Default tests
-must be offline, deterministic, and credential-free.
+Unit/domain tests sit near modules. When a module's tests grow large, move them verbatim into a child `tests.rs` (for
+example `microphone/endpointing/tests.rs`) so the production file stays under the 500-line cap. Older test modules are
+included under `#[cfg(test)]` in `lib.rs`; black-box tests live in `src-tauri/tests/`. Prefer fake
+providers/clocks/transports, temporary stores, and local servers. Default tests must be offline, deterministic, and
+credential-free.
 
 ```sh
 cargo test --manifest-path src-tauri/Cargo.toml test_name_fragment -- --nocapture

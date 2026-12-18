@@ -58,6 +58,42 @@ Distinguish:
 A durable field is incomplete until backup, restore, exports, branch behavior, retention, recovery, and deletion are
 explicitly decided and tested.
 
+## Backups
+
+Manual backups and automatic ones share the portable backup format (`storage/portable_backup.rs`). Automatic backups
+(`storage/automatic_backup.rs`) take at most one verified snapshot per day and keep seven in an app-private folder;
+`startup_tasks.rs` sweeps leftover staging files and rotates them at launch.
+
+- A missing or damaged attachment or image file does not block a backup. It is left out and counted apart
+  (`SkippedFiles`: missing versus damaged, since damage can mean disk failure), and the feedback line points to
+  Recent diagnostics.
+- While no retained snapshot is complete, rotation also keeps the newest complete automatic one plus newer ones it
+  could not read. A permanently unreadable snapshot expires with a warning (`PayloadFault` in
+  `storage/portable_backup/validation.rs`).
+- Failures keep a path-free cause (SQLite's code text or an `io::ErrorKind`) for diagnostics.
+
+## Restore and recovery
+
+A restore first writes a pre-restore **safety copy** of the live database, then restores through a staging file. If
+the restore fails, Rust rolls back through the safety copy and reports a rollback that fails too. A store left
+half-restored is paused: conversation and generation actions stop until a backup is restored.
+
+The pause must survive a relaunch, because startup only detects SQLite corruption. `storage/recovery_marker.rs` writes
+`.bottie-recovery-required` next to the store. Its presence pauses the store, and a restore writes its safety copy's
+file name into it so a restore killed part-way relaunches into recovery that can offer that copy. Once the restore or
+recovery settles, the marker is removed; if it cannot be removed, it is overwritten as settled, and a settled marker
+pauses nothing. If the marker could not be cleared, the restore feedback says the next launch will ask for recovery.
+
+The frontend side is `RecoveryState` with `StorageStartup.svelte` and `StorageRecovery.svelte`. A status read that
+fails at startup, or after a failed restore, blocks the app with **Check again** rather than opening a store of
+unknown state.
+
+`storage/fault_seam.rs` is test-only fault injection: production builds compile `injected` to `false`, and tests arm
+thread-local faults for steps such as the live restore, the rollback, installing a recovery's replacement, putting
+damaged files back, a kill after the live restore, and each marker write, removal, or overwrite. Use it instead of
+filesystem tricks that behave differently per platform. `restore_fault_tests.rs`, `restore_marker_tests.rs`, and
+`restore_rollback_tests.rs` drive it. Follow `MIGRATION-ROLLBACK.md` for incidents.
+
 ## Test matrix
 
 Cover applicable fresh/upgrade initialization, invalid constraints, injected rollback, busy/concurrent access,
