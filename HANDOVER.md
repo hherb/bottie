@@ -4,8 +4,8 @@ Last verified: 2026-12-18 (branch `audit/storage-followup`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-18, PRs up to #307 are merged. In progress: the storage slice of the
-   follow-up audit (branch `audit/storage-followup`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-18, PRs up to #307 are merged. In review: PR #309, the storage slice of
+   the follow-up audit (branch `audit/storage-followup`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -36,7 +36,7 @@ Last verified: 2026-12-18 (branch `audit/storage-followup`).
 
 ## Audit fixes done
 
-2026-12-18 (storage slice of the follow-up audit): schema 26 is new. It adds a data step and indexes, nothing else.
+2026-12-18 (storage slice of the follow-up audit, PR #309): schema 26 is new. It adds a data step and indexes, nothing else.
 
 - `chunks_for_text` (`memory_chunks.rs`) stored ever-shorter repeats after a chunk that ended in a whitespace run. Every
   text file ending in a newline had this: 1,500 characters plus a newline gave 166 chunks instead of 2, and the repeats
