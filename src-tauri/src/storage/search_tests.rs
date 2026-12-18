@@ -162,3 +162,81 @@ fn normalizes_empty_queries_and_enforces_native_search_bounds() {
         "invalid_request"
     );
 }
+
+/// Opening a result selects its branch durably, so an older match on the selected branch must
+/// win over a newer one on another branch.
+#[test]
+fn keeps_the_selected_branch_when_it_has_an_older_match() {
+    let store = ConversationStore::initialize(tests::test_database_path())
+        .expect("storage should initialize");
+    let conversation = store
+        .create_conversation("Branch preference")
+        .expect("conversation should be created");
+    let first_request = append_search_message(
+        &store,
+        &conversation.id,
+        StoredRole::User,
+        "Original marmalade request",
+        None,
+    );
+    append_search_message(
+        &store,
+        &conversation.id,
+        StoredRole::Assistant,
+        "Original answer",
+        None,
+    );
+    store
+        .fork_from_user_message(&conversation.id, &first_request.id, "Newer marmalade fork")
+        .expect("alternative branch should be created");
+    store
+        .select_branch(&conversation.id, &conversation.current_branch_id)
+        .expect("main branch should be reselected");
+
+    let results = store
+        .search_conversations("marmalade")
+        .expect("branch search should succeed");
+
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].branch_id, conversation.current_branch_id);
+    assert_eq!(results[0].snippet, "Original marmalade request");
+}
+
+/// Greek capital sigma lowercases to final "ς" or medial "σ" by position, so both must fold alike.
+#[test]
+fn folds_greek_final_sigma_for_matching_and_snippets() {
+    let store = ConversationStore::initialize(tests::test_database_path())
+        .expect("storage should initialize");
+    let titled = store
+        .create_conversation("ΟΔΟΣΤΡΩΜΑ notes")
+        .expect("conversation should be created");
+    let conversation = store
+        .create_conversation("Greek text")
+        .expect("conversation should be created");
+    append_search_message(
+        &store,
+        &conversation.id,
+        StoredRole::User,
+        &format!("{} ΟΔΟΣ ΚΑΙ ΓΕΦΥΡΑ", "padding ".repeat(60)),
+        None,
+    );
+
+    let by_title = store
+        .search_conversations("ΟΔΟΣ")
+        .expect("search should succeed");
+    let by_text = store
+        .search_conversations("οδος και")
+        .expect("search should succeed");
+
+    assert!(
+        by_title
+            .iter()
+            .any(|result| result.conversation_id == titled.id)
+    );
+    assert_eq!(by_text.len(), 1);
+    assert!(
+        by_text[0].snippet.contains("ΟΔΟΣ ΚΑΙ"),
+        "{}",
+        by_text[0].snippet
+    );
+}

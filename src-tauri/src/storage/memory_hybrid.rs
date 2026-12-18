@@ -59,7 +59,11 @@ impl ConversationStore {
         let lexical = self.search_memory_lexically(&query, candidate_filters.clone())?;
         let semantic = self
             .search_memory_semantically(&query, embedder, candidate_filters)
-            .unwrap_or_default();
+            .unwrap_or_else(|error| {
+                // Lexical results still answer, so log why semantic ones are missing (#226).
+                eprintln!("[bottie] semantic memory search failed: {}", error.code);
+                Vec::new()
+            });
         Ok(fuse_ranked_hits(lexical, semantic, filters.limit))
     }
 }

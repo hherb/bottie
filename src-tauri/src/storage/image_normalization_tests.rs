@@ -237,7 +237,7 @@ fn upgrades_version_twelve_images_and_resumes_normalization() {
             .status()
             .expect("status should load")
             .schema_version,
-        25
+        super::CURRENT_SCHEMA_VERSION
     );
     assert_eq!(
         stored.normalization.state,

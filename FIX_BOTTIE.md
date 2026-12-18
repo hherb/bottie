@@ -8,6 +8,7 @@ Each item gives the problem, the smallest fix, and a check that proves it. Keep 
 are already named. Do not add layers or config.
 
 The audit's baseline:
+
 - Rust suite: 712 library tests pass (41 ignored).
 - Frontend suite: 433 tests pass once `.claude/**` is excluded (see item 11).
 - `svelte-check`: clean.
@@ -97,6 +98,7 @@ The audit's baseline:
     - The `HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE` and `HF_HUB_DISABLE_TELEMETRY` flags already set.
 
     Follow the existing pattern in `local_image_worker/transport.rs:198` and `python_process_transport.rs:33`.
+
   - **Test:** Spawn a fixture worker with a secret variable set in the parent and confirm the child does not see it. On
     real hardware, re-run the MOSS MLX and CUDA proofs to confirm nothing needed was stripped.
 
@@ -204,7 +206,7 @@ The audit's baseline:
   - **Test:** An old staging file is removed by rotation, and a fresh one (less than an hour old) is kept.
 
 - [ ] **14. Clicking links in answers, citations and the license disclosure probably does nothing (needs a runtime
-  check)**
+      check)**
   - **Where:** `src/lib/markdown.ts:71`, `src/lib/ContextPanel.svelte:240` and
     `src/lib/QwenResearchLicenseDisclosure.svelte:6`. `src-tauri` has no handler: no opener plugin, `on_new_window` or
     `on_navigation`.
@@ -255,6 +257,7 @@ The audit's baseline:
 
     The toolbar disables Restore while `isGenerating`, so only a direct command call or a tight Stop-then-Restore can
     hit this.
+
   - **Fix:**
     - Also check `state.image_runs.is_active().await`, as `import_local_image_worker` (`local_image_commands.rs:44`)
       already does.
@@ -302,10 +305,28 @@ The audit's baseline:
   write it at once. Promotion re-hashes every file, so corruption cannot be promoted. This only matters if
   `ManagedModelInstaller` gets wired into the app.
 
-## Not audited yet
+## Follow-up audit
 
-A follow-up audit should cover:
-- **Storage:** the search, memory, branching, retention and lifecycle modules, and the migration SQL.
+**Storage, done 2026-12-18 (branch `audit/storage-followup`).** Search, memory, branching, retention and lifecycle
+modules and the migration SQL. Fixed:
+
+- `chunks_for_text` stored ever-shorter repeats after a chunk that ended in a whitespace run. Any text file ending in a
+  newline had this. After a one-character chunk, it could also drop the text that followed a long run. Schema 26
+  re-chunks only the sources whose stored chunk ids differ from fresh ones.
+- Text with no whitespace (CJK, a long URL) started each chunk one character after the last. The same schema-26 pass
+  repairs it.
+- Six foreign-key child columns had no index, so deletes scanned whole tables. Schema 26 adds the indexes, and a test
+  now requires every foreign-key column to lead an index.
+- A promotion marker left by the previous build locked out the next build after an app upgrade.
+- Search opened a newer match's branch over an older match on the selected branch, and it mis-folded Greek final sigma.
+- A semantic memory search failure fell back to keywords only, with no log.
+
+Filed: #308 (lexical FTS triggers scan the whole index), #310 (staged-migration failures lose their cause; a
+keyword-only memory search is not marked) and more dropped causes in the semantic indexer (#226). Found clean:
+branching, retention, lifecycle cascades, `memory_lexical/filters/open/tool/file_tool`.
+
+Not audited yet:
+
 - **Native tools:** `credentials*.rs`, `tool_contract/**` argument validation, `generation*.rs` cancellation paths,
   `web_fetch/extraction.rs`, and the Ollama, oMLX and Anthropic tool-call decoding.
 - **Workers:** microphone and system speech, the diffusers worker scripts, the Swift, Windows AppContainer and macOS XPC

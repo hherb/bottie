@@ -120,7 +120,7 @@ fn migration_registers_static_vec_and_records_versioned_empty_index() {
             .status()
             .expect("status should load")
             .schema_version,
-        25
+        super::CURRENT_SCHEMA_VERSION
     );
     assert_eq!(
         metadata,

@@ -368,7 +368,8 @@ fn remove_marker(live: &Path) -> Result<(), StorageError> {
 fn marker_paths(live: &Path, marker: &PromotionMarker) -> Result<(PathBuf, PathBuf), StorageError> {
     let operation_id =
         uuid::Uuid::parse_str(&marker.operation_id).map_err(|_| StorageError::migration())?;
-    if marker.target_version != CURRENT_SCHEMA_VERSION
+    // A previous build left an older target: finish or roll it back, not lock out for good.
+    if marker.target_version > CURRENT_SCHEMA_VERSION
         || marker.source_version < 1
         || marker.source_version >= marker.target_version
         || marker.phase != "prepared"
