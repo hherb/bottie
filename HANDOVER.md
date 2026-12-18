@@ -12,9 +12,11 @@ Last verified: 2026-12-18 (branch `audit/storage-followup`).
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: the follow-up audit in `FIX_BOTTIE.md` "Not audited yet". #226's last bullet (spawners outside
-   `SPAWN_LOCK`) may have shown up once: on 2026-12-10 the Kastellan test `the_probe_runs_the_inbox_subcommand` timed
-   out in one of three full `cargo test` runs on a heavily loaded Mac (details in the issue). If it recurs, do it.
+   Doable here: #308 (the lexical FTS triggers scan the whole index on every change; forgetting a long conversation
+   takes seconds), then the next slices of the follow-up audit in `FIX_BOTTIE.md` (native tools, then workers), and the
+   semantic-indexer causes added to #226. #226's last bullet (spawners outside `SPAWN_LOCK`) may have shown up once: on
+   2026-12-10 the Kastellan test `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs
+   on a heavily loaded Mac (details in the issue). If it recurs, do it.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. Two issues
@@ -33,6 +35,20 @@ Last verified: 2026-12-18 (branch `audit/storage-followup`).
        bytes, so rerun both DGX rebuilds and closures before relying on that evidence.
 
 ## Audit fixes done
+
+2026-12-18 (storage slice of the follow-up audit): schema 26 is new. It adds a data step and indexes, nothing else.
+
+- `chunks_for_text` (`memory_chunks.rs`) stored ever-shorter repeats after a chunk that ended in a whitespace run. Every
+  text file ending in a newline had this: 1,500 characters plus a newline gave 166 chunks instead of 2, and the
+  repeats could fill the top 50 semantic hits. The loop now resumes after the run. Schema 26 re-chunks only the sources
+  that hold a repeat, so other sources keep their embeddings.
+- Schema 26 also indexes six foreign-key child columns. Each deleted message used to scan `messages` and
+  `provider_runs`. `every_foreign_key_column_leads_an_index` pins this.
+- A promotion marker left by the previous build no longer locks out the next build (`marker_paths`).
+- Search keeps the selected branch when it has a match, instead of opening, and so selecting, a newer match's branch.
+  It also folds Greek final sigma consistently.
+- `search_memory_hybrid` logs a semantic failure instead of dropping it.
+- Schema-version pins in tests now use `CURRENT_SCHEMA_VERSION`.
 
 2026-12-17 (#305, part of #306, PR #307, merged): speech-model failures now say why in Recent diagnostics. `SpeechFailure`
 (`microphone/failure.rs`) carries the stable code plus a path-free cause from `pinned_assets.rs`, Silero and Whisper;
@@ -77,47 +93,11 @@ streamed-reply cap still counts raw provider bytes, code included. `push_delta`'
 to the speech worker. The default 8,192-token output limit is about the same size as the cap, so only a reply near
 that limit reaches it.
 
-2026-12-10 (PR #300): `lib.rs` (1242 → 464 lines) was split by verbatim moves, with no behaviour change. It keeps
-the module list, `AppState`, `app_info`, `get_diagnostics` and `run()`. The Tauri commands moved to
-`provider_commands.rs` (settings, credentials, connection test, model discovery), `audio_commands.rs` (microphone,
-speech, voice conversation) and `local_image_commands.rs`. `startup_tasks.rs` holds `schedule_automatic_backup` and
-the new `record_recovery_startup`, which is the recovery branch's diagnostics task lifted out of `run()`. Moved
-items that `lib.rs` uses became `pub(crate)`; the test count is unchanged (998).
-
-2026-12-10 (#298, PR #299): a chat reply whose run fails no longer keeps a Stop text. Both failure paths in
-`chat-run.ts` now clear `reply.meta`: the `failed` event and a rejected start. Before, "Stopping · saving partial
-response" or "Could not stop · press Stop to try again" stayed beside the error when the history refresh returned
-nothing. Two tests in `page-state-runs.test.ts` (589 → 591).
-
-2026-12-09 (#296, PR #297): a finished run keeps its final text. `GenerationRunState.finalizing` is set by
-`finalizeNativeGeneration` (through `markFinalizing`) when a terminal event arrives or a chat start is rejected, and
-cleared by `begin`, `finish` and `retire`. While it is set, `stopGenerating` does nothing and `sendStop` skips the
-"Could not stop" notice, so neither a Stop pressed during the history refresh nor a cancel rejected during it writes
-over the run's final text. Six tests in `page-state-runs.test.ts` and four in the new `generation-run.svelte.test.ts`
-(579 → 589); they also pin that Stop works again on the next run. The follow-up #298 is fixed above.
-
-2026-12-09 (#294, PR #295): a failed native cancel no longer locks Stop or fails a running reply.
-`sendNativeCancel(kind, runId)` (`generation-run.svelte.ts`) never throws: it logs a rejection and returns `false`.
-Every cancel goes through it: New chat's `retire`, and the late-accept cancels in `chat-run.ts` and
-`image-state.svelte.ts`. Stops go through `PageState.sendStop` → `GenerationRunState.cancelActive`. On failure these
-clear `cancellationRequested`, so Stop works again, and show "Could not stop · press Stop to try again" in a chat
-reply's meta or the Image tab's feedback line (the next image progress event replaces it). A failed deferred
-stop-time cancel no longer lands in the provider-error catch. Nine tests in `page-state-runs.test.ts` cover chat,
-new and retried image runs, and `retire` (570 → 579).
-
-2026-12-09 (#261, PR #293): `PageState` (1235 → 424 lines) and `ConversationState` (594 → 460) were split by
-verbatim moves, with no behaviour change. `PageState` now owns `run` (`GenerationRunState`: the shared chat/image run
-counter, native cancel and retire), `provider` (`ProviderSelectionState`: models, provider status/error/settings, tool
-availability), `image` (`ImageState`: Image tab options, image runs, generated-image actions) and `voiceTurn`
-(`VoiceTurnState`: hands-free turn decisions); chat streaming is `startChatGeneration` in `chat-run.ts`.
-`ConversationState` owns `backups` (`BackupState`: export, backup, restore and their feedback). Callers use the new
-paths, for example `state.image.imageMode` and `state.history.backups.restoreBackup()`. Review follow-up: the test
-count went from 563 to 570, with 7 tests that pin the wiring between the new modules (`page-state-runs.test.ts`:
-stream events, stale-run drop, stop by run kind, provider change, local-image readiness; plus restore clearing search
-and New chat clearing export feedback). Silent cancel-path failures in the moved code, already on `main`, are #294.
-
 Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git history:
 
+- **Run state and splits (2026-12-09 to 12-10, PRs #293-#300):** `PageState`, `ConversationState` and `lib.rs` were
+  split below the cap by verbatim moves. A failed native cancel no longer locks Stop. A finished run keeps its final
+  text (`GenerationRunState.finalizing`). A failed chat run drops its Stop text.
 - **Restore and recovery (2026-12-07 to 12-09, PRs #271-#292):** a failed restore rolls back through the safety copy and
   reports any rollback that fails; a store left half-restored is paused. The pause survives a relaunch through the
   `.bottie-recovery-required` marker (`storage/recovery_marker.rs`), which also names the safety copy so a restore
@@ -149,9 +129,9 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,
   `assemblyEligible`, and `distributionReviewed` are false. No bundle assembly, profile, signing, or release exists.
 
-## Validation (2026-12-17)
+## Validation (2026-12-18)
 
-- Rust: `cargo test` passes 1027 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1035 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests pass
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 67 `warning:` lines (style lints, none new).

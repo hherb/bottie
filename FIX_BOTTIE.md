@@ -302,10 +302,22 @@ The audit's baseline:
   write it at once. Promotion re-hashes every file, so corruption cannot be promoted. This only matters if
   `ManagedModelInstaller` gets wired into the app.
 
-## Not audited yet
+## Follow-up audit
 
-A follow-up audit should cover:
-- **Storage:** the search, memory, branching, retention and lifecycle modules, and the migration SQL.
+**Storage, done 2026-12-18 (branch `audit/storage-followup`).** Search, memory, branching, retention and lifecycle
+modules and the migration SQL. Fixed:
+- `chunks_for_text` stored ever-shorter repeats after a chunk that ended in a whitespace run. Any text file ending in a
+  newline had this. Schema 26 re-chunks only the affected sources.
+- Six foreign-key child columns had no index, so deletes scanned whole tables. Schema 26 adds the indexes, and a test
+  now requires every foreign-key column to lead an index.
+- A promotion marker left by the previous build locked out the next build after an app upgrade.
+- Search opened a newer match's branch over an older match on the selected branch, and it mis-folded Greek final sigma.
+- A semantic memory search failure fell back to keywords only, with no log.
+
+Filed: #308 (lexical FTS triggers scan the whole index) and more dropped causes in the semantic indexer (#226). Found
+clean: branching, retention, lifecycle cascades, `memory_lexical/filters/open/tool/file_tool`.
+
+Not audited yet:
 - **Native tools:** `credentials*.rs`, `tool_contract/**` argument validation, `generation*.rs` cancellation paths,
   `web_fetch/extraction.rs`, and the Ollama, oMLX and Anthropic tool-call decoding.
 - **Workers:** microphone and system speech, the diffusers worker scripts, the Swift, Windows AppContainer and macOS XPC
