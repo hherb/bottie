@@ -44,11 +44,30 @@ follow `MIGRATION-ROLLBACK.md` before recovery.
 Separate discovery, mapping, transport, parsing, tool loop, and durable finalization. Reproduce with fixtures/local
 servers and sanitized diagnostics. Never print auth headers, request bodies, attachment bytes, or raw errors.
 
+### Local data paused or "Check again"
+
+The store is paused when SQLite reports corruption or the `.bottie-recovery-required` marker exists (a restore did not
+finish). The recovery screen offers the latest automatic backup and a manual one. "Check again" means the startup
+status read itself failed. See [Storage](storage.md#restore-and-recovery); never delete the marker by hand on a user's
+machine without first keeping the safety copy it names.
+
+### Voice capture or conversation fails
+
+Read Recent diagnostics in Settings first: speech-model failures record a stable code and a path-free cause (for
+example a hash mismatch, a failed download, or the first whisper.cpp error line). "Silence filter unavailable" means
+the Silero model did not load or failed, so turns end on loudness alone. Bluetooth inputs, endpoint timing, and the
+quiet-input hint are not yet qualified on real devices (`HANDOVER.md`).
+
 ## Diagnostics
 
 Use stable event names, bounded detail, permitted provider identifiers, and sanitization helpers. Logs must not become
 storage for prompts, mail, transcripts, Python, paths, or credentials. Even temporary debug output must avoid secrets;
 a committed diagnostic needs redaction/bound tests.
+
+`diagnostics.rs` keeps the last 100 entries for the session. Settings shows them as **Recent diagnostics** and can
+export them. User-facing feedback that has more detail there (skipped backup files, speech-model causes) says "see
+Recent diagnostics in Settings". `microphone/native_log.rs` installs the process `log` logger so whisper.cpp's error
+lines can become causes; keep any new native logging path-free.
 
 ## Dependencies
 

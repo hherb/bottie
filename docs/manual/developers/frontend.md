@@ -22,7 +22,11 @@ Bottie feature rather than older Svelte tutorials.
 - Use `tick()` before focusing DOM changed by reactive state.
 - Preserve focus around dialogs, panels, and responsive navigation.
 - Never render provider/user content as raw HTML.
-- Put cohesive new state in a feature controller, not another unrelated block in the large page shell.
+- Put cohesive new state in a feature controller, not another unrelated block in the large page shell. `PageState`
+  composes controllers such as `run`, `provider`, `image`, `history`, `voice`, and `voiceTurn`; see
+  [Architecture](architecture.md#frontend-layers) for the full list.
+- Keep pure decisions out of controllers. For example, the hands-free turn decision is the pure `voiceTurnAction` in
+  `src/lib/voice-conversation.ts`; `VoiceTurnState` only applies it.
 
 ## Calling Rust
 
@@ -70,7 +74,13 @@ patterns. For every interaction:
 - inspect light/dark/system, compact/comfortable, desktop, and a relevant narrow viewport.
 
 Meaningful visual changes require screenshots/inspection. Native-only states may need deterministic development preview
-fixtures, but those fixtures must remain development-only.
+fixtures, but those fixtures must remain development-only. The browser preview accepts these query parameters:
+
+| Query | Fixture |
+| --- | --- |
+| `?performance=long-history` | 2,000 navigation rows and a 600-turn lineage (`performance-preview.ts`) |
+| `?python=approval-review` | an inert Python approval proposal (`python-preview.ts`) |
+| `?voice=final-transcript` (or `local-playback`, `audio-content`, `input-devices`, `nano-voices`) | voice controls |
 
 ## Testing
 
@@ -78,6 +88,10 @@ Colocated `*.test.ts` files test helpers/controllers; component tests exercise r
 `scripts/accessibility-presentation.test.mjs` provides broader presentation contracts. Mock the thin native adapter, not
 every helper. Cover rejection, retry, cancellation, stale results, missing capabilities, empty input, and exact/over
 limits.
+
+`PageState` wiring is tested by feature: `page-state-runs.test.ts` (chat/image runs, Stop, cancel failures),
+`page-state-voice.test.ts` (hands-free turns, with shared statuses in `page-state-voice.fixtures.ts`), and
+`page-state-kastellan.test.ts`. Polling and timers use Vitest fake timers rather than real waits.
 
 ```sh
 npx vitest run src/lib/Composer.test.ts

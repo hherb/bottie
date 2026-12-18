@@ -143,7 +143,11 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 - **Images:** hosted Qwen-Image-2.0; local Qwen-Image-2.1 through MLX Serve (`docs/qwen-image-2.1-local.md`); optional
   MOSS-Image on Apple MLX and NVIDIA CUDA (`docs/moss-image-local.md`). Base variants, Windows, lower-memory offload,
   and native Tauri UI clicks are unqualified.
-- **Speech:** OS voices plus optional MOSS-TTS-Nano Ava/Adam (`docs/moss-nano-integration.md`).
+- **Speech:** OS voices plus optional MOSS-TTS-Nano Ava/Adam (`docs/moss-nano-integration.md`). Push-to-talk dictation
+  and the hands-free conversation (phase 0) use local Whisper and Silero.
+- **Docs:** README, the user manual (`docs/manual/users/index.html`, second edition) and the programmer's manual
+  (`docs/manual/developers/`) match `main` as of PR #307 (2026-12-18). Update them when a workflow or structure they
+  name changes.
 - **Packaging:** development-signed contained-Python arm64 DMGs only. No notarization or production release.
 - **Linux image runtime (frozen, Roadmap 8.4):** two offline ARM64 rebuilds agree. The closure is complete
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,

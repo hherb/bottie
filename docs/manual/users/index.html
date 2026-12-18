@@ -29,8 +29,9 @@
         </div>
       </div>
       <p class="version-note">
-        <strong>Living documentation.</strong> This first edition follows Bottie
-        0.10.0 and will grow as the app progresses.
+        <strong>Living documentation.</strong> This edition follows Bottie
+        0.10.0 and the development builds up to December 2026. It grows as the
+        app progresses.
       </p>
     </header>
 
@@ -291,17 +292,22 @@
               controls.
             </li>
             <li>
-              <strong>Play response aloud</strong> uses your selected local
-              voice and speaks visible text rather than Markdown syntax or link
-              destinations. Settings offers system voices and, after optional
-              local setup, MOSS Nano multilingual voices. The first Nano reply
-              may take a few seconds to prepare; Stop ends local playback.
+              <strong>Play response aloud</strong> speaks the response with
+              your selected local voice. See <a href="#voice">Voice</a>.
             </li>
           </ul>
           <p class="note">
             Messages stream as they arrive. If a run is interrupted, Bottie can
             retain checkpointed partial output so useful work is not silently
-            lost.
+            lost. If Stop cannot reach the provider, the response says
+            <em>Could not stop · press Stop to try again</em>; Stop stays
+            available.
+          </p>
+          <p>
+            Settings → <strong>Generation limits</strong> caps how much work one
+            answer may do: tool rounds (default 12), total tool calls (default
+            24), and output tokens per model request (default 8,192). New limits
+            apply to answers started after you save them.
           </p>
         </section>
 
@@ -406,15 +412,27 @@
             <article>
               <h3>While you wait</h3>
               <p>
-                The waiting response names the host. That conversation stays
-                busy until the reply arrives; other conversations work as usual.
+                The waiting response names the host and shows Kastellan's
+                progress as it happens: its plan and each step. That
+                conversation stays busy until the reply arrives; other
+                conversations work as usual. Progress is not saved; only the
+                reply is.
+              </p>
+            </article>
+            <article>
+              <h3>Stop and Correct</h3>
+              <p>
+                <strong>Stop</strong> cancels the task; the response is saved as
+                stopped once Kastellan confirms. <strong>Correct</strong> sends a
+                short correction that Kastellan's planner reads on its next turn.
               </p>
             </article>
             <article>
               <h3>The reply</h3>
               <p>
                 Its footer shows the Kastellan task number, host, and duration.
-                Regenerate sends the request to Kastellan again.
+                Regenerate sends the request to Kastellan again. If the task
+                could not be sent at all, the reason becomes the response.
               </p>
             </article>
           </div>
@@ -427,8 +445,15 @@
         </section>
 
         <section id="voice">
-          <p class="kicker">Hands-free input</p>
-          <h2>Voice capture and playback</h2>
+          <p class="kicker">Speak and listen</p>
+          <h2>Voice: dictation, conversation, and playback</h2>
+          <p>
+            Voice controls sit in the composer's Chat tab. Recognition runs
+            locally with a small Whisper model; a Silero model filters silence
+            and noise. Bottie downloads both, checked against pinned hashes, the
+            first time you use the microphone.
+          </p>
+          <h3>Dictate a message</h3>
           <ol class="steps compact">
             <li>
               <div>
@@ -439,7 +464,7 @@
             <li>
               <div>
                 Select <strong>Record voice</strong>. Microphone permission is
-                requested only now.
+                requested only now. A capture lasts at most 60 seconds.
               </div>
             </li>
             <li>
@@ -460,14 +485,69 @@
             off-by-default choices. Audio delivery is available only for oMLX or
             OpenAI-compatible models that advertise audio input. Otherwise use
             the transcript as ordinary text. <strong>Discard</strong> clears the
-            session capture and transcript.
+            session capture and transcript. While Bottie is speaking or
+            generating, Record becomes <strong>Interrupt &amp; record</strong>.
+          </p>
+          <h3>Hands-free conversation</h3>
+          <p>
+            <strong>Start conversation</strong> lets you talk to the selected
+            model without clicking for every turn. Bottie listens, notices when
+            you have finished speaking, sends your words as an ordinary message,
+            and speaks the reply sentence by sentence while it is still being
+            written. When the reply ends, it listens again.
+          </p>
+          <ol class="steps compact">
+            <li>
+              <div>
+                Select a provider and model, check the playback voice in
+                Settings, and leave the draft empty.
+              </div>
+            </li>
+            <li>
+              <div>
+                Choose <strong>Start conversation</strong> and speak. The status
+                line reads <em>Listening</em>, then <em>Thinking</em>, then
+                <em>Bottie is speaking</em>.
+              </div>
+            </li>
+            <li>
+              <div>
+                Choose <strong>Interrupt</strong> to cut a reply short and take
+                the turn back, or <strong>End conversation</strong> to stop.
+              </div>
+            </li>
+          </ol>
+          <p>
+            A turn ends when the transcript settles, you finish a sentence, or
+            you pause long enough. The microphone is closed while Bottie thinks
+            and muted while it speaks, so it never answers itself. This also
+            means you cannot interrupt by voice yet: use the Interrupt button.
+          </p>
+          <p>
+            If a conversation ends by itself, the reason stays below the
+            microphone controls until your next action. Common reasons: the
+            turn was over the 32 KiB text limit (its transcript is kept), no
+            model was ready or the draft was not empty (the turn is copied into
+            the draft), the message could not be sent (the transcript stays in
+            your draft), or speech recognition failed.
+          </p>
+          <h3>Hear a response</h3>
+          <p>
+            <strong>Play response aloud</strong> on any completed response uses
+            the voice selected in Settings. Bottie speaks the visible text, not
+            Markdown syntax or link destinations. Settings offers system voices
+            and, after optional local setup, the MOSS Nano voices Ava and Adam.
+            The first Nano reply may take a few seconds to prepare.
+            <strong>Stop local playback</strong> ends it.
           </p>
           <div class="callout">
             <strong>Session-only by default</strong>
             <p>
               Audio samples and speech-model details stay behind the native
-              boundary. A transcript is not inserted into a conversation or sent
-              until you explicitly use or deliver it.
+              boundary. A dictated transcript is not inserted into a
+              conversation or sent until you use or deliver it. In a
+              hands-free conversation, starting the conversation is that
+              choice: each finished turn is sent as text, never as audio.
             </p>
           </div>
         </section>
@@ -611,10 +691,26 @@
           </ul>
           <h3>Backups and recovery</h3>
           <p>
-            Create verified backups before upgrades or important experiments.
-            Bottie's guided recovery screen can restore an automatic backup or
-            let you select a manual backup if local storage cannot be opened
-            safely.
+            Use <strong>Back up local data and attachments</strong> in the top
+            toolbar before upgrades or important experiments. Bottie also keeps
+            automatic backups: at most one verified snapshot a day, seven in
+            all. If an attachment or image file is missing or damaged, the
+            backup still completes without it and says how many files were left
+            out; Recent diagnostics in Settings has the details.
+          </p>
+          <p>
+            <strong>Restore local data from backup</strong> replaces your current
+            data. Bottie first saves a safety copy of it and names that copy in
+            the confirmation. If a restore fails part-way, Bottie puts the
+            safety copy back.
+          </p>
+          <p>
+            If the database is damaged or a restore did not finish, Bottie opens
+            a <strong>Local data paused</strong> screen instead of your
+            conversations. Choose <strong>Restore latest</strong> for the newest
+            automatic backup, or <strong>Choose a manual backup…</strong>.
+            Nothing changes your data until you choose. The pause survives a
+            restart, so quitting does not skip it.
           </p>
         </section>
 
@@ -626,13 +722,6 @@
             + <kbd>,</kbd>.
           </p>
           <div class="card-grid two">
-            <article>
-              <h3>Providers</h3>
-              <p>
-                Configure endpoints and credentials, refresh models, and select
-                the last-used provider/model pair.
-              </p>
-            </article>
             <article>
               <h3>Appearance</h3>
               <p>
@@ -648,6 +737,41 @@
               </p>
             </article>
             <article>
+              <h3>Generation limits</h3>
+              <p>
+                Set tool rounds, total tool calls, and output tokens for new
+                answers. The model or provider may impose a lower output limit.
+              </p>
+            </article>
+            <article>
+              <h3>Providers</h3>
+              <p>
+                Configure endpoints and credentials, test connections, refresh
+                models, and select the last-used provider/model pair.
+              </p>
+            </article>
+            <article>
+              <h3>Images</h3>
+              <p>
+                Save a Model Studio key and endpoint for cloud Qwen-Image-2.0,
+                then validate them without generating an image.
+              </p>
+            </article>
+            <article>
+              <h3>Web</h3>
+              <p>
+                Choose Brave or Exa search with its API key, and set the
+                destination policy: HTTPS only, allowed and blocked domains.
+              </p>
+            </article>
+            <article>
+              <h3>Email</h3>
+              <p>
+                Connect a read-only Localmail server with its
+                <code>lmk_</code> API key and confirmed certificate.
+              </p>
+            </article>
+            <article>
               <h3>Kastellan agent</h3>
               <p>
                 Choose where <code>@kastellan:</code> requests go: this
@@ -655,10 +779,24 @@
               </p>
             </article>
             <article>
+              <h3>Memory index and Trash</h3>
+              <p>
+                Watch or rebuild the local semantic memory index, and opt in to
+                deleting conversations permanently after a time in Trash.
+              </p>
+            </article>
+            <article>
               <h3>Updates</h3>
               <p>
                 Check explicitly, review a newer version, then choose whether to
                 install it. No update is downloaded merely by opening Settings.
+              </p>
+            </article>
+            <article>
+              <h3>Recent diagnostics</h3>
+              <p>
+                A short, redacted log of recent native events and failures,
+                without secrets or file paths. Export it to report a problem.
               </p>
             </article>
           </div>
@@ -798,7 +936,33 @@
             <p>
               Use the guided recovery screen. Try the latest automatic backup
               first, or select a known manual backup. Avoid modifying
-              application storage by hand.
+              application storage by hand. If Bottie shows
+              <strong>Check again</strong>, it could not read the state of its
+              data at all; check the disk, then choose Check again.
+            </p>
+          </details>
+          <details>
+            <summary>Stop says "Could not stop"</summary>
+            <p>
+              Bottie could not reach the provider to cancel. The response keeps
+              running; press Stop again. If it keeps failing, check the
+              provider's connection.
+            </p>
+          </details>
+          <details>
+            <summary>A voice conversation ended by itself</summary>
+            <p>
+              Read the line below the microphone controls. Clear the draft and
+              make sure a model is selected before starting, keep turns short,
+              and check Recent diagnostics if recognition failed.
+            </p>
+          </details>
+          <details>
+            <summary>"Silence filter unavailable"</summary>
+            <p>
+              The Silero model did not load, so turns end on loudness alone and
+              background noise may be transcribed. Recent diagnostics in
+              Settings shows why, for example a failed download.
             </p>
           </details>
           <details>
@@ -849,7 +1013,7 @@
             </div>
           </dl>
           <p class="manual-footer">
-            Bottie user manual · initial edition · 15 September 2026
+            Bottie user manual · second edition · 18 December 2026
           </p>
         </section>
       </main>

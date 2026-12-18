@@ -4,6 +4,9 @@ This manual is the starting point for developers who maintain Bottie. It assumes
 Rust, TypeScript, Svelte, Tauri, SQLite, or AI-provider experience. Bottie contains no C#: C# comparisons below are
 only a bridge to unfamiliar concepts.
 
+Last reviewed against `main` on 2026-12-18 (after PR #307). The manual explains structure and rules; `HANDOVER.md`
+holds the current test counts, open work, and evidence, and changes with every slice.
+
 ## What Bottie is
 
 Bottie is a local-first desktop chatbot. A Svelte/TypeScript interface runs in a Tauri WebView, while Rust owns
@@ -35,6 +38,12 @@ Also read the narrower authoritative references when relevant:
 - [`docs/qwen-image-2.1-local.md`](../../qwen-image-2.1-local.md): preferred installed local image server and native checks.
 - [`docs/moss-image-local.md`](../../moss-image-local.md): optional Apple MLX / NVIDIA CUDA image backend and layouts.
 - [`docs/moss-nano-integration.md`](../../moss-nano-integration.md): optional CPU speech worker and native playback.
+- [`docs/voice-mode-implementation-plan.md`](../../voice-mode-implementation-plan.md) and
+  [`docs/voice-mode-parts/`](../../voice-mode-parts/): hands-free voice conversation phases, endpointing, and
+  streaming speech.
+- [`docs/kastellan.md`](../../kastellan.md): `@kastellan:` requests, `kastellan-cli session`, and host settings.
+- [`FIX_BOTTIE.md`](../../../FIX_BOTTIE.md): audit backlog with per-item status lines.
+- [`docs/manual/users/index.html`](../users/index.html): the user manual; update it when a visible workflow changes.
 - [`MIGRATION-ROLLBACK.md`](../../../MIGRATION-ROLLBACK.md): migration incident runbook.
 
 ## C# translation guide
@@ -57,9 +66,9 @@ Also read the narrower authoritative references when relevant:
 
 | Path | Responsibility |
 | --- | --- |
-| `src/routes/` | App shell and page-level reactive controllers |
+| `src/routes/` | App shell, `PageState`, and its feature controllers (`*-state.svelte.ts`) |
 | `src/lib/` | Svelte components, native adapters, pure helpers, tests, and styles |
-| `src-tauri/src/` | Native app, providers, storage, tools, audio, and workers |
+| `src-tauri/src/` | Native app, providers, storage, tools, audio, voice, Kastellan, and workers |
 | `src-tauri/tests/` | Native integration tests |
 | `scripts/` | Build, evidence, package, dependency, icon, and release tooling |
 | `python-runner/` | Standalone protected Python runner (Rust) |
@@ -68,7 +77,8 @@ Also read the narrower authoritative references when relevant:
 | `static/` | Files copied into the frontend bundle |
 | `distribution/` | Packaging inputs |
 | `.github/workflows/` | Platform validation and publication workflows |
-| `runtime-assets.json` | Pinned runtime asset identities and hashes |
+| `runtime-assets.json` | Pinned runtime asset identities and hashes (EmbeddingGemma, Whisper, Silero, ONNX Runtime) |
+| `docs/manual/` | This programmer's manual and the HTML user manual |
 
 Before editing, find a neighboring implementation with a test. Extend an existing pattern rather than inventing a
 parallel abstraction. A command contract change normally requires Rust, TypeScript, tests, and docs in the same slice.
