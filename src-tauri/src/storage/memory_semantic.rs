@@ -60,6 +60,18 @@ pub(super) fn register_sqlite_vec() -> Result<(), StorageError> {
 pub(super) fn validate_semantic_contract(
     connection: &rusqlite::Connection,
 ) -> Result<(), StorageError> {
+    if semantic_contract_matches(connection)? {
+        Ok(())
+    } else {
+        Err(StorageError::internal())
+    }
+}
+
+/// Reads the durable semantic contract and compares it with this build's. A failed read is an
+/// error, not a mismatch, so migration validation can log which one it was.
+pub(super) fn semantic_contract_matches(
+    connection: &rusqlite::Connection,
+) -> rusqlite::Result<bool> {
     let metadata: (i64, String, String, String, i64, i64, i64, String) = connection.query_row(
         "SELECT embedding_version, model_code, model_variant, runtime_version,
                 dimensions, chunking_version, index_generation, input_contract
@@ -88,11 +100,7 @@ pub(super) fn validate_semantic_contract(
         INDEX_GENERATION,
         INPUT_CONTRACT.to_owned(),
     );
-    if metadata == expected {
-        Ok(())
-    } else {
-        Err(StorageError::internal())
-    }
+    Ok(metadata == expected)
 }
 
 /// Minimal embedding boundary used by the production FastEmbed adapter and deterministic tests.

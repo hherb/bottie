@@ -88,9 +88,10 @@ END;
 
 /// Keeps the semantic progress counters by arithmetic instead of counting whole tables (#312).
 ///
-/// Schema 18's chunk triggers ran `SELECT COUNT(*)` over `memory_chunks` and
-/// `memory_embedding_records` for every inserted or deleted chunk, so forgetting a long
-/// conversation or re-chunking a large file read both tables once per chunk. Now:
+/// Schema 18's insert trigger ran `SELECT COUNT(*)` over `memory_chunks`, and its delete trigger
+/// counted `memory_chunks` and `memory_embedding_records` twice each, for every chunk. Forgetting
+/// a long conversation or re-chunking a large file therefore read both indexes once or more per
+/// chunk. Now:
 /// - an inserted chunk adds one to `total_chunks`;
 /// - a deleted embedding record takes one from `completed_chunks`. Deleting a chunk deletes its
 ///   record by `ON DELETE CASCADE`, and SQLite runs that cascade before the chunk's own AFTER
@@ -101,7 +102,8 @@ END;
 /// The `MAX` guards keep the table's CHECKs true if a counter ever drifts, so a drifted counter
 /// can never make a user's delete fail. Drift does not last: every committed semantic batch and
 /// every finished index pass recount both tables once (`update_progress_in_transaction`).
-/// Inserting embedding records needs no trigger for the same reason. The upgrade recounts once.
+/// Inserting embedding records needs no trigger: the only inserter, `commit_semantic_batch`,
+/// recounts in the same transaction. The upgrade recounts once.
 pub(super) const MIGRATION_28: &str = r#"
 DROP TRIGGER IF EXISTS memory_embedding_records_after_delete;
 DROP TRIGGER IF EXISTS memory_chunks_semantic_after_insert;

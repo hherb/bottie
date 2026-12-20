@@ -12,10 +12,11 @@ Last verified: 2026-12-20 (branch `fix/issues-312-314`).
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: the next slices of the follow-up audit in `FIX_BOTTIE.md` (native tools, then workers), and the
-   semantic-indexer causes added to #226. #226's last bullet (spawners outside `SPAWN_LOCK`) may have
-   shown up once: on 2026-12-10 the Kastellan test `the_probe_runs_the_inbox_subcommand` timed out in one of three full
-   `cargo test` runs on a heavily loaded Mac (details in the issue). If it recurs, do it.
+   Doable here: the next slices of the follow-up audit in `FIX_BOTTIE.md` (native tools, then workers), #316 (the
+   staged-migration exits that still log nothing, and a log that reaches only stderr), and the semantic-indexer causes
+   added to #226. #226's last bullet (spawners outside `SPAWN_LOCK`) may have shown up once: on 2026-12-10 the
+   Kastellan test `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs on a heavily
+   loaded Mac (details in the issue). If it recurs, do it.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. Two issues
@@ -38,21 +39,27 @@ Last verified: 2026-12-20 (branch `fix/issues-312-314`).
 2026-12-20 (#312, #314, PR #315): schema 28 is new. It replaces three triggers and recounts once; it re-indexes
 nothing.
 
-- #312: the semantic chunk triggers counted `memory_chunks` and `memory_embedding_records` in full for every changed
-  chunk. Schema 28 adds or subtracts one instead (`memory_semantic_migration.rs`). A deleted chunk's embedding record
-  goes first by cascade, so its trigger lowers `completed_chunks` before the chunk's trigger lowers `total_chunks`.
-  `MAX` guards keep the CHECKs true if a counter ever drifts, so a delete cannot fail on it, and every semantic batch
-  still recounts both tables once. `memory_semantic_tests/counters.rs` compares the counters with real counts through
-  batches, forgetting and reset, and pins the cost by pages read: one chunk delete read 31 pages at 100 rows and 197
-  at 2,100 before. `COUNT(*)` is a single VM step, so the lexical test's step count cannot see it.
+- #312: for every chunk, the schema-18 insert trigger counted `memory_chunks` in full and the delete trigger counted
+  `memory_chunks` and `memory_embedding_records` twice each. Schema 28 adds or subtracts one instead
+  (`memory_semantic_migration.rs`). A deleted chunk's embedding record goes first by cascade, so its trigger lowers
+  `completed_chunks` before the chunk's trigger lowers `total_chunks`. `MAX` guards keep the CHECKs true if a counter
+  ever drifts, so a delete cannot fail on it, and every semantic batch still recounts both tables once.
+  `memory_semantic_tests/counters.rs` compares the counters with real counts through batches, forgetting and reset,
+  pins the state a delete leaves and the guard, and pins the cost by page fetches: one chunk delete made 31 at 100
+  rows and 197 at 2,100 before. `COUNT(*)` is a single VM step, so the lexical test's step count cannot see it.
 - #314: the chunk data steps return `rusqlite::Result`, so a failed schema-17 or schema-26 data step logs SQLite's
   cause. The validators return `CheckFailed` (`migration_validation.rs`), which names the check (open, quick_check,
   version, foreign keys, tables, profile, ledger, semantic contract, source rows) and SQLite's cause; the user still
-  sees `migration_failed`. The store check, source snapshot, safety copy, live promotion and its rollback log it.
-  Schema 1 now runs through `apply_migration_with_backfill` (`insert_default_profile`), and the version read, ledger
-  name and clock log too. The `migration_failed` text now says "Any existing conversations were kept", which is also
-  true of a brand-new store. Still without a SQLite cause: `restore_database`, which logs only "restore into the live
-  file".
+  sees `migration_failed`. `CheckFailed` has no `From` for `StorageError`, so a bare `?` cannot drop it: every caller
+  passes it to `migration_step`. The store preflight, source snapshot, safety copy, live promotion and its rollback
+  log it, and so does the startup reconciliation of an interrupted promotion (`reconcile_promotion`). A failed read of
+  the semantic contract is told apart from a mismatch (`semantic_contract_matches`). Schema 1 now runs through
+  `apply_migration_with_backfill` (`insert_default_profile`), and the version read, ledger name and clock log too.
+  The `migration_failed` text now says "Any existing conversations were kept", which is also true of a brand-new
+  store. Tests read the logged lines from `error::LOGGED_STEPS` (`migration_rollback_tests/causes.rs`).
+- Filed instead of fixed, as #316: the marker, cleanup and `restore_database` fallback exits still log nothing
+  (`restore_database` logs only "restore into the live file"), and `migration_step` writes to stderr, which a release
+  GUI launch does not show.
 
 2026-12-18 (#308, #310, PR #313, merged): schema 27 is new. It adds a rowid mapping table and rewrites the lexical
 triggers; it re-indexes nothing.
@@ -73,7 +80,7 @@ triggers; it re-indexes nothing.
   `MemoryHybridResults.semantic_available`, and both tool descriptions say what it means.
 - `migration_rollback.rs`'s pure path helpers moved to `migration_rollback/paths.rs` (500 → 470 lines).
 - Filed instead of fixed: #312 (the semantic chunk triggers' per-row `COUNT(*)`, the smaller half of #308) and #314
-  (the staged-migration failures that still log no cause, or a misleading one).
+  (the staged-migration failures that still log no cause, or a misleading one). Both were fixed in PR #315.
 
 2026-12-18 (storage slice of the follow-up audit, PR #309, merged): schema 26 is new. It adds a data step and indexes,
 nothing else.
@@ -148,14 +155,15 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2026-12-20)
 
-- Rust: `cargo test` passes 1048 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1057 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 67 `warning:` lines (style lints, none new).
 - Over 500 lines: 11 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
   (562), `storage.rs` (541), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
-  touch it. PR #315 changed one constant in `storage.rs` and did not split it; `migration_rollback.rs` is now 490.
+  touch it. PR #315 changed one constant in `storage.rs` and did not split it; `migration_rollback.rs` is now 492
+  and `migration_rollback_tests.rs` is at 500.
 - Frontend: `npm test` passes 613 tests; `npm run check` is clean. `page-state-runs.test.ts` is now 515 lines;
   split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).

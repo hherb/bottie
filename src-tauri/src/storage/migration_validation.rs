@@ -4,9 +4,7 @@ use std::path::Path;
 
 use rusqlite::{Connection, OpenFlags};
 
-use super::{
-    DEFAULT_PROFILE_ID, StorageError, error::sqlite_cause, memory_semantic, migrate::migration_name,
-};
+use super::{DEFAULT_PROFILE_ID, error::sqlite_cause, memory_semantic, migrate::migration_name};
 
 const REQUIRED_TABLES: &[&str] = &[
     "schema_migrations",
@@ -68,13 +66,15 @@ pub(super) struct SourceSnapshot(Vec<(String, Vec<String>)>);
 /// Names the validation check that failed and, when SQLite itself failed, SQLite's path-free
 /// cause, such as "quick_check: Error code 11: database disk image is malformed" (#314).
 ///
-/// The user still sees only the generic `migration_failed` (the `From` impl below); this text is
-/// for the log, so a debugger can tell an I/O failure from damaged or missing data.
+/// The user still sees only the generic `migration_failed`. This text is for the log, so whoever
+/// reads it can tell an I/O failure from damaged or missing data: callers pass it to
+/// `StorageError::migration_step`. There is no `From` for `StorageError` on purpose, so a bare `?`
+/// cannot drop it unlogged.
 #[derive(Debug)]
 pub(super) struct CheckFailed(String);
 
 impl CheckFailed {
-    /// A check whose SQLite call failed: logs the check and SQLite's code text.
+    /// A check whose SQLite call failed: names the check and SQLite's code and fixed text.
     fn sqlite(check: &'static str) -> impl Fn(rusqlite::Error) -> Self {
         move |error| Self(format!("{check}: {}", sqlite_cause(&error)))
     }
@@ -88,12 +88,6 @@ impl CheckFailed {
 impl std::fmt::Display for CheckFailed {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.0)
-    }
-}
-
-impl From<CheckFailed> for StorageError {
-    fn from(_: CheckFailed) -> Self {
-        Self::migration()
     }
 }
 
@@ -119,10 +113,13 @@ pub(super) fn validate_connection(
     if quick_check != "ok" {
         return Err(CheckFailed::mismatch("quick_check found damage"));
     }
-    let version: i64 = connection
-        .pragma_query_value(None, "user_version", |row| row.get(0))
-        .map_err(CheckFailed::sqlite("schema version"))?;
-    if version != expected_version || version < 1 {
+    let version = schema_version(connection)?;
+    if version < 1 {
+        return Err(CheckFailed::mismatch(format!(
+            "schema version {version} is not a Bottie store"
+        )));
+    }
+    if version != expected_version {
         return Err(CheckFailed::mismatch(format!(
             "schema version {version}, expected {expected_version}"
         )));
@@ -155,12 +152,20 @@ pub(super) fn validate_connection(
     if !ledger_is_exact(connection, version)? {
         return Err(CheckFailed::mismatch("migration ledger differs"));
     }
-    if semantic {
-        // It reports no cause of its own: a failed read and a contract mismatch look the same.
-        memory_semantic::validate_semantic_contract(connection)
-            .map_err(|_| CheckFailed::mismatch("semantic contract differs or is unreadable"))?;
+    if semantic
+        && !memory_semantic::semantic_contract_matches(connection)
+            .map_err(CheckFailed::sqlite("semantic contract"))?
+    {
+        return Err(CheckFailed::mismatch("semantic contract differs"));
     }
     Ok(())
+}
+
+/// Reads the schema version a store records for itself.
+pub(super) fn schema_version(connection: &Connection) -> Result<i64, CheckFailed> {
+    connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(CheckFailed::sqlite("schema version"))
 }
 
 /// Requires one exact migration name for every contiguous version through the expected version.
@@ -278,18 +283,65 @@ mod tests {
         assert!(!failure.contains("missing.sqlite3"), "{failure}");
     }
 
+    /// Damages a fresh current store with `sql` and returns the failure its validation names.
+    fn failure_after(sql: &str) -> String {
+        let path = test_database_path();
+        drop(ConversationStore::initialize(path.clone()).expect("storage should initialize"));
+        // Foreign keys are off for the damage, so SQLite does not refuse it.
+        Connection::open(&path)
+            .and_then(|connection| {
+                connection.execute_batch(&format!("PRAGMA foreign_keys = OFF; {sql}"))
+            })
+            .expect("damage should apply");
+        validate_database(&path, CURRENT_SCHEMA_VERSION, true)
+            .expect_err("a damaged store should fail")
+            .to_string()
+    }
+
     #[test]
-    fn each_mismatch_names_the_check_that_failed() {
+    fn each_failed_check_names_itself() {
+        let current = CURRENT_SCHEMA_VERSION;
+        for (damage, failure) in [
+            (
+                "PRAGMA user_version = 3",
+                format!("schema version 3, expected {current}"),
+            ),
+            (
+                "PRAGMA user_version = 0",
+                "schema version 0 is not a Bottie store".into(),
+            ),
+            (
+                "INSERT INTO conversation_retention_policies (profile_id, period, updated_at_ms)
+                 VALUES ('nobody', 'one_year', 1)",
+                "1 foreign key violations".into(),
+            ),
+            (
+                "DROP TABLE message_blocks",
+                "table message_blocks is missing".into(),
+            ),
+            ("DELETE FROM profiles", "default profile is missing".into()),
+            (
+                "UPDATE schema_migrations SET name = 'renamed' WHERE version = 2",
+                "migration ledger differs".into(),
+            ),
+            (
+                "UPDATE memory_semantic_metadata SET index_generation = index_generation + 1",
+                "semantic contract differs".into(),
+            ),
+            // A failed read is not a mismatch: the log names SQLite's cause.
+            (
+                "DROP TABLE memory_semantic_metadata",
+                "semantic contract: Error code 1: SQL logic error".into(),
+            ),
+        ] {
+            assert_eq!(failure_after(damage), failure, "{damage}");
+        }
+    }
+
+    #[test]
+    fn a_changed_source_row_set_is_named() {
         let path = test_database_path();
         let store = ConversationStore::initialize(path.clone()).expect("storage should initialize");
-        let wrong_version = validate_database(&path, CURRENT_SCHEMA_VERSION + 1, true)
-            .expect_err("the wrong version should fail")
-            .to_string();
-        assert!(
-            wrong_version.starts_with("schema version"),
-            "{wrong_version}"
-        );
-
         let before = source_snapshot(&path).expect("snapshot should read");
         store
             .create_conversation("Added after the snapshot")

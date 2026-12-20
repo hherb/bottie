@@ -15,8 +15,8 @@ use super::{
     backup::{copy_database, remove_database_files},
     error::sqlite_cause,
     migration_validation::{
-        CheckFailed, SourceSnapshot, read_only_connection, schema_is_empty, source_snapshot,
-        validate_connection, validate_database, validate_source_snapshot,
+        CheckFailed, SourceSnapshot, read_only_connection, schema_is_empty, schema_version,
+        source_snapshot, validate_connection, validate_database, validate_source_snapshot,
     },
 };
 
@@ -118,18 +118,16 @@ fn classify_store(live: &Path) -> Result<StoreState, StorageError> {
     {
         return Ok(StoreState::New);
     }
-    let connection = read_only_connection(live)?;
-    let version: i64 = connection
-        .pragma_query_value(None, "user_version", |row| row.get(0))
-        .map_err(|_| StorageError::migration())?;
-    if version == 0 && schema_is_empty(&connection)? {
+    let failed = |check: CheckFailed| StorageError::migration_step("store check", check);
+    let connection = read_only_connection(live).map_err(failed)?;
+    let version = schema_version(&connection).map_err(failed)?;
+    if version == 0 && schema_is_empty(&connection).map_err(failed)? {
         return Ok(StoreState::New);
     }
     if version > CURRENT_SCHEMA_VERSION {
         return Err(StorageError::newer_schema());
     }
-    validate_connection(&connection, version, version == CURRENT_SCHEMA_VERSION)
-        .map_err(|failed| StorageError::migration_step("store check", failed))?;
+    validate_connection(&connection, version, version == CURRENT_SCHEMA_VERSION).map_err(failed)?;
     if version == CURRENT_SCHEMA_VERSION {
         Ok(StoreState::Current)
     } else {
@@ -273,9 +271,9 @@ fn restored_and_checked(
 }
 
 /// Restores a verified source recovery point after a failed live promotion. Returns `Ok` when
-/// the source is back in place and cleaned up, so the caller reports the promotion's own
-/// failure; a failed put-back logs its cause and leaves the marker for the next start.
-fn rollback_failed_promotion(
+/// the source is back in place and the candidate and marker are gone; the caller still fails
+/// the upgrade. A failed put-back logs its cause and leaves both for the next start.
+pub(super) fn rollback_failed_promotion(
     live: &Path,
     candidate: &Path,
     recovery: &Path,
@@ -299,18 +297,22 @@ pub(super) fn reconcile_promotion(live: &Path) -> Result<(), StorageError> {
     }
     let marker = read_marker(&marker_path)?;
     let (candidate, recovery) = marker_paths(live, &marker)?;
-    if validate_database(live, marker.target_version, true).is_ok() {
+    let Err(unfinished) = validate_database(live, marker.target_version, true) else {
         return finish_promotion(live, &candidate);
-    }
-    if validate_database(&recovery, marker.source_version, false).is_err()
-        || restore_database(&recovery, live).is_err()
-        || validate_database(live, marker.source_version, false).is_err()
-    {
-        return Err(StorageError::migration());
-    }
+    };
+    validate_database(&recovery, marker.source_version, false)
+        .map_err(|failed| StorageError::migration_step("recovery point check", failed))?;
+    restored_and_checked(&recovery, live, || {
+        validate_database(live, marker.source_version, false)
+    })
+    .map_err(|cause| StorageError::migration_step("startup rollback", cause))?;
     remove_database_files(&candidate);
     remove_marker(live)?;
-    Err(StorageError::migration())
+    // The source is back, but this start still fails; the next one retries the upgrade.
+    Err(StorageError::migration_step(
+        "interrupted promotion",
+        unfinished,
+    ))
 }
 
 /// Removes only the exact candidate and marker, then keeps two strict recovery points.

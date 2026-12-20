@@ -5,9 +5,9 @@ This roadmap favors complete vertical slices over building every backend subsyst
 ## Current focus (2026-12-20)
 
 - PRs up to #313 are merged (storage audit slice: schemas 26 and 27). In review: PR #315 (#312 arithmetic semantic
-  progress counters in schema 28; #314 the last unlogged staged-migration causes).
-- Next: the native-tools and workers slices of the `FIX_BOTTIE.md` follow-up audit, and the semantic-indexer causes
-  in #226.
+  progress counters in schema 28; #314 staged-migration failure causes).
+- Next: the native-tools and workers slices of the `FIX_BOTTIE.md` follow-up audit, #316 (the staged-migration exits
+  that still log nothing; the log reaches only stderr), and the semantic-indexer causes in #226.
 - `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: the
   remaining follow-up audit slices listed in `FIX_BOTTIE.md`.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime

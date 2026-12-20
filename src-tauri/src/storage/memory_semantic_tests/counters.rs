@@ -59,7 +59,8 @@ fn semantic_counters_follow_chunk_and_embedding_changes() {
     let connection = store.open().expect("store should open");
     assert_eq!(assert_in_step(&connection, "after inserts"), "pending");
 
-    // Embed two chunks, which are the oldest message's, then forget it: both counters must drop.
+    // Embed two chunks (the first message's, unless two messages share a millisecond), then
+    // forget the first conversation: the counters must still match.
     let mut embedder = FixtureEmbedder::new(EMBEDDING_DIMENSIONS);
     store
         .process_next_semantic_batch(&mut embedder, 2)
@@ -85,13 +86,25 @@ fn semantic_counters_follow_chunk_and_embedding_changes() {
     assert_eq!(assert_in_step(&connection, "after a reset"), "pending");
 }
 
+/// One fixture chunk with no embedding record. Its source is its own id.
+const INSERT_BARE_CHUNK: &str = "INSERT INTO memory_chunks
+     (id, source_kind, source_id, profile_id, chunking_version, ordinal,
+      start_character, end_character, text_content, content_sha256, source_created_at_ms)
+     VALUES (?1, 'message', ?1, 'local', 1, 0, 0, 1, 'w', ?1, 1)";
+
+/// The 64-character id of fixture chunk `index`.
+fn chunk_id(index: usize) -> String {
+    format!("{index:064x}")
+}
+
 /// Inserts `count` one-chunk fixture sources straight into `memory_chunks`, each with an
 /// embedding record, so both tables the old triggers counted grow together.
 fn insert_embedded_chunks(connection: &rusqlite::Connection, first: usize, count: usize) {
-    // Long text spreads the rows over many pages, so a whole-table count shows in the page tally.
+    // The text is as long as a real chunk's. It does not change what a count reads: `COUNT(*)`
+    // walks each table's 64-character id index, about 50 entries a page.
     let text = "w".repeat(1_000);
     for index in first..first + count {
-        let id = format!("{index:064x}");
+        let id = chunk_id(index);
         connection
             .execute(
                 "INSERT INTO memory_chunks
@@ -114,9 +127,9 @@ fn insert_embedded_chunks(connection: &rusqlite::Connection, first: usize, count
     }
 }
 
-/// Counts the database pages one statement reads from SQLite's page cache, its triggers
-/// included. `COUNT(*)` is a single virtual-machine step however big the table is, so the step
-/// count used by the lexical cost test cannot see it; the pages it walks can.
+/// Counts the page fetches (cache hits plus misses) one statement makes, its triggers included.
+/// `COUNT(*)` is a single virtual-machine step however big the table is, so the step count used
+/// by the lexical cost test cannot see it; the pages it walks can.
 fn pages_read(connection: &rusqlite::Connection, sql: &str, id: &str) -> i64 {
     let read_so_far = || {
         let (mut hits, mut misses, mut highwater) = (0, 0, 0);
@@ -154,25 +167,20 @@ fn changing_one_chunk_does_not_count_the_whole_semantic_index() {
         ConversationStore::initialize(test_database_path()).expect("storage should initialize");
     let connection = store.open().expect("store should open");
     let delete = "DELETE FROM memory_chunks WHERE id = ?1";
-    let insert = "INSERT INTO memory_chunks
-                  (id, source_kind, source_id, profile_id, chunking_version, ordinal,
-                   start_character, end_character, text_content, content_sha256,
-                   source_created_at_ms)
-                  VALUES (?1, 'message', ?1, 'local', 1, 0, 0, 1, 'w', ?1, 1)";
-    let fresh_id = |index: usize| format!("{:064x}", 1_000_000 + index);
 
     insert_embedded_chunks(&connection, 0, 100);
     let small = (
-        pages_read(&connection, delete, &format!("{:064x}", 0)),
-        pages_read(&connection, insert, &fresh_id(0)),
+        pages_read(&connection, delete, &chunk_id(0)),
+        pages_read(&connection, INSERT_BARE_CHUNK, &chunk_id(1_000_000)),
     );
     insert_embedded_chunks(&connection, 100, 2_000);
     let large = (
-        pages_read(&connection, delete, &format!("{:064x}", 1)),
-        pages_read(&connection, insert, &fresh_id(1)),
+        pages_read(&connection, delete, &chunk_id(1)),
+        pages_read(&connection, INSERT_BARE_CHUNK, &chunk_id(1_000_001)),
     );
 
-    // Two whole-table counts would read hundreds of pages more at the larger size.
+    // The schema-18 triggers counted whole indexes: about 165 more page fetches for a delete and
+    // about 45 for an insert at the larger size, well past double.
     assert!(
         large.0 < small.0 * 2,
         "deleting one chunk read {} pages at about 100 rows but {} at about 2,100",
@@ -199,8 +207,12 @@ fn migration_28_recounts_drifted_counters() {
         .create_conversation("Semantic counter upgrade")
         .expect("conversation should create");
     append_chunked_message(&store, &conversation.id);
+    store
+        .process_next_semantic_batch(&mut FixtureEmbedder::new(EMBEDDING_DIMENSIONS), 2)
+        .expect("semantic batch should succeed");
     let connection = store.open().expect("store should open");
-    // A version 27 store with counters off by some rows: the upgrade must recount them once.
+    // A current store relabelled as version 27, with both counters off: running migration 28
+    // again must recount them.
     connection
         .execute_batch(
             "UPDATE memory_semantic_metadata SET completed_chunks = 0, total_chunks = 999;
@@ -213,4 +225,73 @@ fn migration_28_recounts_drifted_counters() {
     let store = ConversationStore::initialize(path).expect("version 27 should upgrade");
     let connection = store.open().expect("store should open");
     assert_in_step(&connection, "after the upgrade");
+}
+
+#[test]
+fn deleting_a_chunk_settles_the_state_and_clears_a_stale_error() {
+    let store =
+        ConversationStore::initialize(test_database_path()).expect("storage should initialize");
+    let connection = store.open().expect("store should open");
+    // Chunks 0 and 1 are embedded, 2 and 3 are not. The fixture adds records without the recount
+    // a real batch does, so set the completed count by hand, next to a stale failure.
+    insert_embedded_chunks(&connection, 0, 2);
+    for index in 2..4 {
+        connection
+            .execute(INSERT_BARE_CHUNK, [chunk_id(index)])
+            .expect("fixture chunk should insert");
+    }
+    connection
+        .execute(
+            "UPDATE memory_semantic_metadata
+             SET completed_chunks = 2, state = 'failed', error_code = 'stale'",
+            [],
+        )
+        .expect("fixture progress should set");
+    let state_after_deleting = |index: usize| {
+        connection
+            .execute("DELETE FROM memory_chunks WHERE id = ?1", [chunk_id(index)])
+            .expect("chunk should delete");
+        let error_code: Option<String> = connection
+            .query_row(
+                "SELECT error_code FROM memory_semantic_metadata",
+                [],
+                |row| row.get(0),
+            )
+            .expect("error code should load");
+        assert_eq!(error_code, None);
+        assert_in_step(&connection, "after deleting one chunk")
+    };
+
+    // One chunk still waits for its embedding, then none does, then no chunk is left at all.
+    assert_eq!(state_after_deleting(3), "pending");
+    assert_eq!(state_after_deleting(2), "ready");
+    assert_eq!(state_after_deleting(1), "ready");
+    assert_eq!(state_after_deleting(0), "ready");
+}
+
+#[test]
+fn a_drifted_counter_cannot_fail_a_delete() {
+    let store =
+        ConversationStore::initialize(test_database_path()).expect("storage should initialize");
+    let conversation = store
+        .create_conversation("Drifted counters")
+        .expect("conversation should create");
+    append_chunked_message(&store, &conversation.id);
+    let connection = store.open().expect("store should open");
+    // Claim every chunk is embedded when none is: without the guard, taking one from the total
+    // would break `total_chunks >= completed_chunks` and fail the user's Forget.
+    connection
+        .execute(
+            "UPDATE memory_semantic_metadata SET completed_chunks = total_chunks",
+            [],
+        )
+        .expect("counters should drift");
+
+    forget(&store, &conversation.id);
+
+    // The next index pass recounts, which ends the drift.
+    store
+        .process_next_semantic_batch(&mut FixtureEmbedder::new(EMBEDDING_DIMENSIONS), 8)
+        .expect("semantic pass should succeed");
+    assert_eq!(assert_in_step(&connection, "after the next pass"), "ready");
 }

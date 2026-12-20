@@ -181,12 +181,13 @@ fn apply_migration_with_backfill(
             StorageError::migration_step(&format!("schema {version} {step}"), sqlite_cause(&error))
         }
     };
-    // These two fail only for a version this build does not know, or a clock set before 1970.
     let not_sqlite = |step: &'static str| {
         move |error: StorageError| {
             StorageError::migration_step(&format!("schema {version} {step}"), error.code)
         }
     };
+    // These two fail only for a version this build does not know, or a clock set before 1970, so
+    // the step name says it all and the cause is only the error code.
     let name = migration_name(version).map_err(not_sqlite("ledger name"))?;
     let applied_at_ms = now_ms().map_err(not_sqlite("clock"))?;
     let transaction = connection
@@ -216,11 +217,11 @@ fn apply_migration(
 }
 
 /// Schema 1's data step: creates the built-in profile every store needs. Its time is SQLite's
-/// clock in milliseconds, which is what `now_ms` reads too.
+/// reading of the wall clock `now_ms` uses, rounded because `julianday` is a float.
 fn insert_default_profile(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
     transaction.execute(
         "INSERT INTO profiles (id, name, created_at_ms)
-         VALUES (?1, ?2, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER))",
+         VALUES (?1, ?2, CAST(round((julianday('now') - 2440587.5) * 86400000) AS INTEGER))",
         params![DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME],
     )?;
     Ok(())
