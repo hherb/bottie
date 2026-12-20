@@ -11,7 +11,7 @@ use super::{
     memory_chunks_migration::MIGRATION_17,
     memory_exclusion_migration::MIGRATION_19,
     memory_lexical_migration::{MIGRATION_16, MIGRATION_27},
-    memory_semantic_migration::MIGRATION_18,
+    memory_semantic_migration::{MIGRATION_18, MIGRATION_28},
     migrations::{
         MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7,
         MIGRATION_8, MIGRATION_9, MIGRATION_10, MIGRATION_11, MIGRATION_12, MIGRATION_13,
@@ -52,6 +52,7 @@ pub(super) const MIGRATION_NAMES: [&str; CURRENT_SCHEMA_VERSION as usize] = [
     "ordered generated image edit lineage",
     "memory chunk repair and foreign-key indexes",
     "rowid-keyed lexical index maintenance",
+    "arithmetic semantic progress counters",
 ];
 
 /// Returns the exact ledger name for one supported schema version.
@@ -167,6 +168,9 @@ impl ConversationStore {
         }
         if version < 27 {
             apply_migration(connection, MIGRATION_27, 27)?;
+        }
+        if version < 28 {
+            apply_migration(connection, MIGRATION_28, 28)?;
         }
         Ok(())
     }
