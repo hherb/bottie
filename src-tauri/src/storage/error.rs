@@ -41,7 +41,7 @@ impl StorageError {
     pub(super) fn migration() -> Self {
         Self {
             code: "migration_failed",
-            message: "Bottie could not safely update its local conversation store. The source data was kept."
+            message: "Bottie could not safely update its local conversation store. Any existing conversations were kept."
                 .into(),
         }
     }

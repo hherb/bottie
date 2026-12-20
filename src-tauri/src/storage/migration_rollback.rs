@@ -15,7 +15,7 @@ use super::{
     backup::{copy_database, remove_database_files},
     error::sqlite_cause,
     migration_validation::{
-        SourceSnapshot, read_only_connection, schema_is_empty, source_snapshot,
+        CheckFailed, SourceSnapshot, read_only_connection, schema_is_empty, source_snapshot,
         validate_connection, validate_database, validate_source_snapshot,
     },
 };
@@ -128,7 +128,8 @@ fn classify_store(live: &Path) -> Result<StoreState, StorageError> {
     if version > CURRENT_SCHEMA_VERSION {
         return Err(StorageError::newer_schema());
     }
-    validate_connection(&connection, version, version == CURRENT_SCHEMA_VERSION)?;
+    validate_connection(&connection, version, version == CURRENT_SCHEMA_VERSION)
+        .map_err(|failed| StorageError::migration_step("store check", failed))?;
     if version == CURRENT_SCHEMA_VERSION {
         Ok(StoreState::Current)
     } else {
@@ -144,7 +145,8 @@ fn staged_migration(
 ) -> Result<(), StorageError> {
     let operation_id = uuid::Uuid::new_v4();
     let candidate = candidate_path(live, operation_id)?;
-    let source_snapshot = source_snapshot(live)?;
+    let source_snapshot = source_snapshot(live)
+        .map_err(|failed| StorageError::migration_step("source snapshot", failed))?;
     if fault == MigrationFault::BeforeCandidateCopy {
         return Err(StorageError::migration());
     }
@@ -172,15 +174,14 @@ fn staged_migration(
             return Err(StorageError::migration());
         }
         validate_database(&candidate, CURRENT_SCHEMA_VERSION, true)
-            .map_err(|_| StorageError::migration_step("candidate check", "schema or integrity"))?;
+            .map_err(|failed| StorageError::migration_step("candidate check", failed))?;
         if fault == MigrationFault::DuringCandidateValidation {
             return Err(StorageError::migration());
         }
         validate_source_snapshot(&candidate, &source_snapshot)
-            .map_err(|_| StorageError::migration_step("candidate check", "source rows differ"))
+            .map_err(|failed| StorageError::migration_step("candidate check", failed))
     })();
-    // The open and checks above log their cause, and so does the migration runner for each
-    // schema's SQL, data, ledger, version and commit step. A few rarer failures are not logged (#314).
+    // The open and checks above log their cause, and so does the migration runner for each step.
     if candidate_result.is_err() {
         remove_database_files(&candidate);
         return Err(StorageError::migration());
@@ -199,14 +200,13 @@ fn staged_migration(
     };
     let safety_copy_failure = match copy_database(live, &recovery) {
         Err(error) => Some(sqlite_cause(&error)),
-        Ok(())
-            if fault == MigrationFault::DuringSafetyCopyValidation
-                || validate_database(&recovery, source_version, false).is_err()
-                || validate_source_snapshot(&recovery, &source_snapshot).is_err() =>
-        {
-            Some("the copy does not match the source".into())
+        Ok(()) if fault == MigrationFault::DuringSafetyCopyValidation => {
+            Some("injected validation fault".into())
         }
-        Ok(()) => None,
+        Ok(()) => validate_database(&recovery, source_version, false)
+            .and_then(|()| validate_source_snapshot(&recovery, &source_snapshot))
+            .err()
+            .map(|failed| failed.to_string()),
     };
     if let Some(cause) = safety_copy_failure {
         remove_database_files(&candidate);
@@ -235,17 +235,25 @@ fn staged_migration(
         return Err(StorageError::migration());
     }
 
-    let promoted = restore_database(&candidate, live)
-        .and_then(|()| validate_database(live, CURRENT_SCHEMA_VERSION, true))
-        .and_then(|()| validate_source_snapshot(live, &source_snapshot));
-    if promoted.is_err() || fault == MigrationFault::DuringLivePromotion {
+    let promoted = restored_and_checked(&candidate, live, || {
+        validate_database(live, CURRENT_SCHEMA_VERSION, true)
+            .and_then(|()| validate_source_snapshot(live, &source_snapshot))
+    });
+    let promotion_failure = match promoted {
+        Err(cause) => Some(cause),
+        Ok(()) if fault == MigrationFault::DuringLivePromotion => Some("injected fault".into()),
+        Ok(()) => None,
+    };
+    if let Some(cause) = promotion_failure {
+        let promotion_error = StorageError::migration_step("live promotion", cause);
         return rollback_failed_promotion(
             live,
             &candidate,
             &recovery,
             source_version,
             &source_snapshot,
-        );
+        )
+        .and(Err(promotion_error));
     }
     if fault == MigrationFault::AfterLivePromotion {
         return Err(StorageError::migration());
@@ -253,7 +261,20 @@ fn staged_migration(
     finish_promotion(live, &candidate)
 }
 
-/// Restores a verified source recovery point after a failed live promotion.
+/// Restores `source` over `live`, then runs `check` on the result. Returns a path-free cause
+/// for the log: the restore step, or the check that failed (#314).
+fn restored_and_checked(
+    source: &Path,
+    live: &Path,
+    check: impl FnOnce() -> Result<(), CheckFailed>,
+) -> Result<(), String> {
+    restore_database(source, live).map_err(|_| "restore into the live file".to_owned())?;
+    check().map_err(|failed| failed.to_string())
+}
+
+/// Restores a verified source recovery point after a failed live promotion. Returns `Ok` when
+/// the source is back in place and cleaned up, so the caller reports the promotion's own
+/// failure; a failed put-back logs its cause and leaves the marker for the next start.
 fn rollback_failed_promotion(
     live: &Path,
     candidate: &Path,
@@ -261,14 +282,13 @@ fn rollback_failed_promotion(
     source_version: i64,
     source_snapshot: &SourceSnapshot,
 ) -> Result<(), StorageError> {
-    let restored = restore_database(recovery, live)
-        .and_then(|()| validate_database(live, source_version, false))
-        .and_then(|()| validate_source_snapshot(live, source_snapshot));
-    if restored.is_ok() {
-        remove_database_files(candidate);
-        remove_marker(live)?;
-    }
-    Err(StorageError::migration())
+    restored_and_checked(recovery, live, || {
+        validate_database(live, source_version, false)
+            .and_then(|()| validate_source_snapshot(live, source_snapshot))
+    })
+    .map_err(|cause| StorageError::migration_step("promotion rollback", cause))?;
+    remove_database_files(candidate);
+    remove_marker(live)
 }
 
 /// Reconciles a durable marker before ordinary startup corruption classification.
