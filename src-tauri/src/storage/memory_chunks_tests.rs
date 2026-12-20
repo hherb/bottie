@@ -194,7 +194,7 @@ fn migration_26_rechunks_only_sources_whose_chunks_differ() {
     let healthy_row_before = chunk_row_id(&store, &healthy.id);
     connection
         .execute_batch(
-            "DELETE FROM schema_migrations WHERE version = 26;
+            "DELETE FROM schema_migrations WHERE version >= 26;
              PRAGMA user_version = 25;",
         )
         .expect("fixture should become a version 25 store");

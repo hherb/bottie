@@ -1,23 +1,22 @@
 # Bottie handover
 
-Last verified: 2026-12-18 (branch `audit/storage-followup`).
+Last verified: 2026-12-18 (branch `fix/issues-308-310`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-18, PRs up to #307 are merged. In review: PR #309, the storage slice of
-   the follow-up audit (branch `audit/storage-followup`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-18, PRs up to #311 are merged. In review: PR #313 (#308, #310, schema
+   27, branch `fix/issues-308-310`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: #308 (the lexical FTS triggers scan the whole index on every change; forgetting a long conversation
-   takes seconds), #310 (a failed staged migration loses its cause; keyword-only memory search is not marked), then the
-   next slices of the follow-up audit in `FIX_BOTTIE.md` (native tools, then workers), and the semantic-indexer causes
-   added to #226. #226's last bullet (spawners outside `SPAWN_LOCK`) may have shown up once: on 2026-12-10 the Kastellan
-   test `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs on a heavily loaded Mac
-   (details in the issue). If it recurs, do it.
+   Doable here: #312 (the semantic chunk triggers count both whole tables per changed chunk), #314 (staged-migration
+   failures that still log no cause), then the next slices of the follow-up audit in `FIX_BOTTIE.md` (native tools, then
+   workers), and the semantic-indexer causes added to #226. #226's last bullet (spawners outside `SPAWN_LOCK`) may have
+   shown up once: on 2026-12-10 the Kastellan test `the_probe_runs_the_inbox_subcommand` timed out in one of three full
+   `cargo test` runs on a heavily loaded Mac (details in the issue). If it recurs, do it.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. Two issues
@@ -37,8 +36,29 @@ Last verified: 2026-12-18 (branch `audit/storage-followup`).
 
 ## Audit fixes done
 
-2026-12-18 (storage slice of the follow-up audit, PR #309): schema 26 is new. It adds a data step and indexes, nothing
-else.
+2026-12-18 (#308, #310, PR #313): schema 27 is new. It adds a rowid mapping table and rewrites the lexical triggers; it
+re-indexes nothing.
+
+- #308: the lexical FTS5 triggers found a source's row with `WHERE source_id = ?` on an `UNINDEXED` column, which read
+  the whole index once or twice per changed block, message or extraction. Schema 27 adds `memory_lexical_rows`, an
+  indexed `(source_kind, source_id) → rowid` table, and the triggers now delete by rowid. The mapping is built from
+  the rowids the index already has. One message delete cost 3,867 SQLite steps at about 100 indexed rows and 71,833 at
+  about 2,100; it now stays flat, and so does adding a block.
+  `changing_one_indexed_message_does_not_scan_the_whole_lexical_index` counts the steps with a progress handler
+  (dev-only rusqlite feature `hooks`), so it does not depend on timing. The schema-27 tests, including the attachment
+  triggers' mapping and the dropped duplicate rows, are in `memory_lexical_tests/rowids.rs`.
+- #310: a failed SQLite migration step now logs the schema version, the step and SQLite's code text (`migrate.rs`; a
+  data step logs only its error code). `staged_migration` logs a failed candidate copy, open or check, recovery
+  directory, safety copy or promotion marker, and removes the candidate if the recovery directory fails
+  (`StorageError::migration_step`, `error::sqlite_cause`). The user still sees `migration_failed`. When semantic search
+  fails, `search_memory` and `search_attached_files` results carry `keywordOnly: true` (left out otherwise), from
+  `MemoryHybridResults.semantic_available`, and both tool descriptions say what it means.
+- `migration_rollback.rs`'s pure path helpers moved to `migration_rollback/paths.rs` (500 → 470 lines).
+- Filed instead of fixed: #312 (the semantic chunk triggers' per-row `COUNT(*)`, the smaller half of #308) and #314
+  (the staged-migration failures that still log no cause, or a misleading one).
+
+2026-12-18 (storage slice of the follow-up audit, PR #309, merged): schema 26 is new. It adds a data step and indexes,
+nothing else.
 
 - `chunks_for_text` (`memory_chunks.rs`) stored ever-shorter repeats after a chunk that ended in a whitespace run. Every
   text file ending in a newline had this: 1,500 characters plus a newline gave 166 chunks instead of 2, and the repeats
@@ -70,38 +90,14 @@ recognizer now pins what it publishes. #306: if sending a voice turn throws, the
 turn is still the draft, and the composer is unlocked again; any other exception leaves a message too.
 `transcription.rs`'s tests moved to `transcription/tests.rs`.
 
-2026-12-15 (#302, #303, #247, PR #304): the reason a voice conversation ended now stays on screen. `MicrophoneControl`
-shows it below the microphone line once no session is active, and also shows the error of a conversation that could
-not start, which was invisible too. `VoiceTurnState.clearEndedFeedback` drops it on the next capture, discard,
-correction, sent message or new chat; the "Transcript added" line now clears on the last two as well. If a failed turn
-left no error of its own and cannot resume, the resume error is shown. An over-limit turn waits for a reply that is
-still speaking before it ends the session, since ending stops playback. Silero inference failures now reach
-`speechDetectionErrorCode` from both workers, and the next successful inference clears them. The VAD frame trace lost
-its 64-frame cap, so no frame is dropped: the capture's 60 s ceiling already bounds it, and a dropped frame counted as
-silence, which could end a turn early. #303's mutations are pinned. The layout was checked in the browser preview with
-injected feedback, not in the native app.
-
-The review of PR #304 (2026-12-16) added: a failed recognition now ends the conversation with its reason, where it used
-to say "nothing was heard" and reopen the microphone every turn; a turn that does not fit the draft is no longer said
-to be copied into it; a finished dictation says "Silence filter unavailable" too; a refused transcript correction is
-reported. The voice test statuses moved to `page-state-voice.fixtures.ts`. Filed instead of fixed: #305 (speech
-failures leave no cause or log) and #306 (unreachable quiet-input hint, console-only turn error).
-
-2026-12-12 (#240, PR #301): the voice test gaps from the phase-0 review are closed. A finished conversation turn whose
-transcript is over the 32 KiB draft limit no longer resumes listening over it: `voiceTurnAction` returns `too_long`
-and the session ends with the transcript kept. This is a guard only: native capture caps a transcript at 4,000 bytes
-(`MAX_TRANSCRIPT_TEXT_BYTES`). New tests: six `EndPointer` cases, a split code fence in `SpeakableReducer`,
-multi-frame `PcmQueue` downsampling, the real 200 ms voice poll and the `voiceReconciling` drop (fake timers), and an
-ignored test that runs the real Silero model on `docs/voice-mode-parts/samples/kokoro-fp32-short.wav` to pin
-whisper.cpp's centisecond unit. `EndPointer` derives run confirmation instead of storing it. Splits by verbatim moves,
-apart from two clippy fixes in the moved code: `speech/streaming.rs` (983 → 290, plus `streaming/text.rs` for the pure
-text shaping and `streaming/tests.rs`), `microphone/endpointing.rs` (670 → 306) and `speech/audio_owner.rs`
-(558 → 488) moved their tests into child `tests.rs` files. Kept on purpose (agreed with the user): the 32 KiB
-streamed-reply cap still counts raw provider bytes, code included. `push_delta`'s raw cap is what bounds the channel
-to the speech worker. The default 8,192-token output limit is about the same size as the cap, so only a reply near
-that limit reaches it.
-
 Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git history:
+
+- **Voice feedback and tests (2026-12-12 to 12-16, PRs #301, #304):** a voice session's end reason, and the error of
+  one that could not start, stay on screen until the next capture, sent message or new chat. A failed recognition ends
+  the conversation with its reason. Silero inference failures reach `speechDetectionErrorCode`. A turn over the 32 KiB
+  draft limit ends the session with the transcript kept. Agreed with the user: the 32 KiB streamed-reply cap still
+  counts raw provider bytes. `speech/streaming.rs`, `microphone/endpointing.rs` and `speech/audio_owner.rs` were split
+  below the cap.
 
 - **Run state and splits (2026-12-09 to 12-10, PRs #293-#300):** `PageState`, `ConversationState` and `lib.rs` were
   split below the cap by verbatim moves. A failed native cancel no longer locks Stop. A finished run keeps its final
@@ -143,14 +139,14 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2026-12-18)
 
-- Rust: `cargo test` passes 1036 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
-  and transport suites. The ignored live Silero and Whisper tests pass
+- Rust: `cargo test` passes 1043 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+  and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 67 `warning:` lines (style lints, none new).
 - Over 500 lines: 11 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
   (562), `storage.rs` (541), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
-  touch it.
+  touch it. PR #313 changed one constant in `storage.rs` and did not split it.
 - Frontend: `npm test` passes 613 tests; `npm run check` is clean. `page-state-runs.test.ts` is now 515 lines;
   split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).

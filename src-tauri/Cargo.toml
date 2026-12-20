@@ -105,3 +105,7 @@ tokio = { version = "1", features = ["io-util", "process"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 tokio = { version = "1", features = ["io-util", "process"] }
+
+[dev-dependencies]
+# `hooks` adds the progress handler the lexical-index cost tests count steps with.
+rusqlite = { version = "0.38", features = ["backup", "bundled", "hooks"] }

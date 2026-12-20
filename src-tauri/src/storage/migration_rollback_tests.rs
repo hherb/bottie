@@ -497,3 +497,4 @@ fn has_candidate_file(database: &std::path::Path) -> bool {
                 .is_some_and(|name| name.starts_with(".bottie-migration-candidate-"))
         })
 }
+mod recovery_directory;

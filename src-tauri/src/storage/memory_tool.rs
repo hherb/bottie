@@ -43,6 +43,10 @@ pub(crate) struct SearchMemoryArguments {
 pub(crate) struct SearchMemoryResult {
     /// Ranked conversation-message matches.
     pub(crate) matches: Vec<SearchMemoryMatch>,
+    /// True when semantic search failed and the matches share keywords with the query only, so
+    /// text worded differently may be missing (#310). Left out of the JSON when false.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) keyword_only: bool,
 }
 
 /// One ranked, bounded memory excerpt and its durable native provenance.
@@ -112,8 +116,12 @@ impl ConversationStore {
                 .unwrap_or(DEFAULT_SEARCH_MEMORY_RESULTS)
                 .min(MAX_SEARCH_MEMORY_RESULTS),
         };
-        let hits = self.search_memory_hybrid(&arguments.query, embedder, filters)?;
-        self.load_search_memory_results(hits)
+        let results = self.search_memory_hybrid(&arguments.query, embedder, filters)?;
+        let hits = results.hits;
+        Ok(SearchMemoryResult {
+            keyword_only: !results.semantic_available,
+            ..self.load_search_memory_results(hits)?
+        })
     }
 
     /// Resolves ranked native identities into bounded message provenance after retrieval.
@@ -170,7 +178,10 @@ impl ConversationStore {
                 },
             });
         }
-        Ok(SearchMemoryResult { matches })
+        Ok(SearchMemoryResult {
+            matches,
+            keyword_only: false,
+        })
     }
 }
 

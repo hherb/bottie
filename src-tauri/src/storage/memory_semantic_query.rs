@@ -6,6 +6,7 @@ use rusqlite::params;
 
 use super::{
     ConversationStore, DEFAULT_PROFILE_ID, StorageError,
+    error::sqlite_cause,
     memory_chunks::CHUNKING_VERSION,
     memory_filters::{
         MAX_MEMORY_RESULTS, MemorySearchFilters, MemorySourceKind, normalized_memory_query,
@@ -228,9 +229,7 @@ fn embedding_bytes(embedding: &[f32]) -> Vec<u8> {
 /// Logs a failed KNN step with SQLite's code and fixed text only; its message can name a path.
 fn knn_failure(step: &'static str) -> impl FnOnce(rusqlite::Error) -> StorageError {
     move |error| {
-        let cause = error
-            .sqlite_error()
-            .map_or("not a SQLite error".into(), ToString::to_string);
+        let cause = sqlite_cause(&error);
         eprintln!("[bottie] semantic memory search {step} failed: {cause}");
         StorageError::internal()
     }

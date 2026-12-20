@@ -26,6 +26,7 @@ DROP TRIGGER IF EXISTS memory_messages_after_delete;
 DROP TRIGGER IF EXISTS memory_extractions_after_insert;
 DROP TRIGGER IF EXISTS memory_extractions_after_update;
 DROP TRIGGER IF EXISTS memory_extractions_after_delete;
+DROP TABLE IF EXISTS memory_lexical_rows;
 DROP TABLE IF EXISTS memory_lexical_index;
 "#;
 
