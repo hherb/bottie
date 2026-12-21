@@ -1,11 +1,14 @@
 //! The user only ever sees `migration_failed`, so each staged-migration failure must log which
 //! step failed and a path-free cause (#310, #314). These tests pin the logged lines.
 
-use std::fs;
+use std::{
+    fs,
+    io::{Seek, SeekFrom, Write},
+};
 
 use super::{
     super::{
-        ConversationStore,
+        CURRENT_SCHEMA_VERSION, ConversationStore,
         error::LOGGED_STEPS,
         migration_rollback::{MigrationFault, migration_marker_path, rollback_failed_promotion},
         migration_validation::source_snapshot,
@@ -48,7 +51,7 @@ fn a_store_that_fails_its_check_logs_the_check() {
         .expect("ledger should be malformed");
     assert_eq!(
         failed_start(&ledger_path, MigrationFault::None),
-        ["store check: migration ledger differs"]
+        ["store check: migration ledger row count is 0, expected 1"]
     );
 
     // Tables but no schema version: not an empty file, and not a store this build wrote.
@@ -139,4 +142,151 @@ fn a_restart_that_cannot_roll_back_logs_why_and_keeps_the_marker() {
         )]
     );
     assert!(migration_marker_path(&path).exists());
+}
+
+/// Rewrites one field of the promotion marker an interrupted start left behind.
+fn set_marker_field(path: &std::path::Path, field: &str, value: serde_json::Value) {
+    let marker_path = migration_marker_path(path);
+    let mut marker: serde_json::Value =
+        serde_json::from_slice(&fs::read(&marker_path).expect("marker should read"))
+            .expect("marker should parse");
+    marker[field] = value;
+    fs::write(&marker_path, marker.to_string()).expect("marker should rewrite");
+}
+
+#[test]
+fn a_marker_that_cannot_be_read_logs_why() {
+    for (bytes, line) in [
+        (b"marker".to_vec(), "promotion marker: parse: Syntax"),
+        // `deny_unknown_fields`: a marker with a field this build does not know is refused.
+        (
+            br#"{"unexpected":"field"}"#.to_vec(),
+            "promotion marker: parse: Data",
+        ),
+        (
+            vec![b' '; 4_097],
+            "promotion marker: read: larger than 4096 bytes",
+        ),
+    ] {
+        let path = test_database_path();
+        drop(version_one_fixture(&path, "marker-source"));
+        fs::write(migration_marker_path(&path), bytes).expect("marker should write");
+
+        assert_eq!(failed_start(&path, MigrationFault::None), [line]);
+    }
+}
+
+#[test]
+fn a_marker_that_breaks_its_contract_logs_the_broken_rule() {
+    for (field, value, line) in [
+        (
+            "phase",
+            serde_json::Value::from("done"),
+            "promotion marker: phase is not prepared",
+        ),
+        (
+            "targetVersion",
+            (CURRENT_SCHEMA_VERSION + 1).into(),
+            "promotion marker: target version is newer than this build",
+        ),
+        (
+            "sourceVersion",
+            0.into(),
+            "promotion marker: source version is out of range",
+        ),
+        (
+            "candidateFile",
+            "../candidate.sqlite3".into(),
+            "promotion marker: a file name is not a plain leaf",
+        ),
+        (
+            "operationId",
+            "not-a-uuid".into(),
+            "promotion marker: operation id is not a UUID",
+        ),
+        (
+            "operationId",
+            uuid::Uuid::nil().to_string().into(),
+            "promotion marker: candidate name does not match the operation",
+        ),
+    ] {
+        let path = test_database_path();
+        drop(version_one_fixture(&path, "contract-source"));
+        failed_start(&path, MigrationFault::AfterPromotionMarker);
+        set_marker_field(&path, field, value);
+
+        assert_eq!(failed_start(&path, MigrationFault::None), [line]);
+    }
+}
+
+#[test]
+fn a_source_table_that_cannot_be_read_logs_the_snapshot_step() {
+    let path = test_database_path();
+    // A table with a managed name but no `id` column: the store passes its check, but the
+    // snapshot of its rows cannot be taken.
+    version_one_fixture(&path, "snapshot-source")
+        .execute("CREATE TABLE provider_runs (unexpected TEXT)", [])
+        .expect("unmanaged table should create");
+
+    assert_eq!(
+        failed_start(&path, MigrationFault::None),
+        ["source snapshot: source rows: Error code 1: SQL logic error"]
+    );
+    assert!(!has_candidate_file(&path));
+}
+
+#[test]
+fn the_candidate_and_safety_copy_checks_log_their_step() {
+    for (fault, line) in [
+        (
+            MigrationFault::DuringCandidateValidation,
+            "candidate check: injected fault",
+        ),
+        (
+            MigrationFault::DuringSafetyCopyValidation,
+            "safety copy: injected validation fault",
+        ),
+    ] {
+        let path = test_database_path();
+        drop(version_one_fixture(&path, "check-source"));
+
+        assert_eq!(failed_start(&path, fault), [line]);
+    }
+}
+
+#[test]
+fn a_store_with_a_damaged_page_logs_the_quick_check() {
+    let path = test_database_path();
+    let fixture = version_one_fixture(&path, "damaged-source");
+    // Leaving WAL mode writes every page into the main file, where the test can damage one.
+    fixture
+        .pragma_update(None, "journal_mode", "DELETE")
+        .expect("WAL should check point into the main file");
+    let root_page: i64 = fixture
+        .query_row(
+            "SELECT rootpage FROM sqlite_schema WHERE name = 'branches'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("root page should read");
+    let page_size: i64 = fixture
+        .pragma_query_value(None, "page_size", |row| row.get(0))
+        .expect("page size should read");
+    drop(fixture);
+    // Zero the table's root page. The file still opens, but that page is no longer a table page,
+    // so `quick_check` reports damage as a result row, not as an SQLite error.
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .expect("store should open for damage");
+    file.seek(SeekFrom::Start(((root_page - 1) * page_size) as u64))
+        .expect("root page should seek");
+    file.write_all(&vec![0; page_size as usize])
+        .expect("root page should be zeroed");
+    drop(file);
+
+    assert_eq!(
+        failed_start(&path, MigrationFault::None),
+        ["store check: quick_check found damage"]
+    );
 }

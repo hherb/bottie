@@ -34,6 +34,11 @@ shape depend on installation history.
 7. Verify data, indexes, foreign keys, integrity, and app behavior.
 8. Review incident handling against `MIGRATION-ROLLBACK.md`.
 
+A failed startup step shows the user only a generic message, so log every failure exit with
+`StorageError::migration_step(step, cause)` or `error::log_step`. The line goes to stderr and to
+`storage-failures.log` beside the store. The cause must be path-free: `sqlite_cause`, an `io::ErrorKind`, a
+`CheckFailed` or fixed text. `migration_rollback_tests/causes.rs` and `cleanup.rs` pin the lines.
+
 If a table must change substantially, create a replacement, copy/validate data, drop the old table, and rename within
 the transaction. Preserve user semantics explicitly rather than resetting preferences for convenience.
 

@@ -72,7 +72,11 @@ impl ConversationStore {
                 StorageError::migration_step("schema version read", sqlite_cause(&error))
             })?;
         if version > CURRENT_SCHEMA_VERSION {
-            return Err(StorageError::internal());
+            // The staged preflight refuses a newer store first, so this is a second guard.
+            return Err(StorageError::migration_step(
+                "schema version",
+                format!("{version} is newer than this build's {CURRENT_SCHEMA_VERSION}"),
+            ));
         }
         if version < 1 {
             apply_migration_with_backfill(connection, MIGRATION_1, 1, insert_default_profile)?;

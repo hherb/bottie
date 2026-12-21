@@ -4,11 +4,10 @@ This roadmap favors complete vertical slices over building every backend subsyst
 
 ## Current focus (2026-12-21)
 
-- PRs up to #315 are merged (storage audit slice: schemas 26 to 28 and the staged-migration failure causes).
-- In progress: #316 (the staged-migration exits that still log nothing; the log reaches only stderr), on branch
-  `fix/issue-316-migration-logging`.
+- PRs up to #315 are merged (storage audit slice: schemas 26 to 28 and the staged-migration failure causes). In
+  review: PR #318 (#316: every staged-migration exit logs its cause, also into `storage-failures.log`).
 - Next: the native-tools and workers slices of the `FIX_BOTTIE.md` follow-up audit and the semantic-indexer causes in
-  #226.
+  #226. #317 (a store that fails to start closes Bottie with no message) needs the running app.
 - `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: the
   remaining follow-up audit slices listed in `FIX_BOTTIE.md`.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime

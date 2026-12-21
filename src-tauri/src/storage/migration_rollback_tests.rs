@@ -169,8 +169,7 @@ fn promotion_failure_restores_the_verified_source() {
 #[test]
 fn restart_finishes_a_promoted_target_left_before_cleanup() {
     let path = test_database_path();
-    let source = version_one_fixture(&path, "promoted-target");
-    drop(source);
+    drop(version_one_fixture(&path, "promoted-target"));
 
     ConversationStore::initialize_with_migration_fault(
         path.clone(),
@@ -497,4 +496,5 @@ fn has_candidate_file(database: &std::path::Path) -> bool {
         })
 }
 mod causes;
+mod cleanup;
 mod recovery_directory;

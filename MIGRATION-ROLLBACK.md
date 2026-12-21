@@ -131,6 +131,18 @@ completed; it must not report filenames, paths, SQL, row values, or migration er
 No Tauri command or WebView migration API is required for the first implementation. A failed migration blocks normal
 startup because the current binary cannot safely use the older schema, but the original data remains recoverable.
 
+Every failed step also logs one path-free `step: cause` line, for example
+`safety copy: Error code 13: database or disk is full`. The cause is SQLite's code and fixed text, an `io::ErrorKind`,
+or the name of the check that failed; it never holds a filename, path, SQL or row value. The line goes to stderr and
+to `storage-failures.log` beside the store, because a release build started from the Finder or the Start menu shows no
+stderr. The log starts over once it passes 64 KiB. Read it first when a user reports a store that will not update.
+
+Clean-up failures are logged the same way but do not fail a start whose store is valid: a candidate that cannot be
+removed, or an old recovery point that cannot be pruned. Candidate and replacement copies older than an hour are
+removed at the next start, so repeated failed starts do not each leave a full copy of the store. A
+`.bottie-migration-displaced-*` file is never removed automatically: it can be the only copy of the previous store.
+When an update fails and the previous data cannot be put back, the error says so and points at `migration-backups`.
+
 ## Implementation slices
 
 ### Slice A — staged migration and promotion rollback

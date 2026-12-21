@@ -4,19 +4,22 @@ Last verified: 2026-12-21 (branch `fix/issue-316-migration-logging`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-21, PRs up to #315 are merged. In progress: #316 on branch
-   `fix/issue-316-migration-logging`. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-21, PRs up to #315 are merged. In review: PR #318 (#316, branch
+   `fix/issue-316-migration-logging`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: the next slices of the follow-up audit in `FIX_BOTTIE.md` (native tools, then workers), #316 (the
-   staged-migration exits that still log nothing, and a log that reaches only stderr), and the semantic-indexer causes
-   added to #226. #226's last bullet (spawners outside `SPAWN_LOCK`) may have shown up once: on 2026-12-10 the
-   Kastellan test `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs on a heavily
-   loaded Mac (details in the issue). If it recurs, do it.
+   Doable here: the next slices of the follow-up audit in `FIX_BOTTIE.md` (native tools, then workers) and the
+   semantic-indexer causes added to #226. #226's last bullet (spawners outside `SPAWN_LOCK`) may have shown up once: on
+   2026-12-10 the Kastellan test `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs
+   on a heavily loaded Mac (details in the issue). If it recurs, do it.
+
+   Needs the running app: #317. A store that fails to open or update returns an error from Tauri's setup hook, which
+   panics, so Bottie closes with no window and no message. None of the `migration_failed` or `newer_schema` texts can
+   reach the user until that is fixed; `storage-failures.log` is the only trace.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. Two issues
@@ -36,8 +39,32 @@ Last verified: 2026-12-21 (branch `fix/issue-316-migration-logging`).
 
 ## Audit fixes done
 
-2026-12-20 (#312, #314, PR #315, merged): schema 28 is new. It replaces three triggers and recounts once; it re-indexes
-nothing.
+2026-12-21 (#316, PR #318): no schema change.
+
+- Every exit of the staged migration now logs a path-free `step: cause` line through `error::log_step`. The lines also
+  go to `storage-failures.log` beside the store, because a release build shows no stderr. `initialize_for_app` names
+  the file (`log_failures_beside`; skipped in tests, where the file would be named once for the whole process). The
+  log starts over at 64 KiB.
+- Newly logged: the promotion marker's read, parse, broken contract rule, write and removal
+  (`migration_rollback/marker.rs`, moved out of `migration_rollback.rs` first); the data directory, store metadata and
+  path helpers; both restore attempts and each replacement step (`restore_database`, `replace_database`); listing and
+  pruning recovery points; a candidate that cannot be removed (`discard`).
+- Behaviour changes:
+  - A failed prune no longer fails a start whose store is migrated and valid.
+  - Candidate and replacement copies older than an hour are removed at the next start (`sweep_stale_copies`, through
+    `staging_sweep`). Displaced files never are: one can be the only copy of the previous store.
+  - An update whose rollback also failed returns `migration_not_put_back`. Its text points at `migration-backups`
+    instead of saying the conversations were kept.
+- Better causes: `sqlite_cause` reads SQLite's code from a statement SQLite refused to prepare (it printed "not a
+  SQLite error" for those) and names the variant of rusqlite's own errors. The ledger check names its three cases.
+  The log prefix no longer says "migration" for a plain store check.
+- Tests are in `migration_rollback_tests/causes.rs` and `cleanup.rs`; two unix-only tests make a folder read-only.
+  Still not exercised: the safety copy's real validation failure, the rename failures in `replace_database`, and a
+  marker that cannot be written or removed.
+- Filed #317 (see "Start here"). Older entries below that say "the user still sees `migration_failed`" predate it.
+
+2026-12-20 (#312, #314, PR #315, merged): schema 28 is new. It replaces three triggers and recounts once; it
+re-indexes nothing.
 
 - #312: for every chunk, the schema-18 insert trigger counted `memory_chunks` in full and the delete trigger counted
   `memory_chunks` and `memory_embedding_records` twice each. Schema 28 adds or subtracts one instead
@@ -153,19 +180,19 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,
   `assemblyEligible`, and `distributionReviewed` are false. No bundle assembly, profile, signing, or release exists.
 
-## Validation (2026-12-20)
+## Validation (2026-12-21)
 
-- Rust: `cargo test` passes 1057 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1071 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 67 `warning:` lines (style lints, none new).
 - Over 500 lines: 11 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
   (562), `storage.rs` (541), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
-  touch it. PR #315 changed one constant in `storage.rs` and did not split it; `migration_rollback.rs` is now 492
-  and `migration_rollback_tests.rs` is at 500.
-- Frontend: `npm test` passes 613 tests; `npm run check` is clean. `page-state-runs.test.ts` is now 515 lines;
-  split it when it is next touched.
+  touch it. Close to the cap after PR #318: `storage/recovery.rs` (498), `migration_rollback_tests.rs` (500),
+  `migration_rollback.rs` and `storage/error.rs` (462 each).
+- Frontend: `npm test` passes 613 tests (PR #318 touches no frontend file; `npm run check` was not rerun).
+  `page-state-runs.test.ts` is 515 lines; split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 

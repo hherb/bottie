@@ -72,6 +72,9 @@ impl ConversationStore {
     /// Initializes healthy data, or returns a restricted store when SQLite identifies corruption or an earlier
     /// session left the store paused for recovery (#277).
     pub(crate) fn initialize_for_app(path: PathBuf) -> Result<StorageStartup, StorageError> {
+        // Not in tests: the file is named once per process, so every test would log into one test's folder.
+        #[cfg(not(test))]
+        super::error::log_failures_beside(&path);
         super::memory_semantic::register_sqlite_vec()?;
         super::migration_rollback::reconcile_promotion(&path)?;
         // The marker is checked first: after a failed put-back the live path may be empty, and opening it
