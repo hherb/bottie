@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-20 (branch `fix/issues-312-314`).
+Last verified: 2026-12-21 (branch `fix/issue-316-migration-logging`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-20, PRs up to #313 are merged. In review: PR #315 (#312, #314, schema
-   28, branch `fix/issues-312-314`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-21, PRs up to #315 are merged. In progress: #316 on branch
+   `fix/issue-316-migration-logging`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -36,7 +36,7 @@ Last verified: 2026-12-20 (branch `fix/issues-312-314`).
 
 ## Audit fixes done
 
-2026-12-20 (#312, #314, PR #315): schema 28 is new. It replaces three triggers and recounts once; it re-indexes
+2026-12-20 (#312, #314, PR #315, merged): schema 28 is new. It replaces three triggers and recounts once; it re-indexes
 nothing.
 
 - #312: for every chunk, the schema-18 insert trigger counted `memory_chunks` in full and the delete trigger counted
