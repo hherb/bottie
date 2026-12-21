@@ -41,16 +41,18 @@ impl StorageError {
     pub(super) fn migration() -> Self {
         Self {
             code: "migration_failed",
-            message: "Bottie could not safely update its local conversation store. The source data was kept."
+            message: "Bottie could not safely update its local conversation store. Any existing conversations were kept."
                 .into(),
         }
     }
 
     /// Logs which migration step failed and why, then returns the generic `migration()` failure
-    /// the user sees (#310). `cause` must never contain a path: pass an error code or
-    /// `sqlite_cause`.
+    /// the user sees (#310). `cause` must never contain a path: pass an error code,
+    /// `sqlite_cause`, a `CheckFailed` or a fixed string.
     pub(super) fn migration_step(step: &str, cause: impl std::fmt::Display) -> Self {
         eprintln!("[bottie] storage migration failed at {step}: {cause}");
+        #[cfg(test)]
+        LOGGED_STEPS.with_borrow_mut(|steps| steps.push(format!("{step}: {cause}")));
         Self::migration()
     }
 
@@ -273,6 +275,13 @@ impl From<rusqlite::Error> for StorageError {
     fn from(_: rusqlite::Error) -> Self {
         Self::internal()
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Every "step: cause" `migration_step` logged on this test's thread, so tests can pin them.
+    pub(super) static LOGGED_STEPS: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 impl From<std::io::Error> for StorageError {

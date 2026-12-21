@@ -3,7 +3,7 @@
 use rusqlite::{OptionalExtension, Transaction, params};
 use sha2::{Digest, Sha256};
 
-use super::{ConversationStore, DEFAULT_PROFILE_ID, StorageError};
+use super::{ConversationStore, DEFAULT_PROFILE_ID};
 
 /// Active deterministic chunking contract stored with every derived row.
 pub(super) const CHUNKING_VERSION: i64 = 1;
@@ -117,7 +117,7 @@ pub(super) fn chunks_for_text(source_kind: &str, source_id: &str, text: &str) ->
 }
 
 /// Backfills every eligible durable source inside the schema migration transaction.
-pub(super) fn backfill_memory_chunks(transaction: &Transaction<'_>) -> Result<(), StorageError> {
+pub(super) fn backfill_memory_chunks(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
     let message_ids = source_ids(
         transaction,
         "SELECT id FROM messages WHERE state = 'final' ORDER BY id",
@@ -142,7 +142,7 @@ pub(super) fn backfill_memory_chunks(transaction: &Transaction<'_>) -> Result<()
 /// embeddings that cascade-delete with a chunk row.
 pub(super) fn rechunk_sources_whose_chunks_differ(
     transaction: &Transaction<'_>,
-) -> Result<(), StorageError> {
+) -> rusqlite::Result<()> {
     let sources = {
         let mut statement = transaction
             .prepare("SELECT DISTINCT source_kind, source_id FROM memory_chunks ORDER BY 1, 2")?;
@@ -188,7 +188,7 @@ pub(super) fn rechunk_sources_whose_chunks_differ(
 pub(super) fn refresh_message_chunks(
     transaction: &Transaction<'_>,
     message_id: &str,
-) -> Result<(), StorageError> {
+) -> rusqlite::Result<()> {
     refresh_message_chunks_with_policy(transaction, message_id, true)
 }
 
@@ -196,7 +196,7 @@ pub(super) fn refresh_message_chunks(
 fn refresh_message_chunks_before_exclusion_preferences(
     transaction: &Transaction<'_>,
     message_id: &str,
-) -> Result<(), StorageError> {
+) -> rusqlite::Result<()> {
     refresh_message_chunks_with_policy(transaction, message_id, false)
 }
 
@@ -205,7 +205,7 @@ fn refresh_message_chunks_with_policy(
     transaction: &Transaction<'_>,
     message_id: &str,
     enforce_exclusion: bool,
-) -> Result<(), StorageError> {
+) -> rusqlite::Result<()> {
     delete_source_chunks(transaction, MemoryChunkSourceKind::Message, message_id)?;
     if let Some((profile_id, conversation_id, created_at_ms, text)) =
         message_source(transaction, message_id)?
@@ -229,7 +229,7 @@ fn refresh_message_chunks_with_policy(
 fn message_source(
     transaction: &Transaction<'_>,
     message_id: &str,
-) -> Result<Option<(String, String, i64, String)>, StorageError> {
+) -> rusqlite::Result<Option<(String, String, i64, String)>> {
     transaction
         .query_row(
             "SELECT conversations.profile_id, conversations.id, messages.created_at_ms,
@@ -258,31 +258,28 @@ fn message_source(
             },
         )
         .optional()
-        .map_err(Into::into)
 }
 
 /// Reads the schema-19 preference only for current-runtime chunk refreshes.
 fn conversation_memory_is_excluded(
     transaction: &Transaction<'_>,
     conversation_id: &str,
-) -> Result<bool, StorageError> {
-    transaction
-        .query_row(
-            "SELECT EXISTS (
+) -> rusqlite::Result<bool> {
+    transaction.query_row(
+        "SELECT EXISTS (
                  SELECT 1 FROM conversation_memory_preferences
                  WHERE conversation_id = ?1 AND excluded = 1
              )",
-            [conversation_id],
-            |row| row.get(0),
-        )
-        .map_err(Into::into)
+        [conversation_id],
+        |row| row.get(0),
+    )
 }
 
 /// Atomically replaces the derived chunks for one ready extracted document.
 pub(super) fn refresh_attachment_chunks(
     transaction: &Transaction<'_>,
     attachment_id: &str,
-) -> Result<(), StorageError> {
+) -> rusqlite::Result<()> {
     delete_source_chunks(
         transaction,
         MemoryChunkSourceKind::Attachment,
@@ -305,7 +302,7 @@ pub(super) fn refresh_attachment_chunks(
 fn attachment_source(
     transaction: &Transaction<'_>,
     attachment_id: &str,
-) -> Result<Option<(i64, String)>, StorageError> {
+) -> rusqlite::Result<Option<(i64, String)>> {
     transaction
         .query_row(
             "SELECT attachments.created_at_ms, attachment_extractions.text_content
@@ -318,7 +315,6 @@ fn attachment_source(
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
         )
         .optional()
-        .map_err(Into::into)
 }
 
 impl ConversationStore {
@@ -328,7 +324,7 @@ impl ConversationStore {
         &self,
         source_kind: MemoryChunkSourceKind,
         source_id: &str,
-    ) -> Result<Vec<MemoryChunk>, StorageError> {
+    ) -> Result<Vec<MemoryChunk>, super::StorageError> {
         let connection = self.open()?;
         let mut statement = connection.prepare(
             "SELECT id, chunking_version, ordinal, start_character, end_character, text_content
@@ -353,10 +349,10 @@ impl ConversationStore {
 }
 
 /// Collects bounded source identities before catalog inserts mutate the same transaction.
-fn source_ids(transaction: &Transaction<'_>, sql: &str) -> Result<Vec<String>, StorageError> {
+fn source_ids(transaction: &Transaction<'_>, sql: &str) -> rusqlite::Result<Vec<String>> {
     let mut statement = transaction.prepare(sql)?;
     let rows = statement.query_map([], |row| row.get(0))?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    rows.collect()
 }
 
 /// Inserts one complete replacement set using stable source-local order.
@@ -367,7 +363,7 @@ fn insert_source_chunks(
     profile_id: &str,
     created_at_ms: i64,
     text: &str,
-) -> Result<(), StorageError> {
+) -> rusqlite::Result<()> {
     for chunk in chunks_for_text(source_kind.as_str(), source_id, text) {
         let content_sha256 = format!("{:x}", Sha256::digest(chunk.text.as_bytes()));
         transaction.execute(
@@ -398,7 +394,7 @@ fn delete_source_chunks(
     transaction: &Transaction<'_>,
     source_kind: MemoryChunkSourceKind,
     source_id: &str,
-) -> Result<(), StorageError> {
+) -> rusqlite::Result<()> {
     transaction.execute(
         "DELETE FROM memory_chunks WHERE source_kind = ?1 AND source_id = ?2",
         params![source_kind.as_str(), source_id],

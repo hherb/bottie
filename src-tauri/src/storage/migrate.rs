@@ -11,7 +11,7 @@ use super::{
     memory_chunks_migration::MIGRATION_17,
     memory_exclusion_migration::MIGRATION_19,
     memory_lexical_migration::{MIGRATION_16, MIGRATION_27},
-    memory_semantic_migration::MIGRATION_18,
+    memory_semantic_migration::{MIGRATION_18, MIGRATION_28},
     migrations::{
         MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4, MIGRATION_5, MIGRATION_6, MIGRATION_7,
         MIGRATION_8, MIGRATION_9, MIGRATION_10, MIGRATION_11, MIGRATION_12, MIGRATION_13,
@@ -52,6 +52,7 @@ pub(super) const MIGRATION_NAMES: [&str; CURRENT_SCHEMA_VERSION as usize] = [
     "ordered generated image edit lineage",
     "memory chunk repair and foreign-key indexes",
     "rowid-keyed lexical index maintenance",
+    "arithmetic semantic progress counters",
 ];
 
 /// Returns the exact ledger name for one supported schema version.
@@ -65,25 +66,16 @@ pub(super) fn migration_name(version: i64) -> Result<&'static str, StorageError>
 impl ConversationStore {
     /// Applies each pending migration exactly once and ensures the built-in profile exists.
     pub(super) fn migrate(&self, connection: &mut Connection) -> Result<(), StorageError> {
-        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|error| {
+                StorageError::migration_step("schema version read", sqlite_cause(&error))
+            })?;
         if version > CURRENT_SCHEMA_VERSION {
             return Err(StorageError::internal());
         }
         if version < 1 {
-            let transaction =
-                connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            transaction.execute_batch(MIGRATION_1)?;
-            let now = now_ms()?;
-            transaction.execute(
-                "INSERT INTO schema_migrations (version, name, applied_at_ms) VALUES (1, ?1, ?2)",
-                params![migration_name(1)?, now],
-            )?;
-            transaction.execute(
-                "INSERT INTO profiles (id, name, created_at_ms) VALUES (?1, ?2, ?3)",
-                params![DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME, now],
-            )?;
-            transaction.pragma_update(None, "user_version", 1)?;
-            transaction.commit()?;
+            apply_migration_with_backfill(connection, MIGRATION_1, 1, insert_default_profile)?;
         }
         if version < 2 {
             apply_migration(connection, MIGRATION_2, 2)?;
@@ -168,37 +160,45 @@ impl ConversationStore {
         if version < 27 {
             apply_migration(connection, MIGRATION_27, 27)?;
         }
+        if version < 28 {
+            apply_migration(connection, MIGRATION_28, 28)?;
+        }
         Ok(())
     }
 }
 
 /// Applies one migration's SQL plus a Rust data step, recorded in one immediate transaction,
-/// so a crash leaves either none or all of it. A failed SQLite step logs the version, the step and
-/// a path-free cause (#310), since the user only ever sees the generic `migration_failed`; a data
-/// step logs only its error code.
+/// so a crash leaves either none or all of it. Every failed step logs the version, the step and
+/// a path-free cause (#310, #314), since the user only ever sees the generic `migration_failed`.
 fn apply_migration_with_backfill(
     connection: &mut Connection,
     sql: &str,
     version: i64,
-    backfill: fn(&Transaction<'_>) -> Result<(), StorageError>,
+    backfill: fn(&Transaction<'_>) -> rusqlite::Result<()>,
 ) -> Result<(), StorageError> {
     let failed = |step: &'static str| {
         move |error: rusqlite::Error| {
             StorageError::migration_step(&format!("schema {version} {step}"), sqlite_cause(&error))
         }
     };
+    let not_sqlite = |step: &'static str| {
+        move |error: StorageError| {
+            StorageError::migration_step(&format!("schema {version} {step}"), error.code)
+        }
+    };
+    // These two fail only for a version this build does not know, or a clock set before 1970, so
+    // the step name says it all and the cause is only the error code.
+    let name = migration_name(version).map_err(not_sqlite("ledger name"))?;
+    let applied_at_ms = now_ms().map_err(not_sqlite("clock"))?;
     let transaction = connection
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(failed("begin"))?;
     transaction.execute_batch(sql).map_err(failed("SQL"))?;
-    // The data steps turn SQLite errors into `StorageError` themselves, so only the code is left.
-    backfill(&transaction).map_err(|error| {
-        StorageError::migration_step(&format!("schema {version} data step"), error.code)
-    })?;
+    backfill(&transaction).map_err(failed("data step"))?;
     transaction
         .execute(
             "INSERT INTO schema_migrations (version, name, applied_at_ms) VALUES (?1, ?2, ?3)",
-            params![version, migration_name(version)?, now_ms()?],
+            params![version, name, applied_at_ms],
         )
         .map_err(failed("ledger"))?;
     transaction
@@ -214,4 +214,15 @@ fn apply_migration(
     version: i64,
 ) -> Result<(), StorageError> {
     apply_migration_with_backfill(connection, sql, version, |_| Ok(()))
+}
+
+/// Schema 1's data step: creates the built-in profile every store needs. Its time is SQLite's
+/// reading of the wall clock `now_ms` uses, rounded because `julianday` is a float.
+fn insert_default_profile(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
+    transaction.execute(
+        "INSERT INTO profiles (id, name, created_at_ms)
+         VALUES (?1, ?2, CAST(round((julianday('now') - 2440587.5) * 86400000) AS INTEGER))",
+        params![DEFAULT_PROFILE_ID, DEFAULT_PROFILE_NAME],
+    )?;
+    Ok(())
 }

@@ -344,3 +344,5 @@ fn explicit_reindex_keeps_an_empty_index_ready() {
     assert_eq!(reset.total_chunks, 0);
     assert_eq!(reset.error_code, None);
 }
+
+mod counters;

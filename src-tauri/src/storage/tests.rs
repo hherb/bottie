@@ -84,6 +84,19 @@ fn initializes_ordered_migrations_and_default_local_profile() {
     assert_eq!(status.integrity_check, "ok");
     assert!(status.foreign_keys_enabled);
     assert_eq!(status.journal_mode, "wal");
+
+    // Schema 1 stamps the profile from SQLite's clock and its ledger row from `now_ms`.
+    let apart_ms: i64 = store
+        .open()
+        .expect("store should open")
+        .query_row(
+            "SELECT abs(profiles.created_at_ms - schema_migrations.applied_at_ms)
+             FROM profiles, schema_migrations WHERE schema_migrations.version = 1",
+            [],
+            |row| row.get(0),
+        )
+        .expect("schema 1 times should load");
+    assert!(apart_ms < 60_000, "{apart_ms}");
 }
 
 /// With foreign keys on, deleting a parent row searches every child column that references it.

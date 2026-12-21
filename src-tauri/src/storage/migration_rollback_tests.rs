@@ -146,8 +146,7 @@ fn marker_write_failure_cleans_candidate_and_recovery_before_promotion() {
 #[test]
 fn promotion_failure_restores_the_verified_source() {
     let path = test_database_path();
-    let source = version_one_fixture(&path, "restore-source");
-    drop(source);
+    drop(version_one_fixture(&path, "restore-source"));
 
     let error = ConversationStore::initialize_with_migration_fault(
         path.clone(),
@@ -497,4 +496,5 @@ fn has_candidate_file(database: &std::path::Path) -> bool {
                 .is_some_and(|name| name.starts_with(".bottie-migration-candidate-"))
         })
 }
+mod causes;
 mod recovery_directory;
