@@ -1,14 +1,12 @@
 //! Isolated schema migration, verified source recovery points, and journalled promotion.
 
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    fs,
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
 };
 
 use rusqlite::{Connection, MAIN_DB};
-use serde::{Deserialize, Serialize};
 
 use super::{
     CURRENT_SCHEMA_VERSION, ConversationStore, StorageError,
@@ -20,17 +18,14 @@ use super::{
     },
 };
 
+mod marker;
 mod paths;
 
-use paths::{
-    candidate_file_name, candidate_path, is_strict_leaf, leaf_name, recovery_metadata,
-    recovery_path,
-};
+pub(super) use marker::migration_marker_path;
+use marker::{PromotionMarker, marker_paths, read_marker, remove_marker, write_marker};
+use paths::{candidate_path, leaf_name, recovery_metadata, recovery_path};
 
 const CANDIDATE_PREFIX: &str = ".bottie-migration-candidate";
-const MARKER_FILE: &str = ".bottie-migration-promotion.json";
-const MARKER_TEMP_PREFIX: &str = ".bottie-migration-marker";
-const MARKER_MAX_BYTES: u64 = 4 * 1_024;
 const RECOVERY_DIRECTORY: &str = "migration-backups";
 const RECOVERY_PREFIX: &str = "bottie-migration";
 const REPLACEMENT_PREFIX: &str = ".bottie-migration-replacement";
@@ -72,17 +67,6 @@ enum StoreState {
     Older(i64),
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct PromotionMarker {
-    operation_id: String,
-    source_version: i64,
-    target_version: i64,
-    candidate_file: String,
-    recovery_file: String,
-    phase: String,
-}
-
 #[derive(Debug)]
 struct RecoveryPoint {
     timestamp_ms: i64,
@@ -99,13 +83,6 @@ pub(super) fn prepare_store(live: &Path, fault: MigrationFault) -> Result<(), St
         StoreState::New | StoreState::Current => Ok(()),
         StoreState::Older(source_version) => staged_migration(live, source_version, fault),
     }
-}
-
-/// Returns the fixed marker path so startup corruption classification can reconcile it first.
-pub(super) fn migration_marker_path(live: &Path) -> PathBuf {
-    live.parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join(MARKER_FILE)
 }
 
 /// Classifies the source through read-only SQLite connections and exact ledger validation.
@@ -365,78 +342,6 @@ fn remove_sidecars(database: &Path) {
         sidecar.push(suffix);
         let _ = fs::remove_file(PathBuf::from(sidecar));
     }
-}
-
-/// Writes one bounded marker through a same-directory synced temporary file and rename.
-fn write_marker(live: &Path, marker: &PromotionMarker) -> Result<(), StorageError> {
-    let path = migration_marker_path(live);
-    let temporary = path.with_file_name(format!("{MARKER_TEMP_PREFIX}-{}", uuid::Uuid::new_v4()));
-    let bytes = serde_json::to_vec(marker).map_err(|_| StorageError::migration())?;
-    if bytes.len() as u64 > MARKER_MAX_BYTES {
-        return Err(StorageError::migration());
-    }
-    let result = (|| {
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&temporary)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        fs::rename(&temporary, &path)?;
-        Ok::<(), std::io::Error>(())
-    })();
-    let _ = fs::remove_file(&temporary);
-    result.map_err(|error| StorageError::migration_step("promotion marker", error.kind()))
-}
-
-/// Loads a strict bounded promotion marker without accepting extra fields.
-fn read_marker(path: &Path) -> Result<PromotionMarker, StorageError> {
-    let mut file = File::open(path).map_err(|_| StorageError::migration())?;
-    if file
-        .metadata()
-        .map_err(|_| StorageError::migration())?
-        .len()
-        > MARKER_MAX_BYTES
-    {
-        return Err(StorageError::migration());
-    }
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)
-        .map_err(|_| StorageError::migration())?;
-    serde_json::from_slice(&bytes).map_err(|_| StorageError::migration())
-}
-
-/// Removes the fixed promotion marker after a target or source has validated.
-fn remove_marker(live: &Path) -> Result<(), StorageError> {
-    let marker = migration_marker_path(live);
-    if marker.exists() {
-        fs::remove_file(marker).map_err(|_| StorageError::migration())?;
-    }
-    Ok(())
-}
-
-/// Resolves and validates the two strict managed leaf names inside a marker.
-fn marker_paths(live: &Path, marker: &PromotionMarker) -> Result<(PathBuf, PathBuf), StorageError> {
-    let operation_id =
-        uuid::Uuid::parse_str(&marker.operation_id).map_err(|_| StorageError::migration())?;
-    // A previous build left an older target: finish or roll it back, not lock out for good.
-    if marker.target_version > CURRENT_SCHEMA_VERSION
-        || marker.source_version < 1
-        || marker.source_version >= marker.target_version
-        || marker.phase != "prepared"
-        || !is_strict_leaf(&marker.candidate_file)
-        || !is_strict_leaf(&marker.recovery_file)
-        || marker.candidate_file != candidate_file_name(operation_id)
-        || recovery_metadata(Path::new(&marker.recovery_file))
-            .is_none_or(|(_, id, version)| id != operation_id || version != marker.source_version)
-    {
-        return Err(StorageError::migration());
-    }
-    let parent = live.parent().ok_or_else(StorageError::migration)?;
-    Ok((
-        parent.join(&marker.candidate_file),
-        parent.join(RECOVERY_DIRECTORY).join(&marker.recovery_file),
-    ))
 }
 
 /// Lists only regular files matching the exact managed recovery-point contract.
