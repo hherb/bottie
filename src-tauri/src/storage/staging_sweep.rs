@@ -1,14 +1,16 @@
-//! Removes staging files and directories left behind when the app was killed mid-backup, mid-export or mid-restore.
+//! Removes staging files and directories left behind when the app was killed mid-backup, mid-export, mid-restore or
+//! mid-migration.
 //!
 //! Each staging entry can hold a full copy of the database plus every blob, so a crash would otherwise leak that
-//! space forever. Only entries older than [`STALE_STAGING_AGE`] are removed, so a backup, export or restore that
-//! another process started within that hour keeps its files.
+//! space forever. Only entries older than [`STALE_STAGING_AGE`] are removed, so a backup, export, restore or
+//! migration that another process started within that hour keeps its files.
 //!
 //! Folders the user chose (manual backups, exports) get the narrower [`remove_stale_staging_files`], which only
 //! touches plain files named exactly as Bottie names its staging, so nothing the user put there is deleted.
 //!
 //! `.bottie-attachment-rollback-*` directories are deliberately not swept: a crash between moving the live
 //! attachment root aside and installing the restored one leaves the user's only copy of those files there.
+//! `.bottie-migration-displaced-*` files are not swept either: each is a previous live store.
 
 use std::{
     fs, io,

@@ -10,13 +10,13 @@ use rusqlite::{Connection, MAIN_DB};
 
 use super::{
     CURRENT_SCHEMA_VERSION, ConversationStore, StorageError,
-    backup::{copy_database, remove_database_files_checked},
-    error::{log_step, sqlite_cause},
+    backup::{copy_database, remove_database_files_checked, remove_database_sidecars},
+    error::{log_step, retry_unwritten_lines, sqlite_cause},
     migration_validation::{
         CheckFailed, SourceSnapshot, read_only_connection, schema_is_empty, schema_version,
         source_snapshot, validate_connection, validate_database, validate_source_snapshot,
     },
-    staging_sweep::{remove_stale_staging, stale_staging_cutoff},
+    staging_sweep::{remove_stale_staging_files, stale_staging_cutoff},
 };
 
 mod marker;
@@ -57,6 +57,8 @@ pub(super) enum MigrationFault {
     AfterPromotionMarker,
     /// Treat the installed candidate as a failed live promotion and restore the source.
     DuringLivePromotion,
+    /// Like `DuringLivePromotion`, with a recovery point damaged before the rollback reads it.
+    DuringPromotionRollback,
     /// Stop after target validation but before marker and candidate cleanup.
     AfterLivePromotion,
 }
@@ -94,20 +96,23 @@ pub(super) fn prepare_store(live: &Path, fault: MigrationFault) -> Result<(), St
 ///
 /// Only copies older than an hour go (see `staging_sweep`), so a start still running in another
 /// process keeps its files. Nothing reads a candidate once its start has ended. Displaced files
-/// are never swept: one can be the only copy of the previous store.
+/// are never swept: each is a previous live store, and its recovery point may be gone by now.
 fn sweep_stale_copies(directory: &Path) {
-    let sweep = remove_stale_staging(
-        directory,
-        &[CANDIDATE_PREFIX, REPLACEMENT_PREFIX],
-        stale_staging_cutoff(),
-    );
-    if sweep.failed > 0 {
+    let suffixes = [
+        ".sqlite3",
+        ".sqlite3-journal",
+        ".sqlite3-wal",
+        ".sqlite3-shm",
+    ];
+    let cutoff = stale_staging_cutoff();
+    let failed: usize = [CANDIDATE_PREFIX, REPLACEMENT_PREFIX]
+        .into_iter()
+        .map(|prefix| remove_stale_staging_files(directory, prefix, &suffixes, cutoff).failed)
+        .sum();
+    if failed > 0 {
         log_step(
             "cleanup",
-            format!(
-                "{} stale migration copies could not be removed",
-                sweep.failed
-            ),
+            format!("{failed} stale migration copies could not be checked or removed"),
         );
     }
 }
@@ -118,6 +123,8 @@ fn discard(copy: &Path, what: &str) {
     if !remove_database_files_checked(copy) {
         log_step("cleanup", format!("a {what} file could not be removed"));
     }
+    // Removing the copy may have freed the space the log needed.
+    retry_unwritten_lines();
 }
 
 /// Classifies the source through read-only SQLite connections and exact ledger validation.
@@ -137,6 +144,10 @@ fn classify_store(live: &Path) -> Result<StoreState, StorageError> {
         return Ok(StoreState::New);
     }
     if version > CURRENT_SCHEMA_VERSION {
+        log_step(
+            "store check",
+            format!("schema version {version} is newer than this build's {CURRENT_SCHEMA_VERSION}"),
+        );
         return Err(StorageError::newer_schema());
     }
     validate_connection(&connection, version, version == CURRENT_SCHEMA_VERSION).map_err(failed)?;
@@ -255,6 +266,10 @@ fn staged_migration(
     let promotion_failure = match promoted {
         Err(cause) => Some(cause),
         Ok(()) if fault == MigrationFault::DuringLivePromotion => Some("injected fault".into()),
+        Ok(()) if fault == MigrationFault::DuringPromotionRollback => {
+            let _ = fs::write(&recovery, b"damaged");
+            Some("injected fault".into())
+        }
         Ok(()) => None,
     };
     if let Some(cause) = promotion_failure {
@@ -312,15 +327,20 @@ pub(super) fn reconcile_promotion(live: &Path) -> Result<(), StorageError> {
     if !marker_path.exists() {
         return Ok(());
     }
-    let marker = read_marker(&marker_path)?;
-    let (candidate, recovery) = marker_paths(live, &marker)?;
+    // Both log why they fail. The live store has not been checked yet, so do not say it was kept.
+    let marker = read_marker(&marker_path).map_err(|_| StorageError::migration_unfinished())?;
+    let (candidate, recovery) =
+        marker_paths(live, &marker).map_err(|_| StorageError::migration_unfinished())?;
     let Err(unfinished) = validate_database(live, marker.target_version, true) else {
         return finish_promotion(live, &candidate);
     };
     // The live store is not a valid target and may be half promoted, so from here a failure
     // must not say the data was kept.
-    validate_database(&recovery, marker.source_version, false)
-        .map_err(|failed| StorageError::migration_not_put_back("recovery point check", failed))?;
+    log_step("interrupted promotion", unfinished);
+    validate_database(&recovery, marker.source_version, false).map_err(|failed| {
+        log_step("recovery point check", failed);
+        StorageError::migration_unfinished()
+    })?;
     restored_and_checked(&recovery, live, || {
         validate_database(live, marker.source_version, false)
     })
@@ -328,10 +348,7 @@ pub(super) fn reconcile_promotion(live: &Path) -> Result<(), StorageError> {
     discard(&candidate, "candidate");
     remove_marker(live)?;
     // The source is back, but this start still fails; the next one retries the upgrade.
-    Err(StorageError::migration_step(
-        "interrupted promotion",
-        unfinished,
-    ))
+    Err(StorageError::migration())
 }
 
 /// Removes only the exact candidate and marker, then keeps two strict recovery points.
@@ -372,7 +389,11 @@ fn replace_database(source: &Path, destination: &Path) -> Result<(), String> {
         discard(&replacement, "replacement");
         return Err(format!("copy: {}", sqlite_cause(&error)));
     }
-    remove_sidecars(destination);
+    // SQLite would replay a leftover WAL into the database installed beside it (#279).
+    if !remove_database_sidecars(destination) {
+        discard(&replacement, "replacement");
+        return Err("sidecars: could not be removed".into());
+    }
     let displaced_live = destination.exists();
     if displaced_live && let Err(error) = fs::rename(destination, &displaced) {
         discard(&replacement, "replacement");
@@ -393,15 +414,6 @@ fn replace_database(source: &Path, destination: &Path) -> Result<(), String> {
     }
     discard(&displaced, "displaced store");
     Ok(())
-}
-
-/// Removes only the WAL and shared-memory files associated with one exact database.
-fn remove_sidecars(database: &Path) {
-    for suffix in ["-wal", "-shm"] {
-        let mut sidecar = database.as_os_str().to_os_string();
-        sidecar.push(suffix);
-        let _ = fs::remove_file(PathBuf::from(sidecar));
-    }
 }
 
 /// Lists only regular files matching the exact managed recovery-point contract.

@@ -5,7 +5,7 @@ use std::fs;
 
 use super::{
     super::{ConversationStore, tests::test_database_path},
-    conversation_exists, database_version, has_candidate_file, version_one_fixture,
+    conversation_exists, database_version, has_staging_copy, version_one_fixture,
 };
 
 #[test]
@@ -22,5 +22,5 @@ fn recovery_directory_failure_removes_the_migrated_candidate() {
     assert_eq!(error.code, "migration_failed");
     assert_eq!(database_version(&path), 1);
     assert!(conversation_exists(&path, "recovery-directory-source"));
-    assert!(!has_candidate_file(&path));
+    assert!(!has_staging_copy(&path));
 }

@@ -461,7 +461,7 @@ pub(super) fn remove_database_files_checked(path: &Path) -> bool {
 }
 
 /// Removes only SQLite WAL/shared-memory sidecars for one exact database path, returning whether both are gone.
-fn remove_database_sidecars(path: &Path) -> bool {
+pub(super) fn remove_database_sidecars(path: &Path) -> bool {
     let mut all_removed = true;
     for suffix in ["-wal", "-shm"] {
         let mut sidecar = path.as_os_str().to_os_string();

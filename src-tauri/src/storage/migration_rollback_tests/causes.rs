@@ -14,7 +14,7 @@ use super::{
         migration_validation::source_snapshot,
         tests::test_database_path,
     },
-    conversation_exists, database_version, has_candidate_file, version_one_fixture,
+    conversation_exists, database_version, has_staging_copy, version_one_fixture,
 };
 
 const NOT_A_DATABASE: &str = "Error code 26: file is not a database";
@@ -24,11 +24,28 @@ fn logged() -> Vec<String> {
     LOGGED_STEPS.take()
 }
 
+/// What the user is told when the update left the conversations as they were.
+const KEPT: &str = "Any existing conversations were kept.";
+/// What the user is told when the previous data could not be put back (#316).
+const NOT_PUT_BACK: &str = "could not put your previous data back";
+/// What the user is told when an unfinished update can be neither finished nor undone.
+const UNFINISHED: &str = "could not safely finish or undo it";
+
 /// Starts a version-one store through `fault` and returns what the failed start logged.
 fn failed_start(path: &std::path::Path, fault: MigrationFault) -> Vec<String> {
+    failed_start_saying(path, fault, KEPT)
+}
+
+/// Like `failed_start`, for a start whose message to the user must contain `message`.
+fn failed_start_saying(
+    path: &std::path::Path,
+    fault: MigrationFault,
+    message: &str,
+) -> Vec<String> {
     let error = ConversationStore::initialize_with_migration_fault(path.to_path_buf(), fault)
         .expect_err("the start should fail");
     assert_eq!(error.code, "migration_failed");
+    assert!(error.message.contains(message), "{}", error.message);
     logged()
 }
 
@@ -74,8 +91,21 @@ fn a_failed_promotion_logs_its_cause_and_removes_the_candidate() {
         failed_start(&path, MigrationFault::DuringLivePromotion),
         ["live promotion: injected fault"]
     );
-    assert!(!has_candidate_file(&path));
+    assert!(!has_staging_copy(&path));
     assert!(!migration_marker_path(&path).exists());
+}
+
+#[test]
+fn a_promotion_whose_rollback_fails_logs_both_and_warns_the_user() {
+    let path = test_database_path();
+    drop(version_one_fixture(&path, "unrecoverable-source"));
+
+    let logged = failed_start_saying(&path, MigrationFault::DuringPromotionRollback, NOT_PUT_BACK);
+
+    assert_eq!(logged.len(), 2, "{logged:?}");
+    assert_eq!(logged[0], "live promotion: injected fault");
+    assert!(logged[1].starts_with("promotion rollback: "), "{logged:?}");
+    assert!(migration_marker_path(&path).exists());
 }
 
 #[test]
@@ -118,6 +148,8 @@ fn a_restart_after_an_interrupted_promotion_logs_what_it_found() {
     assert_eq!(database_version(&path), 1);
     assert!(conversation_exists(&path, "interrupted-source"));
     assert!(!migration_marker_path(&path).exists());
+    // The damaged file went aside and the replacement took its place; neither copy may stay.
+    assert!(!has_staging_copy(&path));
 }
 
 #[test]
@@ -135,11 +167,13 @@ fn a_restart_that_cannot_roll_back_logs_why_and_keeps_the_marker() {
         .expect("recovery point should be damaged");
     }
 
+    // The recovery point is the copy that failed, so the message must not offer it.
     assert_eq!(
-        failed_start(&path, MigrationFault::None),
-        [format!(
-            "recovery point check: quick_check: {NOT_A_DATABASE}"
-        )]
+        failed_start_saying(&path, MigrationFault::None, UNFINISHED),
+        [
+            format!("interrupted promotion: quick_check: {NOT_A_DATABASE}"),
+            format!("recovery point check: quick_check: {NOT_A_DATABASE}"),
+        ]
     );
     assert!(migration_marker_path(&path).exists());
 }
@@ -172,7 +206,10 @@ fn a_marker_that_cannot_be_read_logs_why() {
         drop(version_one_fixture(&path, "marker-source"));
         fs::write(migration_marker_path(&path), bytes).expect("marker should write");
 
-        assert_eq!(failed_start(&path, MigrationFault::None), [line]);
+        assert_eq!(
+            failed_start_saying(&path, MigrationFault::None, UNFINISHED),
+            [line]
+        );
     }
 }
 
@@ -209,13 +246,22 @@ fn a_marker_that_breaks_its_contract_logs_the_broken_rule() {
             uuid::Uuid::nil().to_string().into(),
             "promotion marker: candidate name does not match the operation",
         ),
+        // Another operation's recovery point holds other data: it must never be restored.
+        (
+            "recoveryFile",
+            format!("bottie-migration-1-{}-v1.sqlite3", uuid::Uuid::nil()).into(),
+            "promotion marker: recovery name does not match the operation",
+        ),
     ] {
         let path = test_database_path();
         drop(version_one_fixture(&path, "contract-source"));
         failed_start(&path, MigrationFault::AfterPromotionMarker);
         set_marker_field(&path, field, value);
 
-        assert_eq!(failed_start(&path, MigrationFault::None), [line]);
+        assert_eq!(
+            failed_start_saying(&path, MigrationFault::None, UNFINISHED),
+            [line]
+        );
     }
 }
 
@@ -232,7 +278,7 @@ fn a_source_table_that_cannot_be_read_logs_the_snapshot_step() {
         failed_start(&path, MigrationFault::None),
         ["source snapshot: source rows: Error code 1: SQL logic error"]
     );
-    assert!(!has_candidate_file(&path));
+    assert!(!has_staging_copy(&path));
 }
 
 #[test]
@@ -251,6 +297,7 @@ fn the_candidate_and_safety_copy_checks_log_their_step() {
         drop(version_one_fixture(&path, "check-source"));
 
         assert_eq!(failed_start(&path, fault), [line]);
+        assert!(!has_staging_copy(&path));
     }
 }
 

@@ -74,6 +74,7 @@ mod runs;
 mod search;
 mod selection;
 mod staging_sweep;
+mod startup;
 pub(crate) use staging_sweep::staging_cleanup_warning;
 mod tool_approval_migration;
 mod tool_approvals;
@@ -146,34 +147,6 @@ pub(crate) struct ConversationStore {
 }
 
 impl ConversationStore {
-    /// Creates the application directory, applies migrations, and verifies integrity.
-    pub(crate) fn initialize(path: PathBuf) -> Result<Self, StorageError> {
-        Self::initialize_with_migration_fault(path, migration_rollback::MigrationFault::None)
-    }
-
-    /// Initializes through the deterministic staged-migration fault boundary used by path-backed tests.
-    fn initialize_with_migration_fault(
-        path: PathBuf,
-        fault: migration_rollback::MigrationFault,
-    ) -> Result<Self, StorageError> {
-        memory_semantic::register_sqlite_vec()?;
-        migration_rollback::prepare_store(&path, fault)?;
-        let store = Self {
-            path,
-            recovery_required: Arc::new(AtomicBool::new(false)),
-        };
-        let mut connection = store.open()?;
-        store.migrate(&mut connection)?;
-        memory_semantic::validate_semantic_contract(&connection)?;
-        if store.integrity_check(&connection)? != "ok" {
-            return Err(StorageError::internal());
-        }
-        drop(connection);
-        store.recover_interrupted_runs()?;
-        store.recover_interrupted_generated_images()?;
-        Ok(store)
-    }
-
     /// Creates a conversation and its main branch in one immediate transaction.
     pub(crate) fn create_conversation(
         &self,
@@ -350,13 +323,6 @@ impl ConversationStore {
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "synchronous", "NORMAL")?;
         Ok(connection)
-    }
-
-    /// Runs SQLite's bounded quick integrity check.
-    fn integrity_check(&self, connection: &Connection) -> Result<String, StorageError> {
-        connection
-            .pragma_query_value(None, "quick_check", |row| row.get(0))
-            .map_err(Into::into)
     }
 }
 

@@ -140,7 +140,7 @@ fn marker_write_failure_cleans_candidate_and_recovery_before_promotion() {
             .is_empty()
     );
     assert!(!migration_marker_path(&path).exists());
-    assert!(!has_candidate_file(&path));
+    assert!(!has_staging_copy(&path));
 }
 
 #[test]
@@ -483,18 +483,15 @@ fn conversation_exists(path: &std::path::Path, conversation_id: &str) -> bool {
         .expect("conversation identity should load")
 }
 
-/// Returns whether the database parent still contains a strict candidate artifact.
-fn has_candidate_file(database: &std::path::Path) -> bool {
+/// Returns whether the database parent still contains a candidate, replacement or displaced copy.
+fn has_staging_copy(database: &std::path::Path) -> bool {
     fs::read_dir(database.parent().expect("database should have a parent"))
         .expect("database parent should list")
         .filter_map(Result::ok)
-        .any(|entry| {
-            entry
-                .file_name()
-                .to_str()
-                .is_some_and(|name| name.starts_with(".bottie-migration-candidate-"))
-        })
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .any(|name| name.starts_with(".bottie-migration-") && name.contains(".sqlite3"))
 }
 mod causes;
 mod cleanup;
 mod recovery_directory;
+mod startup;

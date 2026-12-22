@@ -1,21 +1,14 @@
 //! Stable path- and database-redacted storage errors.
 
-use std::{
-    fs::{self, OpenOptions},
-    io::Write,
-    path::{Path, PathBuf},
-    sync::OnceLock,
-};
-
 use serde::Serialize;
 
-/// Name of the failure log, kept beside the store in Bottie's data folder.
-const FAILURE_LOG_FILE: &str = "storage-failures.log";
-/// Largest failure log kept. A failed start adds a few lines of about 100 bytes each.
-const FAILURE_LOG_MAX_BYTES: u64 = 64 * 1_024;
+mod failure_log;
 
-/// The file `log_step` appends to, named once by `log_failures_beside`.
-static FAILURE_LOG: OnceLock<PathBuf> = OnceLock::new();
+#[cfg(test)]
+pub(super) use failure_log::LOGGED_STEPS;
+#[cfg(not(test))]
+pub(super) use failure_log::log_failures_beside;
+pub(super) use failure_log::{log_step, retry_unwritten_lines};
 
 /// Stable storage failure returned across the native command boundary.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -79,6 +72,26 @@ impl StorageError {
             message: "Bottie could not safely update its local conversation store, and could not put your previous data back. \
                       A copy from before the update is in the migration-backups folder of Bottie's data folder; do not delete it."
                 .into(),
+        }
+    }
+
+    /// An interrupted update that this start can neither finish nor undo, because its marker cannot
+    /// be read or its recovery point is bad. The caller has logged why. Nothing was changed, but
+    /// the live store may be half promoted and the copy may be damaged, so promise neither (#316).
+    pub(super) fn migration_unfinished() -> Self {
+        Self {
+            code: "migration_failed",
+            message: "Bottie found an unfinished update of its local conversation store and could not safely finish or undo it. \
+                      Nothing was changed; do not delete anything in Bottie's data folder."
+                .into(),
+        }
+    }
+
+    /// Logs which start step returned this error, by its code, and passes the error on (#316).
+    pub(super) fn during(step: &'static str) -> impl Fn(Self) -> Self {
+        move |error| {
+            log_step(step, error.code);
+            error
         }
     }
 
@@ -303,51 +316,6 @@ impl From<rusqlite::Error> for StorageError {
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    /// Every "step: cause" `log_step` logged on this test's thread, so tests can pin them.
-    pub(super) static LOGGED_STEPS: std::cell::RefCell<Vec<String>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Logs one failed step of opening, updating or cleaning up the store, as "step: cause".
-///
-/// The user only ever sees a generic message, so this line is what tells a full disk from a
-/// damaged file. It goes to stderr and, once `log_failures_beside` has named it, to the failure
-/// log: a release build started from the Finder or the Start menu shows no stderr (#316).
-/// Neither part may contain a path or stored data.
-pub(super) fn log_step(step: &str, cause: impl std::fmt::Display) {
-    let line = format!("{step}: {cause}");
-    eprintln!("[bottie] conversation store: {line}");
-    if let Some(path) = FAILURE_LOG.get() {
-        append_failure_line(path, &line);
-    }
-    #[cfg(test)]
-    LOGGED_STEPS.with_borrow_mut(|steps| steps.push(line));
-}
-
-/// Keeps every later `log_step` line in `storage-failures.log` beside the store at `store`.
-/// Call it once, before the store is opened; only the first call names the file.
-pub(super) fn log_failures_beside(store: &Path) {
-    let _ = FAILURE_LOG.set(store.with_file_name(FAILURE_LOG_FILE));
-}
-
-/// Appends one line to the failure log, with the UTC time it was written.
-fn append_failure_line(path: &Path, line: &str) {
-    // shortcut: a log past the size limit starts over and loses its older lines; rotate into a
-    // second file if that history is ever needed.
-    if fs::metadata(path).is_ok_and(|metadata| metadata.len() > FAILURE_LOG_MAX_BYTES) {
-        let _ = fs::remove_file(path);
-    }
-    let written_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    // A failed write has nowhere to be reported: stderr already has the line.
-    let _ = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .and_then(|mut file| writeln!(file, "{written_at} {line}"));
-}
-
 impl From<std::io::Error> for StorageError {
     fn from(_: std::io::Error) -> Self {
         Self::internal()
@@ -406,57 +374,5 @@ mod tests {
             sqlite_cause(&wrong_type),
             "not a SQLite failure: InvalidColumnType"
         );
-    }
-
-    #[test]
-    fn the_failure_log_keeps_timestamped_lines_and_starts_over_when_too_large() {
-        let directory = std::env::temp_dir().join(format!("bottie-log-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&directory).expect("test directory should create");
-        let log = directory.join(FAILURE_LOG_FILE);
-
-        append_failure_line(&log, "safety copy: Error code 13: database or disk is full");
-        append_failure_line(&log, "store check: quick_check found damage");
-
-        let text = fs::read_to_string(&log).expect("log should read");
-        let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), 2, "{text}");
-        // An RFC 3339 UTC time, a space, then the line: "2026-12-21T09:30:00Z step: cause".
-        assert_eq!(&lines[0][19..21], "Z ", "{text}");
-        assert!(
-            lines[0].ends_with(" safety copy: Error code 13: database or disk is full"),
-            "{text}"
-        );
-        assert!(
-            lines[1].ends_with(" store check: quick_check found damage"),
-            "{text}"
-        );
-
-        fs::write(&log, vec![b'x'; FAILURE_LOG_MAX_BYTES as usize + 1]).expect("log should grow");
-        append_failure_line(&log, "after the limit");
-        let text = fs::read_to_string(&log).expect("log should read");
-        assert_eq!(
-            text.lines().count(),
-            1,
-            "the oversized log should start over"
-        );
-        assert!(text.ends_with(" after the limit\n"), "{text}");
-    }
-
-    #[test]
-    fn a_logged_step_reaches_the_named_failure_log() {
-        // Nothing else names the file in a test process (`initialize_for_app` skips it), so this
-        // call always does. Other tests' lines land in the same file, hence `contains` below.
-        let directory = std::env::temp_dir().join(format!("bottie-log-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&directory).expect("test directory should create");
-        log_failures_beside(&directory.join("bottie.sqlite3"));
-        let log = FAILURE_LOG.get().expect("a failure log should be named");
-        assert!(log.ends_with(FAILURE_LOG_FILE));
-        let probe = format!("wiring probe {}", uuid::Uuid::new_v4());
-
-        let error = StorageError::migration_step(&probe, "cause");
-
-        assert_eq!(error.code, "migration_failed");
-        let text = fs::read_to_string(log).expect("log should read");
-        assert!(text.contains(&format!(" {probe}: cause\n")), "{text}");
     }
 }

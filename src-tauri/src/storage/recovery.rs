@@ -9,7 +9,6 @@ use std::{
     },
 };
 
-use rusqlite::{Connection, ErrorCode, OpenFlags};
 use serde::Serialize;
 
 use super::{
@@ -27,6 +26,10 @@ use super::{
         write_recovery_marker,
     },
 };
+
+mod corruption;
+
+use corruption::existing_store_is_corrupt;
 
 const DAMAGED_STORE_DIRECTORY_PREFIX: &str = "bottie-damaged-data";
 const RECOVERY_REPLACEMENT_PREFIX: &str = ".bottie-recovery-replacement";
@@ -75,7 +78,8 @@ impl ConversationStore {
         // Not in tests: the file is named once per process, so every test would log into one test's folder.
         #[cfg(not(test))]
         super::error::log_failures_beside(&path);
-        super::memory_semantic::register_sqlite_vec()?;
+        super::memory_semantic::register_sqlite_vec()
+            .map_err(StorageError::during("sqlite-vec"))?;
         super::migration_rollback::reconcile_promotion(&path)?;
         // The marker is checked first: after a failed put-back the live path may be empty, and opening it
         // normally would create a fresh empty store.
@@ -92,7 +96,9 @@ impl ConversationStore {
             });
         }
         let store = Self::initialize(path)?;
-        store.apply_conversation_retention()?;
+        store
+            .apply_conversation_retention()
+            .map_err(StorageError::during("retention"))?;
         Ok(StorageStartup {
             store,
             recovery_required: false,
@@ -360,37 +366,6 @@ impl Drop for PauseIfUnwinding<'_> {
             self.store.require_recovery();
         }
     }
-}
-
-/// Checks an existing database without mutating it and classifies only SQLite corruption failures.
-fn existing_store_is_corrupt(path: &Path) -> Result<bool, StorageError> {
-    if !path.exists() || fs::metadata(path)?.len() == 0 {
-        return Ok(false);
-    }
-    let connection = match Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY) {
-        Ok(connection) => connection,
-        Err(error) if is_corruption_error(&error) => return Ok(true),
-        Err(_) => return Err(StorageError::internal()),
-    };
-    match connection.pragma_query_value::<String, _>(None, "quick_check", |row| row.get(0)) {
-        Ok(result) => Ok(result != "ok"),
-        Err(error) if is_corruption_error(&error) => Ok(true),
-        Err(_) => Err(StorageError::internal()),
-    }
-}
-
-/// Returns whether SQLite explicitly classified an operation as corruption or a non-database file.
-fn is_corruption_error(error: &rusqlite::Error) -> bool {
-    matches!(
-        error,
-        rusqlite::Error::SqliteFailure(
-            rusqlite::ffi::Error {
-                code: ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase,
-                ..
-            },
-            _
-        )
-    )
 }
 
 /// Chooses a unique same-directory replacement so installation can use one filesystem rename.

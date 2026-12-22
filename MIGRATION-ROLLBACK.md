@@ -22,7 +22,7 @@ newer schema, and it does not introduce reverse SQL migrations.
   staging database, validate it, and retain a safety copy or damaged bundle before replacement.
 - Attachment processing, semantic indexing, automatic backup rotation, retention, and attachment garbage collection
   begin only after healthy store initialization. They must remain outside the migration transaction.
-- The live schema is version 21. SQLite, attachment paths, hashes, SQL, migration detail, and backup filenames remain
+- The live schema is version 28. SQLite, attachment paths, hashes, SQL, migration detail, and backup filenames remain
   native-only.
 
 ## Decisions
@@ -126,22 +126,30 @@ restore, and after successful restore but before cleanup deterministic.
 Once a migrated live store validates, ordinary initialization performs interrupted-run recovery and then retains the
 established startup order: retention, attachment garbage collection, worker start/wake, and automatic backup rotation.
 A path-free diagnostic may report source and target schema versions and whether interrupted promotion reconciliation
-completed; it must not report filenames, paths, SQL, row values, or migration error detail.
+completed; it must not report filenames, paths, SQL, or row values. Migration error detail goes only to the failure log
+described below, never to the WebView.
 
 No Tauri command or WebView migration API is required for the first implementation. A failed migration blocks normal
 startup because the current binary cannot safely use the older schema, but the original data remains recoverable.
 
 Every failed step also logs one path-free `step: cause` line, for example
 `safety copy: Error code 13: database or disk is full`. The cause is SQLite's code and fixed text, an `io::ErrorKind`,
-or the name of the check that failed; it never holds a filename, path, SQL or row value. The line goes to stderr and
-to `storage-failures.log` beside the store, because a release build started from the Finder or the Start menu shows no
-stderr. The log starts over once it passes 64 KiB. Read it first when a user reports a store that will not update.
+the check that failed with any schema version or row count it found, or fixed text; it never holds a path, SQL or user
+data. The line goes to stderr and to `storage-failures.log` beside the store, because a release build started from the
+Finder or the Start menu shows no stderr. The log starts over once it passes 64 KiB. Read it first when a user reports
+a store that will not open or update. The start steps around the migration log there too, from the first corruption
+check to retention. So do a backup restore and a guided recovery, which open a staging copy: a `store check` line from
+those is about the backup, not the live store.
 
 Clean-up failures are logged the same way but do not fail a start whose store is valid: a candidate that cannot be
-removed, or an old recovery point that cannot be pruned. Candidate and replacement copies older than an hour are
-removed at the next start, so repeated failed starts do not each leave a full copy of the store. A
-`.bottie-migration-displaced-*` file is never removed automatically: it can be the only copy of the previous store.
+removed, or an old recovery point that cannot be pruned. A promotion marker that cannot be removed still does. A start
+that reaches the store preflight removes candidate and replacement copies older than an hour, matched by their exact
+managed names. A `.bottie-migration-displaced-*` file is removed only once the file that replaces it is in place; one
+that a failure leaves behind is a previous live store and is never swept.
+
 When an update fails and the previous data cannot be put back, the error says so and points at `migration-backups`.
+When an interrupted update can be neither finished nor undone, because its marker cannot be read or its recovery point
+is bad, the error says that and asks the user not to delete anything. Neither text reaches the user until #317 is fixed.
 
 ## Implementation slices
 

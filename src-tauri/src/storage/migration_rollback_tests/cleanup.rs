@@ -12,9 +12,10 @@ use super::{
             rollback_failed_promotion,
         },
         migration_validation::source_snapshot,
+        staging_sweep::tests::aged_file,
         tests::test_database_path,
     },
-    conversation_exists, database_version, version_one_fixture,
+    conversation_exists, database_version, has_staging_copy, version_one_fixture,
 };
 
 /// What the user is told when the previous data could not be put back (#316).
@@ -51,6 +52,45 @@ fn a_rollback_that_cannot_restore_logs_both_attempts_and_warns_the_user() {
     );
     assert!(error.message.contains(NOT_PUT_BACK), "{}", error.message);
     assert!(candidate.exists());
+    // The half-made replacement is gone, and the live store was not touched.
+    assert!(!has_staging_copy(&path));
+    assert!(conversation_exists(&path, "unrestorable-source"));
+}
+
+/// SQLite would replay a leftover WAL into the database installed beside it (#279).
+#[test]
+fn a_wal_that_cannot_be_removed_stops_the_replacement() {
+    let path = test_database_path();
+    let recovery = path.with_file_name("recovery.sqlite3");
+    drop(version_one_fixture(&path, "wal-source"));
+    let snapshot = source_snapshot(&path).expect("source snapshot should read");
+    fs::copy(&path, &recovery).expect("recovery point should copy");
+    fs::write(&path, b"damaged during promotion").expect("live store should be damaged");
+    // A folder where the WAL belongs cannot be removed as a file.
+    let wal = path.with_file_name(format!(
+        "{}-wal",
+        path.file_name()
+            .expect("store should have a name")
+            .display()
+    ));
+    let _ = fs::remove_file(&wal);
+    fs::create_dir(&wal).expect("blocker should create");
+    LOGGED_STEPS.take();
+
+    rollback_failed_promotion(&path, &path.with_file_name("none"), &recovery, 1, &snapshot)
+        .expect_err("a leftover WAL should stop the rollback");
+
+    let logged = LOGGED_STEPS.take();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert!(
+        logged[0].ends_with("; replacement sidecars: could not be removed"),
+        "{logged:?}"
+    );
+    assert_eq!(
+        fs::read(&path).expect("live file should stay"),
+        b"damaged during promotion"
+    );
+    assert!(!has_staging_copy(&path));
 }
 
 #[test]
@@ -80,16 +120,7 @@ fn candidates_left_by_earlier_failed_starts_are_removed_once_stale() {
     drop(version_one_fixture(&path, "sweep-source"));
     let leftover = |name: &str, age_seconds: u64| {
         let file_path = path.with_file_name(name);
-        fs::write(&file_path, b"a full copy of the store").expect("leftover should write");
-        fs::File::options()
-            .write(true)
-            .open(&file_path)
-            .and_then(|file| {
-                file.set_modified(
-                    std::time::SystemTime::now() - std::time::Duration::from_secs(age_seconds),
-                )
-            })
-            .expect("leftover age should set");
+        aged_file(&file_path, std::time::Duration::from_secs(age_seconds));
         file_path
     };
     let id = uuid::Uuid::new_v4();
@@ -112,11 +143,13 @@ fn candidates_left_by_earlier_failed_starts_are_removed_once_stale() {
         ),
         60,
     );
+    // Not a name Bottie writes, so not Bottie's to remove.
+    let lookalike = leftover(".bottie-migration-candidate-notes.txt", 7_200);
 
     ConversationStore::initialize(path.clone()).expect("the upgrade should succeed");
 
     assert!(!stale.exists() && !stale_wal.exists() && !stale_replacement.exists());
-    assert!(displaced.exists() && young.exists());
+    assert!(displaced.exists() && young.exists() && lookalike.exists());
     assert_eq!(database_version(&path), CURRENT_SCHEMA_VERSION);
 }
 
@@ -131,6 +164,7 @@ fn a_data_directory_that_cannot_be_created_logs_its_cause() {
     let logged = LOGGED_STEPS.take();
     assert_eq!(logged.len(), 1, "{logged:?}");
     assert!(logged[0].starts_with("data directory: "), "{logged:?}");
+    assert!(!logged[0].contains("not-a-directory"), "{logged:?}");
 }
 
 /// Makes a directory read-only, or writable again, so removing or creating files in it fails.
@@ -179,6 +213,38 @@ fn a_start_that_cannot_prune_old_recovery_points_succeeds_and_logs_it() {
     );
 }
 
+/// A folder that takes no new files: the stale copy stays and the candidate cannot be made.
+#[cfg(unix)]
+#[test]
+fn a_read_only_data_folder_logs_the_sweep_and_the_candidate_copy() {
+    let path = test_database_path();
+    // Held open, so the store's WAL files exist and it can still be read.
+    let _source = version_one_fixture(&path, "read-only-source");
+    let stale = path.with_file_name(format!(
+        ".bottie-migration-candidate-{}.sqlite3",
+        uuid::Uuid::new_v4()
+    ));
+    aged_file(&stale, std::time::Duration::from_secs(7_200));
+    let data_directory = path.parent().expect("store should have a parent");
+    set_read_only(data_directory, true);
+    LOGGED_STEPS.take();
+
+    let started = ConversationStore::initialize(path.clone());
+
+    set_read_only(data_directory, false);
+    assert_eq!(
+        started.expect_err("the start should fail").code,
+        "migration_failed"
+    );
+    assert_eq!(
+        LOGGED_STEPS.take(),
+        [
+            "cleanup: 1 stale migration copies could not be checked or removed",
+            "candidate copy: Error code 14: unable to open database file"
+        ]
+    );
+}
+
 /// The live file is damaged and its folder is read-only, so neither the online restore nor the
 /// copy-and-rename can put the source back.
 #[cfg(unix)]
@@ -199,12 +265,21 @@ fn a_restart_that_cannot_put_the_source_back_logs_why_and_warns_the_user() {
     assert_eq!(error.code, "migration_failed");
     assert!(error.message.contains(NOT_PUT_BACK), "{}", error.message);
     let logged = LOGGED_STEPS.take();
-    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert_eq!(logged.len(), 2, "{logged:?}");
     assert!(
-        logged[0].starts_with("startup rollback: restore into the live file: online restore: "),
+        logged[0].starts_with("interrupted promotion: "),
         "{logged:?}"
     );
-    assert!(logged[0].contains("; replacement copy: "), "{logged:?}");
+    assert!(
+        logged[1].starts_with("startup rollback: restore into the live file: online restore: "),
+        "{logged:?}"
+    );
+    assert!(logged[1].contains("; replacement copy: "), "{logged:?}");
+    let folder = data_directory.display().to_string();
+    assert!(
+        logged.iter().all(|line| !line.contains(&folder)),
+        "{logged:?}"
+    );
     assert!(migration_marker_path(&path).exists());
     assert!(conversation_exists(
         &recovery_point(&path),
