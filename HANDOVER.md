@@ -47,10 +47,11 @@ Last verified: 2026-12-24 (branch `fix/issues-321-323-319-restore-staging`).
 
 - #321: a restore or guided recovery updates its copy of the backup in one private `.bottie-restore-staging-<uuid>`
   folder (`restore_staging.rs`), with its own marker, lock and recovery points. Before, a recovery killed during that
-  update replaced the damaged store it had promised to keep, and each restore of an older backup
-  counted in the rotation of the live store's own recovery points. Tests stand in for the kill with `Fault::KillStagingMigration`. The start-up sweep also removes the
-  `.bottie-recovery-*` staging that earlier builds left and never swept. Not covered: a marker that an earlier build
-  left when it was killed at that moment is still taken for the live store's, once, by the first start of this build.
+  update replaced the damaged store it had promised to keep, and each restore of an older backup counted in the
+  rotation of the live store's own recovery points. Tests stand in for the kill with `Fault::KillStagingMigration`.
+  The start-up sweep also removes the `.bottie-recovery-*` staging that earlier builds left and never swept. Not
+  covered: a marker that an earlier build left when it was killed at that moment is still taken for the live store's,
+  once, by the first start of this build.
 - #323: `backup_to` fails, and keeps the earlier file, when that file's WAL cannot be removed.
 - #319: `StorageError` carries a path-free cause that only the failure log sees (`because`, `during`, `log_text`). The
   start steps after the preflight, a restore (`restore:`) and a guided recovery (`guided recovery:`) log it, and so
