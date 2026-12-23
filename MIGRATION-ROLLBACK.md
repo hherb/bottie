@@ -102,7 +102,8 @@ copy, and cannot push out an older schema's last one.
 A restore or guided recovery migrates its copy of the backup in a private `.bottie-restore-staging-<uuid>` folder
 beside the live store. The copy has its own marker, lock and recovery points there, so a kill during that migration
 leaves nothing that the next start could take for an update of the live store (#321). The folder is removed when the
-restore ends; a later start removes one that a kill left, once it is an hour old.
+restore ends. One that a kill left is removed, once it is an hour old, by a later start that is not paused for
+recovery.
 
 The copy must reopen read-only with `quick_check = ok`, its original `user_version`, coherent ledger, and source-data
 row invariants before promotion can begin. Failure to create or verify it leaves the live database untouched.
@@ -164,8 +165,8 @@ data. The line goes to stderr and to `storage-failures.log` beside the store, be
 Finder or the Start menu shows no stderr. The log starts over once it passes 64 KiB. Read it first when a user reports
 a store that will not open or update. The start steps around the migration log there too, from the first corruption
 check to retention. So do a backup restore (`restore:`) and a guided recovery (`guided recovery:`), with the step that
-failed and any put-back or clean-up that failed after it. Both open a staging copy: a `store check` line from those is
-about the backup, not the live store.
+failed and any put-back or clean-up that failed after it. Both open a staging copy, so a `store check` line from those
+is about the backup, not the live store, unless `guided recovery: open the installed store` follows it.
 
 Clean-up failures are logged the same way but do not fail a start whose store is valid: a candidate that cannot be
 removed, or an old recovery point that cannot be pruned. A promotion marker that cannot be removed still does. A start

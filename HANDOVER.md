@@ -25,6 +25,12 @@ Last verified: 2026-12-24 (branch `fix/issues-321-323-319-restore-staging`).
    not stop an older Bottie that already has the store open. Closing that needs a lock held while the app runs, and a
    way to tell the user why a second Bottie does not start.
 
+   Filed by the review of PR #324, all older than it: #325 (restore messages that blame the backup for a full disk, or
+   promise a safety copy that was not made), #326 (causes that guided recovery still drops) and #327 (power loss right
+   after a restore; a backup whose final rename fails).
+
+   Owed: PR #324 ran on macOS only, and its restore and recovery were not clicked through in the running app.
+
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. Two issues
    need that device too: #237 (stream recovery reports success) and what is left of #306 (the "Very quiet input" hint
@@ -49,14 +55,16 @@ Last verified: 2026-12-24 (branch `fix/issues-321-323-319-restore-staging`).
   folder (`restore_staging.rs`), with its own marker, lock and recovery points. Before, a recovery killed during that
   update replaced the damaged store it had promised to keep, and each restore of an older backup counted in the
   rotation of the live store's own recovery points. Tests stand in for the kill with `Fault::KillStagingMigration`.
-  The start-up sweep also removes the `.bottie-recovery-*` staging that earlier builds left and never swept. Not
-  covered: a marker that an earlier build left when it was killed at that moment is still taken for the live store's,
-  once, by the first start of this build.
-- #323: `backup_to` fails, and keeps the earlier file, when that file's WAL cannot be removed.
+  The start-up sweep also removes the `.bottie-recovery-*` staging that earlier builds left and never swept; a start
+  that is paused for recovery sweeps nothing. Not covered: a marker that an earlier build left when it was killed at
+  that moment is still taken for the live store's, once, by the first start of this build.
+- #323: `backup_to` removes the `-wal`, `-shm` and `-journal` files of the backup it replaces. If one cannot be
+  removed, it fails, says so and keeps the earlier file. Bottie's backups use a rollback journal, so `-journal` is the
+  likelier leftover. Guided recovery and `replace_database` move a `-journal` file away with the store too.
 - #319: `StorageError` carries a path-free cause that only the failure log sees (`because`, `during`, `log_text`). The
-  start steps after the preflight, a restore (`restore:`) and a guided recovery (`guided recovery:`) log it, and so
-  does a put-back or clean-up that fails afterwards. If a failed restore can put back neither the database nor the
-  files, only the first of the two causes is logged.
+  start steps after the preflight, a restore (`restore:`) and a guided recovery (`guided recovery:`) log it. Once they
+  change live data they log each failure at once (`log_failed`), so a put-back or clean-up that fails afterwards does
+  not hide it.
 - `storage.rs` is below the cap again (`conversation_loading.rs`, a verbatim move).
 
 2026-12-23 (#319, PR #320, merged): no schema change. The contract is in `MIGRATION-ROLLBACK.md`.
@@ -153,15 +161,15 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2026-12-24)
 
-- Rust: `cargo test` passes 1105 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1114 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 67 `warning:` lines (style lints, none new).
 - Over 500 lines: 10 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
   (562), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
-  touch it. Close to the cap: `migration_rollback_tests.rs` (500), `storage/backup.rs` (484), `portable_backup.rs`
-  (481), `restore_fault_tests.rs` (479), `migration_rollback.rs` (475) and `storage/recovery.rs` (470).
+  touch it. Close to the cap: `migration_rollback_tests.rs` (500), `restore_fault_tests.rs` (483),
+  `portable_backup.rs` (481), `migration_rollback.rs` (475), `storage/recovery.rs` (472) and `storage/backup.rs` (468).
 - Frontend: `npm test` passes 613 tests (no frontend file changed since PR #307).
   `page-state-runs.test.ts` is 515 lines; split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).

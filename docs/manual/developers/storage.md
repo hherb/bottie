@@ -78,8 +78,9 @@ Manual backups and automatic ones share the portable backup format (`storage/por
   could not read. A permanently unreadable snapshot expires with a warning (`PayloadFault` in
   `storage/portable_backup/validation.rs`).
 - Failures keep a path-free cause (SQLite's code text or an `io::ErrorKind`) for diagnostics.
-- A manual backup over an earlier file first removes that file's WAL. If the WAL cannot be removed, the backup fails
-  and the earlier file stays, because SQLite would replay the WAL into the new backup.
+- A manual backup is written and verified in a staging file. Just before that replaces an earlier backup, the earlier
+  one's `-wal`, `-shm` and `-journal` files are removed. If one cannot be removed, the backup fails and the earlier
+  file stays, because SQLite would replay a leftover WAL or journal into the new backup.
 
 ## Restore and recovery
 
@@ -99,10 +100,10 @@ fails at startup, or after a failed restore, blocks the app with **Check again**
 unknown state.
 
 `storage/fault_seam.rs` is test-only fault injection: production builds compile `injected` to `false`, and tests arm
-thread-local faults for steps such as the live restore, the rollback, installing a recovery's replacement, putting
-damaged files back, a kill after the live restore, and each marker write, removal, or overwrite. Use it instead of
-filesystem tricks that behave differently per platform. `restore_fault_tests.rs`, `restore_marker_tests.rs`, and
-`restore_rollback_tests.rs` drive it. Follow `MIGRATION-ROLLBACK.md` for incidents.
+thread-local faults for steps such as the live restore, the rollback, installing a recovery's replacement or a backup's
+files, putting damaged files back, a kill while the staged copy is updated or after the live restore, and each marker
+write, removal, or overwrite. Use it instead of filesystem tricks that behave differently per platform. The
+`restore_*_tests.rs` files and `migration_rollback_tests/` drive it. Follow `MIGRATION-ROLLBACK.md` for incidents.
 
 ## Test matrix
 
