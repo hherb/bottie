@@ -36,9 +36,10 @@ shape depend on installation history.
 
 A failed startup step has at most a generic message for the user, so log every failure exit with
 `StorageError::migration_step(step, cause)`, `StorageError::during(step)` or `error::log_step`. The line goes to
-stderr and to `storage-failures.log` beside the store (`error/failure_log.rs`). The cause must be path-free:
-`sqlite_cause`, an `io::ErrorKind`, a `CheckFailed` or fixed text. The tests in `migration_rollback_tests/` pin the
-lines.
+stderr and to `storage-failures.log` beside the store (`error/failure_log.rs`). `during` also logs the cause that the
+error carries: a `?` on an SQLite or I/O error attaches it, and `because(cause)` sets it by hand. The interface never
+receives it. The cause must be path-free: `sqlite_cause`, an `io::ErrorKind`, a `CheckFailed` or fixed text. The tests
+in `migration_rollback_tests/` and `restore_cause_tests.rs` pin the lines.
 
 If a table must change substantially, create a replacement, copy/validate data, drop the old table, and rename within
 the transaction. Preserve user semantics explicitly rather than resetting preferences for convenience.
@@ -77,12 +78,15 @@ Manual backups and automatic ones share the portable backup format (`storage/por
   could not read. A permanently unreadable snapshot expires with a warning (`PayloadFault` in
   `storage/portable_backup/validation.rs`).
 - Failures keep a path-free cause (SQLite's code text or an `io::ErrorKind`) for diagnostics.
+- A manual backup over an earlier file first removes that file's WAL. If the WAL cannot be removed, the backup fails
+  and the earlier file stays, because SQLite would replay the WAL into the new backup.
 
 ## Restore and recovery
 
-A restore first writes a pre-restore **safety copy** of the live database, then restores through a staging file. If
-the restore fails, Rust rolls back through the safety copy and reports a rollback that fails too. A store left
-half-restored is paused: conversation and generation actions stop until a backup is restored.
+A restore first copies the backup into a private staging folder (`storage/restore_staging.rs`) and updates the copy to
+the current schema there. It then writes a pre-restore **safety copy** of the live database and restores the staged copy
+over it. If the restore fails, Rust rolls back through the safety copy and reports a rollback that fails too. A store
+left half-restored is paused: conversation and generation actions stop until a backup is restored.
 
 The pause must survive a relaunch, because startup only detects SQLite corruption. `storage/recovery_marker.rs` writes
 `.bottie-recovery-required` next to the store. Its presence pauses the store, and a restore writes its safety copy's

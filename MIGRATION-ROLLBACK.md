@@ -97,8 +97,12 @@ recovery points are retained outside the seven-file automatic-backup rotation. S
 unrecognized files from being pruned, and a recovery point named by an unfinished promotion marker is never pruned.
 Once an update finishes, or fails and is rolled back, its own checked recovery point replaces every earlier one of the
 same source schema: those are what earlier failed updates left. An update that fails on every start therefore keeps one
-copy, and cannot push out an older schema's last one. A restore is the exception: it migrates a copy of the backup in
-the live store's folder, and leaves the live store's own points alone (#321).
+copy, and cannot push out an older schema's last one.
+
+A restore or guided recovery migrates its copy of the backup in a private `.bottie-restore-staging-<uuid>` folder
+beside the live store. The copy has its own marker, lock and recovery points there, so a kill during that migration
+leaves nothing that the next start could take for an update of the live store (#321). The folder is removed when the
+restore ends; a later start removes one that a kill left, once it is an hour old.
 
 The copy must reopen read-only with `quick_check = ok`, its original `user_version`, coherent ledger, and source-data
 row invariants before promotion can begin. Failure to create or verify it leaves the live database untouched.
@@ -159,8 +163,9 @@ the check that failed with any schema version or row count it found, or fixed te
 data. The line goes to stderr and to `storage-failures.log` beside the store, because a release build started from the
 Finder or the Start menu shows no stderr. The log starts over once it passes 64 KiB. Read it first when a user reports
 a store that will not open or update. The start steps around the migration log there too, from the first corruption
-check to retention. So do a backup restore and a guided recovery, which open a staging copy: a `store check` line from
-those is about the backup, not the live store.
+check to retention. So do a backup restore (`restore:`) and a guided recovery (`guided recovery:`), with the step that
+failed and any put-back or clean-up that failed after it. Both open a staging copy: a `store check` line from those is
+about the backup, not the live store.
 
 Clean-up failures are logged the same way but do not fail a start whose store is valid: a candidate that cannot be
 removed, or an old recovery point that cannot be pruned. A promotion marker that cannot be removed still does. A start
@@ -220,7 +225,8 @@ Path-backed acceptance coverage proves:
   mutated or removed;
 - promotion cleanup removes only exact managed staging files and superseded recovery points of the same source schema,
   retains the recovery point named by an active marker, and keeps the two newest remaining points;
-- a restore of an older backup leaves the live store's own recovery points alone;
+- a restore of an older backup leaves the live store's own recovery points alone and adds none;
+- a recovery killed while it migrates the backup leaves the damaged store as it was, and can be tried again;
 - source-data counts and identities remain stable unless the crossed migration explicitly declares a transformation;
 - derived indexes may be rebuilt without deleting source content; and
 - no path, SQL, attachment identity, content, credential, or native filename enters a serializable frontend type or
