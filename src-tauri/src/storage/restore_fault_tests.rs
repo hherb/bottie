@@ -323,10 +323,13 @@ fn checked_folder_removal_reports_a_folder_it_could_not_remove() {
     let removed = backup::remove_dir_checked(&root);
 
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("folder should unlock");
-    assert!(!removed, "a leftover root must not read as removed (#279)");
-    assert!(backup::remove_dir_checked(&root));
     assert!(
-        backup::remove_dir_checked(&root),
+        removed.is_err(),
+        "a leftover root must not read as removed (#279)"
+    );
+    assert!(backup::remove_dir_checked(&root).is_ok());
+    assert!(
+        backup::remove_dir_checked(&root).is_ok(),
         "a folder already gone counts as removed"
     );
 }

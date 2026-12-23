@@ -10,7 +10,11 @@ use rusqlite::{
     backup::{Backup, StepResult},
 };
 
-use super::fault_seam::{Fault, injected};
+use super::error::{log_step, sqlite_cause};
+use super::fault_seam::{Fault, injected, unless_injected};
+use super::migration_validation::{
+    CheckFailed, read_only_connection, schema_version, table_exists,
+};
 use super::portable_backup::{
     SkippedFiles, embed_portable_payload, extract_portable_payload, missing_content_count,
     omitted_file_count, strip_portable_payload, strip_portable_payload_from_connection,
@@ -141,9 +145,12 @@ impl ConversationStore {
         if paths_refer_to_same_file(&self.path, source) {
             return Err(StorageError::invalid_backup());
         }
-        validate_restore_source(source)?;
-        let staging = RestoreStaging::create(&self.path)?;
-        let restore_result = self.restore_through_staging(source, safety_copy, &staging);
+        let logged = StorageError::during("restore");
+        validate_restore_source(source).map_err(&logged)?;
+        let staging = RestoreStaging::create(&self.path).map_err(&logged)?;
+        let restore_result = self
+            .restore_through_staging(source, safety_copy, &staging)
+            .map_err(&logged);
         staging.remove();
         self.settle_restore_pause(restore_result)
     }
@@ -165,11 +172,13 @@ impl ConversationStore {
         strip_portable_payload(staging)?;
         let safety_copy_skipped = self
             .backup_to(safety_copy)
-            .map_err(|_| StorageError::restore_safety_copy())?;
+            .map_err(|error| StorageError::restore_safety_copy().because(error.message))?;
         // From here the live store changes. The marker, naming the safety copy, makes a process killed before
         // `settle_restore_pause` relaunch into recovery that offers this copy (#283). Without it, nothing starts.
-        write_recovery_marker(&self.path, Some(safety_copy))
-            .map_err(|error| StorageError::restore_not_started(error.kind()))?;
+        write_recovery_marker(&self.path, Some(safety_copy)).map_err(|error| {
+            StorageError::restore_not_started(error.kind())
+                .because(format!("recovery marker: {}", error.kind()))
+        })?;
         let attachment_rollback = if has_portable_payload {
             Some(install_attachment_staging(
                 attachment_staging,
@@ -192,7 +201,8 @@ impl ConversationStore {
         };
         let mut live = match self.open() {
             Ok(live) => live,
-            Err(_) => {
+            Err(error) => {
+                log_step("restore", format!("open: {}", error.log_text()));
                 self.roll_back_attachment_roots(
                     attachment_rollback.as_deref(),
                     generated_asset_rollback.as_deref(),
@@ -200,12 +210,18 @@ impl ConversationStore {
                 return Err(StorageError::restore());
             }
         };
-        let live_restored =
-            !injected(Fault::LiveRestore) && live.restore(MAIN_DB, staging, None::<fn(_)>).is_ok();
+        let live_restored = if injected(Fault::LiveRestore) {
+            Err("injected failure".to_owned())
+        } else {
+            live.restore(MAIN_DB, staging, None::<fn(_)>)
+                .map_err(|error| sqlite_cause(&error))
+        };
         if injected(Fault::KillAfterLiveRestore) {
             panic!("injected kill after the live restore");
         }
-        if !live_restored || validate_live_restore(&live).is_err() {
+        if let Err(cause) = live_restored.and_then(|()| validate_live_restore(&live)) {
+            // Logged before the rollback, which can fail for a cause of its own.
+            log_step("restore", format!("live store: {cause}"));
             let database_rolled_back = roll_back_live_database(&mut live, safety_copy);
             let roots_rolled_back = self.roll_back_attachment_roots(
                 attachment_rollback.as_deref(),
@@ -287,27 +303,27 @@ pub(super) fn verify_backup(path: &Path) -> Result<(), StorageError> {
 
 /// Rejects corrupt, unrelated, empty, and newer-schema databases before live data can change.
 pub(super) fn validate_restore_source(path: &Path) -> Result<(), StorageError> {
-    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|_| StorageError::invalid_backup())?;
+    check_restore_source(path).map_err(|failed| StorageError::invalid_backup().because(failed))
+}
+
+/// Names the first check that the database at `path` fails.
+fn check_restore_source(path: &Path) -> Result<(), CheckFailed> {
+    let connection = read_only_connection(path)?;
     let integrity: String = connection
         .pragma_query_value(None, "quick_check", |row| row.get(0))
-        .map_err(|_| StorageError::invalid_backup())?;
-    let version: i64 = connection
-        .pragma_query_value(None, "user_version", |row| row.get(0))
-        .map_err(|_| StorageError::invalid_backup())?;
-    if integrity != "ok" || !(1..=CURRENT_SCHEMA_VERSION).contains(&version) {
-        return Err(StorageError::invalid_backup());
+        .map_err(CheckFailed::sqlite("quick_check"))?;
+    if integrity != "ok" {
+        return Err(CheckFailed::mismatch("quick_check found damage"));
+    }
+    let version = schema_version(&connection)?;
+    if !(1..=CURRENT_SCHEMA_VERSION).contains(&version) {
+        return Err(CheckFailed::mismatch(format!(
+            "schema version {version} is not one this build can restore"
+        )));
     }
     for table in REQUIRED_BACKUP_TABLES {
-        let exists: bool = connection
-            .query_row(
-                "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1)",
-                [table],
-                |row| row.get(0),
-            )
-            .map_err(|_| StorageError::invalid_backup())?;
-        if !exists {
-            return Err(StorageError::invalid_backup());
+        if !table_exists(&connection, table)? {
+            return Err(CheckFailed::mismatch(format!("table {table} is missing")));
         }
     }
     let has_local_profile: bool = connection
@@ -316,13 +332,13 @@ pub(super) fn validate_restore_source(path: &Path) -> Result<(), StorageError> {
             [],
             |row| row.get(0),
         )
-        .map_err(|_| StorageError::invalid_backup())?;
-    if has_local_profile {
-        validate_portable_payload(&connection)?;
-        Ok(())
-    } else {
-        Err(StorageError::invalid_backup())
+        .map_err(CheckFailed::sqlite("default profile"))?;
+    if !has_local_profile {
+        return Err(CheckFailed::mismatch("default profile is missing"));
     }
+    validate_portable_payload(&connection)
+        .map(drop)
+        .map_err(|fault| CheckFailed::mismatch(format!("payload: {}", fault.cause())))
 }
 
 /// Installs staged attachment bytes while retaining the previous root for rollback.
@@ -332,18 +348,21 @@ fn install_attachment_staging(staging: &Path, live: &Path) -> Result<PathBuf, St
         ".bottie-attachment-rollback-{}",
         uuid::Uuid::new_v4()
     ));
-    if live.exists() && fs::rename(live, &rollback).is_err() {
+    if live.exists()
+        && let Err(error) = fs::rename(live, &rollback)
+    {
         let _ = fs::remove_dir_all(staging);
-        return Err(StorageError::restore());
+        return Err(StorageError::restore().because(format!("move files aside: {}", error.kind())));
     }
-    if fs::rename(staging, live).is_err() {
+    if let Err(error) = fs::rename(staging, live) {
         let put_back = !rollback.exists() || fs::rename(&rollback, live).is_ok();
         let _ = fs::remove_dir_all(staging);
-        return Err(if put_back {
+        let failure = if put_back {
             StorageError::restore()
         } else {
             StorageError::restore_rollback_failed()
-        });
+        };
+        return Err(failure.because(format!("install files: {}", error.kind())));
     }
     Ok(rollback)
 }
@@ -358,8 +377,11 @@ pub(super) fn rollback_attachment_install(
     rollback: &Path,
 ) -> Result<(), StorageError> {
     let _ = fs::remove_dir_all(live);
-    if rollback.exists() && fs::rename(rollback, live).is_err() {
-        return Err(StorageError::restore_rollback_failed());
+    if rollback.exists()
+        && let Err(error) = fs::rename(rollback, live)
+    {
+        return Err(StorageError::restore_rollback_failed()
+            .because(format!("put files back: {}", error.kind())));
     }
     Ok(())
 }
@@ -370,18 +392,21 @@ pub(super) fn copy_database(source: &Path, destination: &Path) -> Result<(), rus
     connection.backup(MAIN_DB, destination, None)
 }
 
-/// Confirms the restored destination still satisfies current Bottie integrity and schema policy.
-fn validate_live_restore(connection: &Connection) -> Result<(), StorageError> {
+/// Confirms the restored destination still satisfies current Bottie integrity and schema policy,
+/// and names the check that failed.
+fn validate_live_restore(connection: &Connection) -> Result<(), String> {
     let integrity: String = connection
         .pragma_query_value(None, "quick_check", |row| row.get(0))
-        .map_err(|_| StorageError::restore())?;
-    let version: i64 = connection
-        .pragma_query_value(None, "user_version", |row| row.get(0))
-        .map_err(|_| StorageError::restore())?;
-    if integrity == "ok" && version == CURRENT_SCHEMA_VERSION {
-        Ok(())
+        .map_err(|error| format!("quick_check: {}", sqlite_cause(&error)))?;
+    let version = schema_version(connection).map_err(|failed| failed.to_string())?;
+    if integrity != "ok" {
+        Err("quick_check found damage".to_owned())
+    } else if version != CURRENT_SCHEMA_VERSION {
+        Err(format!(
+            "schema version {version}, expected {CURRENT_SCHEMA_VERSION}"
+        ))
     } else {
-        Err(StorageError::restore())
+        Ok(())
     }
 }
 
@@ -394,18 +419,21 @@ pub(super) fn roll_back_live_database(
     live: &mut Connection,
     safety_copy: &Path,
 ) -> Result<(), StorageError> {
+    let failed = |cause: String| {
+        StorageError::restore_rollback_failed().because(format!("rollback: {cause}"))
+    };
     if injected(Fault::LiveRollback) {
-        return Err(StorageError::restore_rollback_failed());
+        return Err(failed("injected failure".to_owned()));
     }
     let source = Connection::open_with_flags(safety_copy, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|_| StorageError::restore_rollback_failed())?;
+        .map_err(|error| failed(sqlite_cause(&error)))?;
     // One step of -1 copies every page; Busy or Locked counts as failure rather than a wait that could hang.
-    let copied = Backup::new(&source, live).and_then(|backup| backup.step(-1));
-    if !matches!(copied, Ok(StepResult::Done)) {
-        return Err(StorageError::restore_rollback_failed());
+    match Backup::new(&source, live).and_then(|backup| backup.step(-1)) {
+        Ok(StepResult::Done) => {}
+        Ok(unfinished) => return Err(failed(format!("{unfinished:?}"))),
+        Err(error) => return Err(failed(sqlite_cause(&error))),
     }
-    strip_portable_payload_from_connection(live)
-        .map_err(|_| StorageError::restore_rollback_failed())
+    strip_portable_payload_from_connection(live).map_err(|error| failed(error.log_text()))
 }
 
 /// Removes the exact temporary database and any SQLite sidecars left by validation.
@@ -441,17 +469,16 @@ fn remove_file_checked(path: &Path) -> std::io::Result<()> {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
     };
-    if injected(Fault::RemoveChecked) {
-        return Err(std::io::Error::other("injected removal failure"));
-    }
-    removed
+    // The removal runs even when a test makes it report a failure.
+    unless_injected(Fault::RemoveChecked, || removed)
 }
 
-/// Removes a folder tree, returning whether it is gone; a folder that was already absent counts as removed.
-pub(super) fn remove_dir_checked(path: &Path) -> bool {
+/// Removes a folder tree; a folder that was already absent counts as removed.
+pub(super) fn remove_dir_checked(path: &Path) -> std::io::Result<()> {
     let removed = match fs::remove_dir_all(path) {
-        Ok(()) => true,
-        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
     };
-    removed && !injected(Fault::RemoveChecked)
+    // The removal runs even when a test makes it report a failure.
+    unless_injected(Fault::RemoveChecked, || removed)
 }

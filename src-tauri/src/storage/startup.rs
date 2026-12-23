@@ -36,7 +36,9 @@ impl ConversationStore {
             .map_err(during("integrity check"))?
             != "ok"
         {
-            return Err(during("integrity check")(StorageError::internal()));
+            return Err(during("integrity check")(
+                StorageError::internal().because("quick_check found damage"),
+            ));
         }
         drop(connection);
         store

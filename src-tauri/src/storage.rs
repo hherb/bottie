@@ -489,6 +489,8 @@ mod rating_tests;
 #[cfg(test)]
 mod recovery_tests;
 #[cfg(test)]
+mod restore_cause_tests;
+#[cfg(test)]
 mod restore_fault_tests;
 #[cfg(test)]
 mod restore_marker_tests;

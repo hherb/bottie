@@ -56,6 +56,17 @@ pub(super) fn injected(fault: Fault) -> bool {
     false
 }
 
+/// Runs a file operation, unless a test armed `fault`: then it fails without running.
+pub(super) fn unless_injected(
+    fault: Fault,
+    operation: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    if injected(fault) {
+        return Err(std::io::Error::other("injected failure"));
+    }
+    operation()
+}
+
 /// Runs `body` with `faults` armed on this thread, then disarms them, also when `body` panics.
 #[cfg(test)]
 pub(super) fn with_faults<T>(faults: &[Fault], body: impl FnOnce() -> T) -> T {

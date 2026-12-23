@@ -17,7 +17,8 @@ use super::{
     backup::{
         copy_database, remove_database_files_checked, remove_dir_checked, validate_restore_source,
     },
-    fault_seam::{Fault, injected},
+    error::{log_step, sqlite_cause},
+    fault_seam::{Fault, injected, unless_injected},
     now_ms,
     portable_backup::{extract_portable_payload, strip_portable_payload},
     recovery_marker::{
@@ -32,6 +33,8 @@ mod corruption;
 use corruption::existing_store_is_corrupt;
 
 const DAMAGED_STORE_DIRECTORY_PREFIX: &str = "bottie-damaged-data";
+/// The step every failure of a guided recovery is logged under (#319).
+const STEP: &str = "guided recovery";
 const SQLITE_SIDECAR_SUFFIXES: &[&str] = &["-wal", "-shm"];
 
 /// Startup result that keeps the native app available when SQLite reports corruption.
@@ -220,9 +223,12 @@ impl ConversationStore {
         source: &Path,
         preservation: &Path,
     ) -> Result<(), StorageError> {
-        validate_restore_source(source)?;
-        let staging = RestoreStaging::create(&self.path)?;
-        let result = self.recover_through_replacement(source, preservation, &staging);
+        let logged = StorageError::during(STEP);
+        validate_restore_source(source).map_err(&logged)?;
+        let staging = RestoreStaging::create(&self.path).map_err(&logged)?;
+        let result = self
+            .recover_through_replacement(source, preservation, &staging)
+            .map_err(&logged);
         staging.remove();
         // Removes the folder only when nothing is preserved in it, e.g. after a clean put-back.
         let _ = fs::remove_dir(preservation);
@@ -252,8 +258,12 @@ impl ConversationStore {
             extract_portable_payload(staging, attachment_staging, generated_asset_staging)?;
         let has_generated_asset_payload = generated_asset_staging.exists();
         strip_portable_payload(staging)?;
-        copy_database(staging, replacement).map_err(|_| StorageError::restore())?;
-        validate_restore_source(replacement).map_err(|_| StorageError::restore())?;
+        copy_database(staging, replacement).map_err(|error| {
+            StorageError::restore().because(format!("replacement: {}", sqlite_cause(&error)))
+        })?;
+        validate_restore_source(replacement).map_err(|error| {
+            StorageError::restore().because(format!("replacement: {}", error.log_text()))
+        })?;
 
         let mut moved = preserve_database_bundle(&self.path, preservation)?;
         if has_portable_payload {
@@ -262,21 +272,40 @@ impl ConversationStore {
         if has_generated_asset_payload {
             preserve_content_root(&self.path, preservation, "generated-assets", &mut moved)?;
         }
-        if injected(Fault::InstallReplacement) || fs::rename(replacement, &self.path).is_err() {
+        // From here each cause is logged at once: undoing the step can fail for a cause of its own.
+        let installed = unless_injected(Fault::InstallReplacement, || {
+            fs::rename(replacement, &self.path)
+        });
+        if step_failed("install", installed) {
             rollback_preserved_bundle(&moved)?;
             return Err(StorageError::restore());
         }
-        if has_portable_payload && fs::rename(attachment_staging, self.attachment_root()).is_err() {
+        if has_portable_payload
+            && step_failed(
+                "install attachments",
+                fs::rename(attachment_staging, self.attachment_root()),
+            )
+        {
             return Err(self.undo_failed_install(&moved, false, false));
         }
         if has_generated_asset_payload
-            && fs::rename(generated_asset_staging, self.generated_asset_root()).is_err()
+            && step_failed(
+                "install generated images",
+                fs::rename(generated_asset_staging, self.generated_asset_root()),
+            )
         {
             return Err(self.undo_failed_install(&moved, has_portable_payload, false));
         }
-        if injected(Fault::RecoveryInitialize)
-            || ConversationStore::initialize(self.path.clone()).is_err()
-        {
+        let opened = if injected(Fault::RecoveryInitialize) {
+            Err(StorageError::internal().because("injected failure"))
+        } else {
+            ConversationStore::initialize(self.path.clone()).map(drop)
+        };
+        if let Err(error) = opened {
+            log_step(
+                STEP,
+                format!("open the installed store: {}", error.log_text()),
+            );
             return Err(self.undo_failed_install(
                 &moved,
                 has_portable_payload,
@@ -301,17 +330,18 @@ impl ConversationStore {
         installed_attachments: bool,
         installed_generated_assets: bool,
     ) -> StorageError {
-        let mut removed = remove_database_files_checked(&self.path).is_ok();
+        let mut removed = remove_database_files_checked(&self.path);
         if installed_attachments {
-            removed &= remove_dir_checked(&self.attachment_root());
+            removed = removed.and(remove_dir_checked(&self.attachment_root()));
         }
         if installed_generated_assets {
-            removed &= remove_dir_checked(&self.generated_asset_root());
+            removed = removed.and(remove_dir_checked(&self.generated_asset_root()));
         }
+        let leftovers = step_failed("remove the failed install", removed);
         match rollback_preserved_bundle(moved) {
             Err(error) => error,
-            Ok(()) if removed => StorageError::restore(),
-            Ok(()) => StorageError::recovery_leftovers(),
+            Ok(()) if leftovers => StorageError::recovery_leftovers(),
+            Ok(()) => StorageError::restore(),
         }
     }
 
@@ -351,12 +381,22 @@ impl Drop for PauseIfUnwinding<'_> {
     }
 }
 
+/// Logs a failed file operation of a guided recovery with its path-free cause; returns whether it failed.
+fn step_failed(operation: &str, result: std::io::Result<()>) -> bool {
+    result
+        .inspect_err(|error| log_step(STEP, format!("{operation}: {}", error.kind())))
+        .is_err()
+}
+
 /// Moves the damaged main database and present SQLite sidecars into one private directory.
 fn preserve_database_bundle(
     live: &Path,
     preservation: &Path,
 ) -> Result<Vec<(PathBuf, PathBuf)>, StorageError> {
-    fs::create_dir(preservation).map_err(|_| StorageError::recovery_preservation())?;
+    fs::create_dir(preservation).map_err(|error| {
+        StorageError::recovery_preservation()
+            .because(format!("damaged-data folder: {}", error.kind()))
+    })?;
     let mut moved = Vec::new();
     for source in database_bundle_paths(live) {
         if !source.exists() {
@@ -366,7 +406,7 @@ fn preserve_database_bundle(
             .file_name()
             .ok_or_else(StorageError::recovery_preservation)?;
         let destination = preservation.join(file_name);
-        if fs::rename(&source, &destination).is_err() {
+        if step_failed("move the damaged store", fs::rename(&source, &destination)) {
             rollback_preserved_bundle(&moved)?;
             let _ = fs::remove_dir(preservation);
             return Err(StorageError::recovery_preservation());
@@ -384,7 +424,8 @@ fn preserve_database_bundle(
 pub(super) fn rollback_preserved_bundle(moved: &[(PathBuf, PathBuf)]) -> Result<(), StorageError> {
     let mut all_put_back = true;
     for (source, destination) in moved.iter().rev() {
-        all_put_back &= !injected(Fault::PutBack) && fs::rename(destination, source).is_ok();
+        let put_back = unless_injected(Fault::PutBack, || fs::rename(destination, source));
+        all_put_back &= !step_failed("put back", put_back);
     }
     if all_put_back {
         Ok(())
@@ -408,7 +449,7 @@ fn preserve_content_root(
         return Ok(());
     }
     let destination = preservation.join(directory_name);
-    if fs::rename(&source, &destination).is_err() {
+    if step_failed("move the live files", fs::rename(&source, &destination)) {
         rollback_preserved_bundle(moved)?;
         let _ = fs::remove_dir(preservation);
         return Err(StorageError::recovery_preservation());

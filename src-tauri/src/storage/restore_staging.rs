@@ -12,6 +12,7 @@ use std::{
 use super::{
     ConversationStore, StorageError,
     backup::copy_database,
+    error::sqlite_cause,
     fault_seam::{Fault, injected},
     migration_rollback::MigrationFault,
 };
@@ -31,7 +32,9 @@ impl RestoreStaging {
     pub(super) fn create(live: &Path) -> Result<Self, StorageError> {
         let parent = live.parent().ok_or_else(StorageError::restore)?;
         let folder = parent.join(format!("{RESTORE_STAGING_PREFIX}-{}", uuid::Uuid::new_v4()));
-        fs::create_dir(&folder).map_err(|error| StorageError::restore_not_started(error.kind()))?;
+        fs::create_dir(&folder).map_err(|error| {
+            StorageError::restore_not_started(error.kind()).because(error.kind())
+        })?;
         Ok(Self { folder })
     }
 
@@ -58,7 +61,9 @@ impl RestoreStaging {
     /// Copies the backup at `source` into this folder and updates the copy to the current schema.
     pub(super) fn copy_and_update(&self, source: &Path) -> Result<(), StorageError> {
         let staged = self.database();
-        copy_database(source, &staged).map_err(|_| StorageError::invalid_backup())?;
+        copy_database(source, &staged).map_err(|error| {
+            StorageError::invalid_backup().because(format!("copy: {}", sqlite_cause(&error)))
+        })?;
         if injected(Fault::KillStagingMigration) {
             let _ = ConversationStore::initialize_with_migration_fault(
                 staged,
@@ -68,7 +73,9 @@ impl RestoreStaging {
         }
         ConversationStore::initialize(staged)
             .map(drop)
-            .map_err(|_| StorageError::invalid_backup())
+            .map_err(|error| {
+                StorageError::invalid_backup().because(format!("update: {}", error.log_text()))
+            })
     }
 
     /// Removes the folder with everything the restore did not move out of it.

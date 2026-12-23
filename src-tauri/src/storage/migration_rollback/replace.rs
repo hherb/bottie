@@ -15,7 +15,7 @@ use super::{DISPLACED_PREFIX, REPLACEMENT_PREFIX};
 use crate::storage::{
     backup::remove_database_files_checked,
     error::{log_step, retry_unwritten_lines, sqlite_cause},
-    fault_seam::{Fault, injected},
+    fault_seam::{Fault, injected, unless_injected},
     migration_validation::{CheckFailed, read_only_connection, schema_version},
 };
 
@@ -149,10 +149,9 @@ pub(super) fn copy_store(source: &Path, destination: &Path) -> Result<(), String
 
 /// Renames the replacement into place; a test can make this step fail.
 fn install(replacement: &Path, destination: &Path) -> std::io::Result<()> {
-    if injected(Fault::InstallReplacement) {
-        return Err(std::io::Error::other("injected install failure"));
-    }
-    fs::rename(replacement, destination)
+    unless_injected(Fault::InstallReplacement, || {
+        fs::rename(replacement, destination)
+    })
 }
 
 #[cfg(test)]

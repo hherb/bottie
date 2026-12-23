@@ -30,8 +30,8 @@ impl From<rusqlite::Error> for PayloadFault {
 }
 
 impl From<PayloadFault> for StorageError {
-    fn from(_: PayloadFault) -> Self {
-        StorageError::invalid_backup()
+    fn from(fault: PayloadFault) -> Self {
+        StorageError::invalid_backup().because(fault.cause())
     }
 }
 

@@ -4,7 +4,7 @@ use std::{fs, path::Path};
 
 use rusqlite::{Connection, OpenFlags, params};
 
-use super::StorageError;
+use super::{StorageError, error::sqlite_cause};
 
 mod validation;
 
@@ -225,6 +225,21 @@ pub(super) fn missing_content_count(
     Ok(paths.iter().filter(|path| !path.is_file()).count())
 }
 
+/// The backup's payload could not be read.
+fn unreadable(error: rusqlite::Error) -> StorageError {
+    StorageError::invalid_backup().because(format!("payload: {}", sqlite_cause(&error)))
+}
+
+/// A file of the payload could not be written to disk.
+fn unpack_failed(error: std::io::Error) -> StorageError {
+    StorageError::restore().because(format!("unpack: {}", error.kind()))
+}
+
+/// The backup-only tables could not be removed from a restored database.
+fn strip_failed(error: rusqlite::Error) -> StorageError {
+    StorageError::restore().because(format!("strip payload: {}", sqlite_cause(&error)))
+}
+
 /// Rehydrates a verified portable payload into new application-private content roots.
 pub(super) fn extract_portable_payload(
     database: &Path,
@@ -232,11 +247,11 @@ pub(super) fn extract_portable_payload(
     generated_asset_destination: &Path,
 ) -> Result<bool, StorageError> {
     let connection = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|_| StorageError::invalid_backup())?;
+        .map_err(unreadable)?;
     if !validate_portable_payload(&connection)? {
         return Ok(false);
     }
-    fs::create_dir(attachment_destination).map_err(|_| StorageError::restore())?;
+    fs::create_dir(attachment_destination).map_err(unpack_failed)?;
     let result = (|| {
         extract_table(
             &connection,
@@ -252,10 +267,8 @@ pub(super) fn extract_portable_payload(
             NORMALIZED_DIRECTORY,
             true,
         )?;
-        if table_exists(&connection, GENERATED_ASSET_TABLE)
-            .map_err(|_| StorageError::invalid_backup())?
-        {
-            fs::create_dir(generated_asset_destination).map_err(|_| StorageError::restore())?;
+        if table_exists(&connection, GENERATED_ASSET_TABLE).map_err(unreadable)? {
+            fs::create_dir(generated_asset_destination).map_err(unpack_failed)?;
             extract_generated_assets(&connection, generated_asset_destination)?;
         }
         Ok(true)
@@ -269,7 +282,7 @@ pub(super) fn extract_portable_payload(
 
 /// Removes backup-only payload tables before a staged database becomes the live store.
 pub(super) fn strip_portable_payload(database: &Path) -> Result<(), StorageError> {
-    let connection = Connection::open(database).map_err(|_| StorageError::restore())?;
+    let connection = Connection::open(database).map_err(strip_failed)?;
     strip_portable_payload_from_connection(&connection)?;
     Ok(())
 }
@@ -285,7 +298,7 @@ pub(super) fn strip_portable_payload_from_connection(
              DROP TABLE IF EXISTS {DERIVATIVE_TABLE};
              DROP TABLE IF EXISTS {GENERATED_ASSET_TABLE};"
         ))
-        .map_err(|_| StorageError::restore())?;
+        .map_err(strip_failed)?;
     Ok(())
 }
 
@@ -360,9 +373,7 @@ fn extract_table(
     } else {
         format!("SELECT sha256, NULL, byte_size, content FROM {table} ORDER BY sha256")
     };
-    let mut statement = connection
-        .prepare(&query)
-        .map_err(|_| StorageError::invalid_backup())?;
+    let mut statement = connection.prepare(&query).map_err(unreadable)?;
     let rows = statement
         .query_map([], |row| {
             Ok((
@@ -372,14 +383,14 @@ fn extract_table(
                 row.get::<_, Vec<u8>>(3)?,
             ))
         })
-        .map_err(|_| StorageError::invalid_backup())?;
+        .map_err(unreadable)?;
     for row in rows {
-        let (sha256, format, byte_size, bytes) = row.map_err(|_| StorageError::invalid_backup())?;
+        let (sha256, format, byte_size, bytes) = row.map_err(unreadable)?;
         verify_bytes(&bytes, &sha256, byte_size)?;
         let path = content_path(root, directory, &sha256, format.as_deref())?;
         let parent = path.parent().ok_or_else(StorageError::restore)?;
-        fs::create_dir_all(parent).map_err(|_| StorageError::restore())?;
-        fs::write(path, bytes).map_err(|_| StorageError::restore())?;
+        fs::create_dir_all(parent).map_err(unpack_failed)?;
+        fs::write(path, bytes).map_err(unpack_failed)?;
     }
     Ok(())
 }
@@ -390,7 +401,7 @@ fn extract_generated_assets(connection: &Connection, root: &Path) -> Result<(), 
         .prepare(&format!(
             "SELECT sha256, byte_size, content FROM {GENERATED_ASSET_TABLE} ORDER BY sha256"
         ))
-        .map_err(|_| StorageError::invalid_backup())?;
+        .map_err(unreadable)?;
     let rows = statement
         .query_map([], |row| {
             Ok((
@@ -399,14 +410,14 @@ fn extract_generated_assets(connection: &Connection, root: &Path) -> Result<(), 
                 row.get::<_, Vec<u8>>(2)?,
             ))
         })
-        .map_err(|_| StorageError::invalid_backup())?;
+        .map_err(unreadable)?;
     for row in rows {
-        let (sha256, byte_size, bytes) = row.map_err(|_| StorageError::invalid_backup())?;
+        let (sha256, byte_size, bytes) = row.map_err(unreadable)?;
         verify_bytes(&bytes, &sha256, byte_size)?;
         let path = generated_content_path(root, &sha256)?;
         let parent = path.parent().ok_or_else(StorageError::restore)?;
-        fs::create_dir_all(parent).map_err(|_| StorageError::restore())?;
-        fs::write(path, bytes).map_err(|_| StorageError::restore())?;
+        fs::create_dir_all(parent).map_err(unpack_failed)?;
+        fs::write(path, bytes).map_err(unpack_failed)?;
     }
     Ok(())
 }
