@@ -14,7 +14,8 @@ pub(super) enum Fault {
     LiveRollback,
     /// Opening the newly installed database at the end of a corrupt-store recovery.
     RecoveryInitialize,
-    /// Renaming a recovery's replacement database into the live path (`recover_through_replacement`).
+    /// Renaming a replacement database into the live path, in a recovery (`recover_through_replacement`) or a
+    /// staged migration (`replace_database`).
     InstallReplacement,
     /// Moving the damaged files back from the damaged-data folder (`rollback_preserved_bundle`).
     PutBack,

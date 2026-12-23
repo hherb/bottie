@@ -141,9 +141,14 @@ fn a_restart_after_an_interrupted_promotion_logs_what_it_found() {
     // The source comes back from the recovery point, and the log says why the start still failed.
     assert_eq!(
         failed_start(&path, MigrationFault::None),
-        [format!(
-            "interrupted promotion: quick_check: {NOT_A_DATABASE}"
-        )]
+        [
+            format!("interrupted promotion: quick_check: {NOT_A_DATABASE}"),
+            // SQLite could not restore into the damaged file, so a copy replaced it (#319).
+            format!(
+                "restore into the live file: online restore: {NOT_A_DATABASE}; \
+                 a replacement copy was installed instead"
+            ),
+        ]
     );
     assert_eq!(database_version(&path), 1);
     assert!(conversation_exists(&path, "interrupted-source"));

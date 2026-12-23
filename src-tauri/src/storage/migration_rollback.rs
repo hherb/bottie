@@ -2,13 +2,13 @@
 
 use std::{
     fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
 };
 
 use super::{
     CURRENT_SCHEMA_VERSION, ConversationStore, StorageError,
-    backup::copy_database,
     error::{log_step, sqlite_cause},
     migration_validation::{
         CheckFailed, SourceSnapshot, read_only_connection, schema_is_empty, schema_version,
@@ -17,14 +17,19 @@ use super::{
     staging_sweep::{remove_stale_staging_files, stale_staging_cutoff},
 };
 
+mod lock;
 mod marker;
 mod paths;
 mod replace;
 
+use lock::lock_store;
 pub(super) use marker::migration_marker_path;
-use marker::{PromotionMarker, marker_paths, read_marker, remove_marker, write_marker};
+use marker::{
+    MARKER_TEMP_PREFIX, PromotionMarker, marker_exists, marker_paths, read_marker, remove_marker,
+    write_marker,
+};
 use paths::{candidate_path, leaf_name, parent_of, recovery_metadata, recovery_path};
-use replace::{discard, restored_and_checked};
+use replace::{copy_store, discard, restored_and_checked};
 
 const CANDIDATE_PREFIX: &str = ".bottie-migration-candidate";
 const RECOVERY_DIRECTORY: &str = "migration-backups";
@@ -81,9 +86,12 @@ pub(super) fn prepare_store(live: &Path, fault: MigrationFault) -> Result<(), St
     if let Some(parent) = live.parent() {
         fs::create_dir_all(parent)
             .map_err(|error| StorageError::migration_step("data directory", error.kind()))?;
+    }
+    let _lock = lock_store(live);
+    if let Some(parent) = live.parent() {
         sweep_stale_copies(parent);
     }
-    reconcile_promotion(live)?;
+    reconcile_marked_promotion(live)?;
     match classify_store(live)? {
         StoreState::New | StoreState::Current => Ok(()),
         StoreState::Older(source_version) => staged_migration(live, source_version, fault),
@@ -105,10 +113,17 @@ fn sweep_stale_copies(directory: &Path) {
         ".sqlite3-shm",
     ];
     let cutoff = stale_staging_cutoff();
-    let failed: usize = [CANDIDATE_PREFIX, REPLACEMENT_PREFIX]
-        .into_iter()
-        .map(|prefix| remove_stale_staging_files(directory, prefix, &suffixes, cutoff).failed)
-        .sum();
+    let failed: usize = [
+        (CANDIDATE_PREFIX, &suffixes[..]),
+        (REPLACEMENT_PREFIX, &suffixes[..]),
+        // A marker that was being written; its name has no extension.
+        (MARKER_TEMP_PREFIX, &[""]),
+    ]
+    .into_iter()
+    .map(|(prefix, suffixes)| {
+        remove_stale_staging_files(directory, prefix, suffixes, cutoff).failed
+    })
+    .sum();
     if failed > 0 {
         log_step(
             "cleanup",
@@ -120,12 +135,12 @@ fn sweep_stale_copies(directory: &Path) {
 /// Classifies the source through read-only SQLite connections and exact ledger validation.
 fn classify_store(live: &Path) -> Result<StoreState, StorageError> {
     let failed = |check: CheckFailed| StorageError::migration_step("store check", check);
-    if !live.exists()
-        || fs::metadata(live)
-            .map_err(|error| failed(CheckFailed::io("metadata", &error)))?
-            .len()
-            == 0
-    {
+    // Only "not found" means there is no store yet; any other failure would hide one (#319).
+    let metadata = match fs::metadata(live) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(StoreState::New),
+        metadata => metadata.map_err(|error| failed(CheckFailed::io("metadata", &error)))?,
+    };
+    if metadata.len() == 0 {
         return Ok(StoreState::New);
     }
     let connection = read_only_connection(live).map_err(failed)?;
@@ -161,12 +176,9 @@ fn staged_migration(
     if fault == MigrationFault::BeforeCandidateCopy {
         return Err(StorageError::migration());
     }
-    if let Err(error) = copy_database(live, &candidate) {
+    if let Err(cause) = copy_store(live, &candidate) {
         discard(&candidate, "candidate");
-        return Err(StorageError::migration_step(
-            "candidate copy",
-            sqlite_cause(&error),
-        ));
+        return Err(StorageError::migration_step("candidate copy", cause));
     }
     let candidate_store = ConversationStore {
         path: candidate.clone(),
@@ -212,8 +224,8 @@ fn staged_migration(
             return Err(error);
         }
     };
-    let safety_copy_failure = match copy_database(live, &recovery) {
-        Err(error) => Some(sqlite_cause(&error)),
+    let safety_copy_failure = match copy_store(live, &recovery) {
+        Err(cause) => Some(cause),
         Ok(()) if fault == MigrationFault::DuringSafetyCopyValidation => {
             Some("injected validation fault".into())
         }
@@ -276,6 +288,8 @@ fn staged_migration(
     if fault == MigrationFault::AfterLivePromotion {
         return Err(StorageError::migration());
     }
+    // Before the rotation in `finish_promotion`, which would count them.
+    discard_superseded_points(live, &recovery);
     finish_promotion(live, &candidate)
 }
 
@@ -295,18 +309,30 @@ pub(super) fn rollback_failed_promotion(
             .and_then(|()| validate_source_snapshot(live, source_snapshot))
     })
     .map_err(|cause| StorageError::migration_not_put_back("promotion rollback", cause))?;
+    discard_superseded_points(live, recovery);
     discard(candidate, "candidate");
     remove_marker(live)
 }
 
 /// Reconciles a durable marker before ordinary startup corruption classification.
 pub(super) fn reconcile_promotion(live: &Path) -> Result<(), StorageError> {
-    let marker_path = migration_marker_path(live);
-    if !marker_path.exists() {
+    // Without a marker there is nothing to lock for, and on a first start no folder to lock in.
+    if !marker_exists(live)? {
+        return Ok(());
+    }
+    let _lock = lock_store(live);
+    reconcile_marked_promotion(live)
+}
+
+/// Finishes or undoes a marked promotion. The caller holds the store lock: without it, the marker
+/// may belong to a promotion that another process still has under way.
+fn reconcile_marked_promotion(live: &Path) -> Result<(), StorageError> {
+    if !marker_exists(live)? {
         return Ok(());
     }
     // Both log why they fail. The live store has not been checked yet, so do not say it was kept.
-    let marker = read_marker(&marker_path).map_err(|_| StorageError::migration_unfinished())?;
+    let marker = read_marker(&migration_marker_path(live))
+        .map_err(|_| StorageError::migration_unfinished())?;
     let (candidate, recovery) =
         marker_paths(live, &marker).map_err(|_| StorageError::migration_unfinished())?;
     let Err(unfinished) = validate_database(live, marker.target_version, true) else {
@@ -315,14 +341,25 @@ pub(super) fn reconcile_promotion(live: &Path) -> Result<(), StorageError> {
     // The live store is not a valid target and may be half promoted, so from here a failure
     // must not say the data was kept.
     log_step("interrupted promotion", unfinished);
-    validate_database(&recovery, marker.source_version, false).map_err(|failed| {
+    if let Err(failed) = validate_database(&recovery, marker.source_version, false) {
         log_step("recovery point check", failed);
-        StorageError::migration_unfinished()
-    })?;
+        // The promotion may never have touched the live store. If it is still a valid source,
+        // nothing has to be put back, so a bad recovery point must not lock the user out (#319).
+        if validate_database(live, marker.source_version, false).is_err() {
+            return Err(StorageError::migration_unfinished());
+        }
+        log_step(
+            "interrupted promotion",
+            "the live store is still the intact source; retrying the update",
+        );
+        discard(&candidate, "candidate");
+        return remove_marker(live);
+    }
     restored_and_checked(&recovery, live, || {
         validate_database(live, marker.source_version, false)
     })
     .map_err(|cause| StorageError::migration_not_put_back("startup rollback", cause))?;
+    discard_superseded_points(live, &recovery);
     discard(&candidate, "candidate");
     remove_marker(live)?;
     // The source is back, but this start still fails; the next one retries the upgrade.
@@ -341,13 +378,16 @@ fn finish_promotion(live: &Path, candidate: &Path) -> Result<(), StorageError> {
 
 /// Lists only regular files matching the exact managed recovery-point contract.
 pub(super) fn managed_recovery_points(live: &Path) -> Result<Vec<PathBuf>, StorageError> {
-    let directory = parent_of(live)?.join(RECOVERY_DIRECTORY);
-    if !directory.exists() {
-        return Ok(Vec::new());
-    }
-    let mut points = fs::read_dir(directory)
-        .map_err(|error| cleanup_failed("list", &error))?
-        .filter_map(Result::ok)
+    let entries = match fs::read_dir(parent_of(live)?.join(RECOVERY_DIRECTORY)) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries.map_err(|error| cleanup_failed("list", &error))?,
+    };
+    let mut points = entries
+        .filter_map(|entry| {
+            entry
+                .inspect_err(|error| drop(cleanup_failed("list entry", error)))
+                .ok()
+        })
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
         .filter_map(|entry| {
             let (timestamp_ms, _, _) = recovery_metadata(&entry.path())?;
@@ -366,9 +406,30 @@ pub(super) fn managed_recovery_points(live: &Path) -> Result<Vec<PathBuf>, Stora
     Ok(points.into_iter().map(|point| point.path).collect())
 }
 
+/// Removes the recovery points that earlier failed or interrupted updates from the same schema
+/// left behind. Each is a full copy of the store, so an update that fails on every start would
+/// pile them up, and rotation would let them push out an older schema's last point (#319).
+///
+/// Call it only when `kept` has just been checked: it is then the newest good copy of that schema.
+/// A failure is logged but never fatal.
+fn discard_superseded_points(live: &Path, kept: &Path) {
+    let schema_of = |point: &Path| recovery_metadata(point).map(|(_, _, version)| version);
+    let Some(schema) = schema_of(kept) else {
+        return;
+    };
+    for point in managed_recovery_points(live).unwrap_or_default() {
+        if point != kept
+            && schema_of(&point) == Some(schema)
+            && let Err(error) = fs::remove_file(&point)
+        {
+            drop(cleanup_failed("remove", &error));
+        }
+    }
+}
+
 /// Retains the two newest completed managed recovery points and ignores lookalikes.
 pub(super) fn prune_recovery_points(live: &Path) -> Result<(), StorageError> {
-    let protected = if migration_marker_path(live).exists() {
+    let protected = if marker_exists(live)? {
         let marker = read_marker(&migration_marker_path(live))?;
         Some(marker_paths(live, &marker)?.1)
     } else {

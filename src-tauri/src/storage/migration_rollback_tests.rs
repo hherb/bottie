@@ -493,5 +493,7 @@ fn has_staging_copy(database: &std::path::Path) -> bool {
 }
 mod causes;
 mod cleanup;
+mod lockout;
 mod recovery_directory;
+mod recovery_points;
 mod startup;

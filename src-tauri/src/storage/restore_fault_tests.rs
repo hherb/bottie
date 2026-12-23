@@ -343,10 +343,10 @@ fn checked_database_removal_reports_a_sidecar_it_could_not_remove() {
     fs::create_dir(&wal).expect("folder should be created");
     fs::write(&live, b"database").expect("database should be written");
 
-    assert!(!backup::remove_database_files_checked(&live));
+    assert!(backup::remove_database_files_checked(&live).is_err());
     assert!(!live.exists(), "the rest of the bundle is still removed");
     fs::remove_dir(&wal).expect("folder should be removed");
-    assert!(backup::remove_database_files_checked(&live));
+    assert!(backup::remove_database_files_checked(&live).is_ok());
 }
 
 #[cfg(unix)]
