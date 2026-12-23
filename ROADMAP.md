@@ -2,10 +2,10 @@
 
 This roadmap favors complete vertical slices over building every backend subsystem in isolation. Each milestone should leave the desktop application usable and preserve the Rust/WebView security boundary.
 
-## Current focus (2026-12-21)
+## Current focus (2026-12-23)
 
-- PRs up to #315 are merged (storage audit slice: schemas 26 to 28 and the staged-migration failure causes). In
-  review: PR #318 (#316: every staged-migration exit logs its cause, also into `storage-failures.log`).
+- PRs up to #318 are merged (storage audit slice: schemas 26 to 28, and every staged-migration exit logs its cause,
+  also into `storage-failures.log`). In progress: #319 (staged-migration follow-ups).
 - Next: the native-tools and workers slices of the `FIX_BOTTIE.md` follow-up audit and the semantic-indexer causes in
   #226, and #319 (staged-migration follow-ups from PR #318's review). #317 (a store that fails to start closes Bottie
   with no message) needs the running app.

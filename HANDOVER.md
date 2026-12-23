@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-21 (branch `fix/issue-316-migration-logging`).
+Last verified: 2026-12-23 (branch `fix/issue-319-staged-migration-followups`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-21, PRs up to #315 are merged. In review: PR #318 (#316, branch
-   `fix/issue-316-migration-logging`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-23, PRs up to #318 are merged. In progress: #319 (branch
+   `fix/issue-319-staged-migration-followups`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -42,7 +42,7 @@ Last verified: 2026-12-21 (branch `fix/issue-316-migration-logging`).
 
 ## Audit fixes done
 
-2026-12-21 (#316, PR #318): no schema change.
+2026-12-21 (#316, PR #318, merged): no schema change.
 
 - Every exit of the staged migration now logs a path-free `step: cause` line through `error::log_step`. The lines also
   go to `storage-failures.log` beside the store, because a release build shows no stderr. `initialize_for_app` names
