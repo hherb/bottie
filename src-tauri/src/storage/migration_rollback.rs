@@ -6,12 +6,10 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use rusqlite::{Connection, MAIN_DB};
-
 use super::{
     CURRENT_SCHEMA_VERSION, ConversationStore, StorageError,
-    backup::{copy_database, remove_database_files_checked, remove_database_sidecars},
-    error::{log_step, retry_unwritten_lines, sqlite_cause},
+    backup::copy_database,
+    error::{log_step, sqlite_cause},
     migration_validation::{
         CheckFailed, SourceSnapshot, read_only_connection, schema_is_empty, schema_version,
         source_snapshot, validate_connection, validate_database, validate_source_snapshot,
@@ -21,10 +19,12 @@ use super::{
 
 mod marker;
 mod paths;
+mod replace;
 
 pub(super) use marker::migration_marker_path;
 use marker::{PromotionMarker, marker_paths, read_marker, remove_marker, write_marker};
 use paths::{candidate_path, leaf_name, parent_of, recovery_metadata, recovery_path};
+use replace::{discard, restored_and_checked};
 
 const CANDIDATE_PREFIX: &str = ".bottie-migration-candidate";
 const RECOVERY_DIRECTORY: &str = "migration-backups";
@@ -115,16 +115,6 @@ fn sweep_stale_copies(directory: &Path) {
             format!("{failed} stale migration copies could not be checked or removed"),
         );
     }
-}
-
-/// Removes one database copy and its SQLite sidecars. A leftover is logged but never fatal:
-/// nothing depends on it being gone, yet each one can be a full copy of the store (#316).
-fn discard(copy: &Path, what: &str) {
-    if !remove_database_files_checked(copy) {
-        log_step("cleanup", format!("a {what} file could not be removed"));
-    }
-    // Removing the copy may have freed the space the log needed.
-    retry_unwritten_lines();
 }
 
 /// Classifies the source through read-only SQLite connections and exact ledger validation.
@@ -289,18 +279,6 @@ fn staged_migration(
     finish_promotion(live, &candidate)
 }
 
-/// Restores `source` over `live`, then runs `check` on the result. Returns a path-free cause
-/// for the log: why the restore failed, or the check that failed (#314, #316).
-fn restored_and_checked(
-    source: &Path,
-    live: &Path,
-    check: impl FnOnce() -> Result<(), CheckFailed>,
-) -> Result<(), String> {
-    restore_database(source, live)
-        .map_err(|cause| format!("restore into the live file: {cause}"))?;
-    check().map_err(|failed| failed.to_string())
-}
-
 /// Restores a verified source recovery point after a failed live promotion. Returns `Ok` when
 /// the source is back in place and the marker is gone; the caller still fails the upgrade. A
 /// failed put-back logs its cause, leaves candidate and marker for the next start, and returns
@@ -358,61 +336,6 @@ fn finish_promotion(live: &Path, candidate: &Path) -> Result<(), StorageError> {
     // A failed prune is already logged. The store is migrated and valid, so an old recovery
     // point that stays must not fail this start (#316).
     let _ = prune_recovery_points(live);
-    Ok(())
-}
-
-/// Restores a source database into one destination through SQLite's online backup API, and falls
-/// back to `replace_database` when that fails, as it does for a destination SQLite cannot open.
-/// The error is a path-free cause for the log that names both attempts (#316).
-fn restore_database(source: &Path, destination: &Path) -> Result<(), String> {
-    let Err(online) = Connection::open(destination)
-        .and_then(|mut live| live.restore(MAIN_DB, source, None::<fn(rusqlite::backup::Progress)>))
-    else {
-        return Ok(());
-    };
-    replace_database(source, destination).map_err(|replacement| {
-        format!(
-            "online restore: {}; replacement {replacement}",
-            sqlite_cause(&online)
-        )
-    })
-}
-
-/// Replaces the destination with a copy of the source on the same volume: copy, move the old
-/// file aside, move the copy in. The error names the step that failed and its path-free cause.
-fn replace_database(source: &Path, destination: &Path) -> Result<(), String> {
-    let parent = destination.parent().ok_or("copy: no parent folder")?;
-    let operation_id = uuid::Uuid::new_v4();
-    let replacement = parent.join(format!("{REPLACEMENT_PREFIX}-{operation_id}.sqlite3"));
-    let displaced = parent.join(format!("{DISPLACED_PREFIX}-{operation_id}.sqlite3"));
-    if let Err(error) = copy_database(source, &replacement) {
-        discard(&replacement, "replacement");
-        return Err(format!("copy: {}", sqlite_cause(&error)));
-    }
-    // SQLite would replay a leftover WAL into the database installed beside it (#279).
-    if !remove_database_sidecars(destination) {
-        discard(&replacement, "replacement");
-        return Err("sidecars: could not be removed".into());
-    }
-    let displaced_live = destination.exists();
-    if displaced_live && let Err(error) = fs::rename(destination, &displaced) {
-        discard(&replacement, "replacement");
-        return Err(format!("move aside: {}", error.kind()));
-    }
-    if let Err(error) = fs::rename(&replacement, destination) {
-        discard(&replacement, "replacement");
-        let install = format!("install: {}", error.kind());
-        if displaced_live && let Err(put_back) = fs::rename(&displaced, destination) {
-            // The live path is now empty, so the log must say where the previous file went.
-            return Err(format!(
-                "{install}; the previous file could not be moved back ({}) and is kept as a \
-                 {DISPLACED_PREFIX} file beside the store",
-                put_back.kind()
-            ));
-        }
-        return Err(install);
-    }
-    discard(&displaced, "displaced store");
     Ok(())
 }
 
