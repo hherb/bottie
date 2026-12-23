@@ -496,4 +496,5 @@ mod cleanup;
 mod lockout;
 mod recovery_directory;
 mod recovery_points;
+mod restore_staging;
 mod startup;

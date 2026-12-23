@@ -349,6 +349,28 @@ fn checked_database_removal_reports_a_sidecar_it_could_not_remove() {
     assert!(backup::remove_database_files_checked(&live).is_ok());
 }
 
+/// SQLite would replay the earlier backup's leftover WAL into the new backup (#323).
+#[test]
+fn a_backup_over_a_file_whose_wal_cannot_be_removed_fails_and_keeps_that_file() {
+    let (live, earlier) = live_store_and_backup();
+    let before = fs::read(&earlier).expect("earlier backup should read");
+    let wal = std::path::PathBuf::from(format!("{}-wal", earlier.display()));
+    // A folder in its place cannot be removed as a file, like a WAL another program holds open.
+    fs::create_dir(&wal).expect("folder should be created");
+
+    let error = live
+        .backup_to(&earlier)
+        .expect_err("a backup beside a stale WAL must not count as saved");
+
+    assert!(error.message.contains("local data backup ("), "{error:?}");
+    assert_eq!(
+        fs::read(&earlier).expect("earlier backup should read"),
+        before
+    );
+    fs::remove_dir(&wal).expect("folder should be removed");
+    live.backup_to(&earlier).expect("the retry should save");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_pause_that_cannot_be_saved_still_pauses_and_reads_as_unsaved() {

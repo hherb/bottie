@@ -4,7 +4,7 @@ This roadmap favors complete vertical slices over building every backend subsyst
 
 ## Current focus (2026-12-23)
 
-- PRs up to #318 are merged (storage audit slice: schemas 26 to 28, and every staged-migration exit logs its cause,
+- PRs up to #320 are merged (storage audit slice: schemas 26 to 28, and every staged-migration exit logs its cause,
   also into `storage-failures.log`). In review: PR #320 (#319: staged-migration lock-out, recovery points, races).
 - Next: the native-tools and workers slices of the `FIX_BOTTIE.md` follow-up audit and the semantic-indexer causes in
   #226, the dropped log causes left in #319, and the storage issues from PR #320's review (#321 restore staging,

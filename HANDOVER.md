@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-23 (branch `fix/issue-319-staged-migration-followups`).
+Last verified: 2026-12-24 (branch `fix/issues-321-323-319-restore-staging`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-23, PRs up to #318 are merged. In review: PR #320 (#319, branch
-   `fix/issue-319-staged-migration-followups`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-24, PRs up to #320 are merged. In progress: #321, #323 and what
+   is left of #319 (branch `fix/issues-321-323-319-restore-staging`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -47,7 +47,7 @@ Last verified: 2026-12-23 (branch `fix/issue-319-staged-migration-followups`).
 
 ## Audit fixes done
 
-2026-12-23 (#319, PR #320): no schema change. The contract is in `MIGRATION-ROLLBACK.md`.
+2026-12-23 (#319, PR #320, merged): no schema change. The contract is in `MIGRATION-ROLLBACK.md`.
 
 - An interrupted update whose recovery point is bad no longer locks the user out when the live store is still the valid
   source: the start drops the marker and retries the update.

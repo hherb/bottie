@@ -15,8 +15,7 @@ use super::{
     ConversationStore, StorageError,
     automatic_backup::{automatic_backup_directory, managed_backups},
     backup::{
-        copy_database, remove_database_files, remove_database_files_checked, remove_dir_checked,
-        restore_staging_path, validate_restore_source,
+        copy_database, remove_database_files_checked, remove_dir_checked, validate_restore_source,
     },
     fault_seam::{Fault, injected},
     now_ms,
@@ -25,6 +24,7 @@ use super::{
         clear_recovery_marker, recovery_marker_exists, usable_marked_safety_copy,
         write_recovery_marker,
     },
+    restore_staging::RestoreStaging,
 };
 
 mod corruption;
@@ -32,9 +32,6 @@ mod corruption;
 use corruption::existing_store_is_corrupt;
 
 const DAMAGED_STORE_DIRECTORY_PREFIX: &str = "bottie-damaged-data";
-const RECOVERY_REPLACEMENT_PREFIX: &str = ".bottie-recovery-replacement";
-const RECOVERY_ATTACHMENT_STAGING_PREFIX: &str = ".bottie-recovery-attachments";
-const RECOVERY_GENERATED_ASSET_STAGING_PREFIX: &str = ".bottie-recovery-generated-assets";
 const SQLITE_SIDECAR_SUFFIXES: &[&str] = &["-wal", "-shm"];
 
 /// Startup result that keeps the native app available when SQLite reports corruption.
@@ -224,22 +221,9 @@ impl ConversationStore {
         preservation: &Path,
     ) -> Result<(), StorageError> {
         validate_restore_source(source)?;
-        let staging = restore_staging_path(&self.path)?;
-        let replacement = recovery_replacement_path(&self.path)?;
-        let attachment_staging = recovery_attachment_staging_path(&self.path)?;
-        let generated_asset_staging = recovery_generated_asset_staging_path(&self.path)?;
-        let result = self.recover_through_replacement(
-            source,
-            preservation,
-            &staging,
-            &replacement,
-            &attachment_staging,
-            &generated_asset_staging,
-        );
-        remove_database_files(&staging);
-        remove_database_files(&replacement);
-        let _ = fs::remove_dir_all(&attachment_staging);
-        let _ = fs::remove_dir_all(&generated_asset_staging);
+        let staging = RestoreStaging::create(&self.path)?;
+        let result = self.recover_through_replacement(source, preservation, &staging);
+        staging.remove();
         // Removes the folder only when nothing is preserved in it, e.g. after a clean put-back.
         let _ = fs::remove_dir(preservation);
         // Shared restore steps report a kept "pre-restore safety copy", which recovery never makes.
@@ -257,14 +241,13 @@ impl ConversationStore {
         &self,
         source: &Path,
         preservation: &Path,
-        staging: &Path,
-        replacement: &Path,
-        attachment_staging: &Path,
-        generated_asset_staging: &Path,
+        restore_staging: &RestoreStaging,
     ) -> Result<(), StorageError> {
-        copy_database(source, staging).map_err(|_| StorageError::invalid_backup())?;
-        ConversationStore::initialize(staging.to_path_buf())
-            .map_err(|_| StorageError::invalid_backup())?;
+        restore_staging.copy_and_update(source)?;
+        let staging = &restore_staging.database();
+        let replacement = &restore_staging.replacement();
+        let attachment_staging = &restore_staging.attachments();
+        let generated_asset_staging = &restore_staging.generated_assets();
         let has_portable_payload =
             extract_portable_payload(staging, attachment_staging, generated_asset_staging)?;
         let has_generated_asset_payload = generated_asset_staging.exists();
@@ -368,15 +351,6 @@ impl Drop for PauseIfUnwinding<'_> {
     }
 }
 
-/// Chooses a unique same-directory replacement so installation can use one filesystem rename.
-fn recovery_replacement_path(live: &Path) -> Result<PathBuf, StorageError> {
-    let parent = live.parent().ok_or_else(StorageError::restore)?;
-    Ok(parent.join(format!(
-        "{RECOVERY_REPLACEMENT_PREFIX}-{}.sqlite3",
-        uuid::Uuid::new_v4()
-    )))
-}
-
 /// Moves the damaged main database and present SQLite sidecars into one private directory.
 fn preserve_database_bundle(
     live: &Path,
@@ -452,22 +426,4 @@ fn database_bundle_paths(live: &Path) -> Vec<PathBuf> {
         paths.push(PathBuf::from(sidecar));
     }
     paths
-}
-
-/// Chooses a unique native-only directory for rehydrating a recovery snapshot's attachment bytes.
-fn recovery_attachment_staging_path(live: &Path) -> Result<PathBuf, StorageError> {
-    let parent = live.parent().ok_or_else(StorageError::restore)?;
-    Ok(parent.join(format!(
-        "{RECOVERY_ATTACHMENT_STAGING_PREFIX}-{}",
-        uuid::Uuid::new_v4()
-    )))
-}
-
-/// Chooses a unique directory for rehydrating a recovery snapshot's generated PNGs.
-fn recovery_generated_asset_staging_path(live: &Path) -> Result<PathBuf, StorageError> {
-    let parent = live.parent().ok_or_else(StorageError::restore)?;
-    Ok(parent.join(format!(
-        "{RECOVERY_GENERATED_ASSET_STAGING_PREFIX}-{}",
-        uuid::Uuid::new_v4()
-    )))
 }

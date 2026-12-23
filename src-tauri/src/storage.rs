@@ -68,6 +68,7 @@ mod portable_export;
 mod ratings;
 mod recovery;
 mod recovery_marker;
+mod restore_staging;
 mod retention;
 mod retention_migration;
 mod runs;

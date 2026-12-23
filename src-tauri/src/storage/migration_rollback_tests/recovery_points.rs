@@ -76,10 +76,10 @@ fn a_finished_update_does_not_let_failed_attempts_push_out_an_older_schemas_poin
     assert!(failed_attempts.iter().all(|point| !point.exists()));
 }
 
-/// A restore migrates a copy of the backup beside the live store, so both share one folder of
-/// recovery points. The live store's own point is not a leftover of that update.
+/// A restore migrates its copy of the backup in a folder of its own (#321), so however many run,
+/// the live store's folder keeps the live store's own point and gains none.
 #[test]
-fn restoring_an_older_backup_keeps_the_live_stores_own_recovery_point() {
+fn restoring_older_backups_leaves_the_live_stores_recovery_points_alone() {
     let path = test_database_path();
     drop(version_one_fixture(&path, "live-before-update"));
     let store = ConversationStore::initialize(path.clone()).expect("the update should succeed");
@@ -87,16 +87,22 @@ fn restoring_an_older_backup_keeps_the_live_stores_own_recovery_point() {
     assert_eq!(own.len(), 1, "{own:?}");
     let backup = path.with_file_name("older-backup.sqlite3");
     drop(version_one_fixture(&backup, "in-older-backup"));
-    let safety_copy = store
-        .pre_restore_backup_path()
-        .expect("safety copy should have a path");
 
-    store
-        .restore_from(&backup, &safety_copy)
-        .expect("the backup should restore");
+    // One more than the rotation keeps.
+    for _ in 0..3 {
+        let safety_copy = store
+            .pre_restore_backup_path()
+            .expect("safety copy should have a path");
+        store
+            .restore_from(&backup, &safety_copy)
+            .expect("the backup should restore");
+    }
 
     assert!(conversation_exists(&path, "in-older-backup"));
-    assert!(own[0].exists());
+    assert_eq!(
+        managed_recovery_points(&path).expect("recovery points should list"),
+        own
+    );
     assert!(conversation_exists(&own[0], "live-before-update"));
 }
 

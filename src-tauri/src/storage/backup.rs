@@ -17,13 +17,11 @@ use super::portable_backup::{
     validate_portable_payload,
 };
 use super::recovery_marker::{clear_recovery_marker, write_recovery_marker};
+use super::restore_staging::RestoreStaging;
 use super::staging_sweep::{StagingSweep, remove_stale_staging_files, stale_staging_cutoff};
 use super::{CURRENT_SCHEMA_VERSION, ConversationStore, StorageError, now_ms};
 
 const PRE_RESTORE_FILE_PREFIX: &str = "bottie-pre-restore";
-pub(super) const RESTORE_STAGING_FILE_PREFIX: &str = ".bottie-restore-staging";
-pub(super) const ATTACHMENT_RESTORE_STAGING_PREFIX: &str = ".bottie-attachment-restore";
-pub(super) const GENERATED_ASSET_RESTORE_STAGING_PREFIX: &str = ".bottie-generated-asset-restore";
 pub(super) const MANUAL_BACKUP_STAGING_PREFIX: &str = ".bottie-backup";
 pub(super) const REQUIRED_BACKUP_TABLES: &[&str] = &[
     "schema_migrations",
@@ -73,8 +71,10 @@ impl ConversationStore {
             uuid::Uuid::new_v4()
         ));
         let result = self.write_verified_backup(&staging).and_then(|skipped| {
-            let _ = remove_database_sidecars(destination);
-            fs::rename(&staging, destination)
+            // SQLite would replay a WAL left from the earlier file into the new backup, so one that stays fails the
+            // backup and leaves the earlier file in place (#323).
+            remove_database_sidecars(destination)
+                .and_then(|()| fs::rename(&staging, destination))
                 .map_err(|error| StorageError::backup_because(error.kind()))?;
             Ok(skipped)
         });
@@ -142,19 +142,9 @@ impl ConversationStore {
             return Err(StorageError::invalid_backup());
         }
         validate_restore_source(source)?;
-        let staging = restore_staging_path(&self.path)?;
-        let attachment_staging = attachment_restore_staging_path(&self.path)?;
-        let generated_asset_staging = generated_asset_restore_staging_path(&self.path)?;
-        let restore_result = self.restore_through_staging(
-            source,
-            safety_copy,
-            &staging,
-            &attachment_staging,
-            &generated_asset_staging,
-        );
-        remove_database_files(&staging);
-        let _ = fs::remove_dir_all(&attachment_staging);
-        let _ = fs::remove_dir_all(&generated_asset_staging);
+        let staging = RestoreStaging::create(&self.path)?;
+        let restore_result = self.restore_through_staging(source, safety_copy, &staging);
+        staging.remove();
         self.settle_restore_pause(restore_result)
     }
 
@@ -163,13 +153,12 @@ impl ConversationStore {
         &self,
         source: &Path,
         safety_copy: &Path,
-        staging: &Path,
-        attachment_staging: &Path,
-        generated_asset_staging: &Path,
+        restore_staging: &RestoreStaging,
     ) -> Result<SkippedFiles, StorageError> {
-        copy_database(source, staging).map_err(|_| StorageError::invalid_backup())?;
-        ConversationStore::initialize(staging.to_path_buf())
-            .map_err(|_| StorageError::invalid_backup())?;
+        restore_staging.copy_and_update(source)?;
+        let staging = &restore_staging.database();
+        let attachment_staging = &restore_staging.attachments();
+        let generated_asset_staging = &restore_staging.generated_assets();
         validate_restore_source(staging)?;
         let has_portable_payload =
             extract_portable_payload(staging, attachment_staging, generated_asset_staging)?;
@@ -336,24 +325,6 @@ pub(super) fn validate_restore_source(path: &Path) -> Result<(), StorageError> {
     }
 }
 
-/// Chooses a unique same-parent directory for rehydrating a portable attachment payload.
-fn attachment_restore_staging_path(live: &Path) -> Result<PathBuf, StorageError> {
-    let parent = live.parent().ok_or_else(StorageError::restore)?;
-    Ok(parent.join(format!(
-        "{ATTACHMENT_RESTORE_STAGING_PREFIX}-{}",
-        uuid::Uuid::new_v4()
-    )))
-}
-
-/// Chooses a unique same-parent directory for rehydrating generated PNG payloads.
-fn generated_asset_restore_staging_path(live: &Path) -> Result<PathBuf, StorageError> {
-    let parent = live.parent().ok_or_else(StorageError::restore)?;
-    Ok(parent.join(format!(
-        "{GENERATED_ASSET_RESTORE_STAGING_PREFIX}-{}",
-        uuid::Uuid::new_v4()
-    )))
-}
-
 /// Installs staged attachment bytes while retaining the previous root for rollback.
 fn install_attachment_staging(staging: &Path, live: &Path) -> Result<PathBuf, StorageError> {
     let parent = live.parent().ok_or_else(StorageError::restore)?;
@@ -435,15 +406,6 @@ pub(super) fn roll_back_live_database(
     }
     strip_portable_payload_from_connection(live)
         .map_err(|_| StorageError::restore_rollback_failed())
-}
-
-/// Chooses a unique same-directory staging file so restore never mutates the selected backup.
-pub(super) fn restore_staging_path(live: &Path) -> Result<PathBuf, StorageError> {
-    let parent = live.parent().ok_or_else(StorageError::restore)?;
-    Ok(parent.join(format!(
-        "{RESTORE_STAGING_FILE_PREFIX}-{}.sqlite3",
-        uuid::Uuid::new_v4()
-    )))
 }
 
 /// Removes the exact temporary database and any SQLite sidecars left by validation.

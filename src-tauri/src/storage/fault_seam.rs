@@ -25,6 +25,9 @@ pub(super) enum Fault {
     /// A checked removal (`remove_file_checked`, `remove_dir_checked`) reporting that its target stayed, as when
     /// a failed recovery cannot remove what it installed. The removal itself still runs.
     RemoveChecked,
+    /// Panics while a restore's copy of an older backup is being updated, right after that update wrote its
+    /// promotion marker, standing in for a killed process (`RestoreStaging::copy_and_update`, #321).
+    KillStagingMigration,
     /// Panics right after SQLite's restore changed the live database, standing in for a process killed mid-restore
     /// (#283). Only meaningful without the command layer's unwind guard, as in the storage tests.
     KillAfterLiveRestore,

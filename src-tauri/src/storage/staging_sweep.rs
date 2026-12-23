@@ -19,12 +19,19 @@ use std::{
 };
 
 use super::{
-    ConversationStore,
-    backup::{
-        ATTACHMENT_RESTORE_STAGING_PREFIX, GENERATED_ASSET_RESTORE_STAGING_PREFIX,
-        MANUAL_BACKUP_STAGING_PREFIX, RESTORE_STAGING_FILE_PREFIX,
-    },
+    ConversationStore, backup::MANUAL_BACKUP_STAGING_PREFIX,
+    restore_staging::RESTORE_STAGING_PREFIX,
 };
+
+/// Staging that builds before #321 left beside the store when a restore or recovery was killed. Each is only a copy
+/// of data from the backup. Those builds never swept the `recovery` ones.
+const EARLIER_RESTORE_STAGING_PREFIXES: [&str; 5] = [
+    ".bottie-attachment-restore",
+    ".bottie-generated-asset-restore",
+    ".bottie-recovery-replacement",
+    ".bottie-recovery-attachments",
+    ".bottie-recovery-generated-assets",
+];
 
 /// Minimum age before a staging entry counts as abandoned.
 // shortcut: age is the top-level entry's mtime, so a second instance's restore running past an hour could be swept;
@@ -162,16 +169,9 @@ impl ConversationStore {
         let Some(directory) = self.path.parent() else {
             return StagingSweep::default();
         };
-        remove_stale_staging(
-            directory,
-            &[
-                RESTORE_STAGING_FILE_PREFIX,
-                ATTACHMENT_RESTORE_STAGING_PREFIX,
-                GENERATED_ASSET_RESTORE_STAGING_PREFIX,
-                MANUAL_BACKUP_STAGING_PREFIX,
-            ],
-            stale_staging_cutoff(),
-        )
+        let mut prefixes = vec![RESTORE_STAGING_PREFIX, MANUAL_BACKUP_STAGING_PREFIX];
+        prefixes.extend(EARLIER_RESTORE_STAGING_PREFIXES);
+        remove_stale_staging(directory, &prefixes, stale_staging_cutoff())
     }
 }
 
@@ -247,6 +247,9 @@ pub(super) mod tests {
             ".bottie-restore-staging-x.sqlite3",
             ".bottie-attachment-restore-x",
             ".bottie-generated-asset-restore-x",
+            ".bottie-recovery-replacement-x.sqlite3",
+            ".bottie-recovery-attachments-x",
+            ".bottie-recovery-generated-assets-x",
             ".bottie-backup-x.part",
         ];
         let kept = [
@@ -260,7 +263,7 @@ pub(super) mod tests {
         assert_eq!(
             store.sweep_interrupted_restore_staging(),
             StagingSweep {
-                removed: 4,
+                removed: swept.len(),
                 failed: 0
             }
         );

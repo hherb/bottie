@@ -9,7 +9,6 @@ use std::{
 
 use super::{
     CURRENT_SCHEMA_VERSION, ConversationStore, StorageError,
-    backup::RESTORE_STAGING_FILE_PREFIX,
     error::{log_step, sqlite_cause},
     migration_validation::{
         CheckFailed, SourceSnapshot, read_only_connection, schema_is_empty, schema_version,
@@ -431,16 +430,6 @@ pub(super) fn managed_recovery_points(live: &Path) -> Result<Vec<PathBuf>, Stora
 /// Call it only when `kept` has just been checked: it is then the newest good copy of that schema.
 /// A failure is logged but never fatal.
 fn discard_superseded_points(live: &Path, kept: &Path) {
-    // A restore migrates its staging copy in the live store's folder (`restore_staging_path`), so
-    // the other points there are the live store's own, not leftovers of this update.
-    // shortcut: a check of the name, until restores migrate in a folder of their own (#321).
-    let is_restore_staging = live
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.starts_with(RESTORE_STAGING_FILE_PREFIX));
-    if is_restore_staging {
-        return;
-    }
     let schema_of = |point: &Path| recovery_metadata(point).map(|(_, _, version)| version);
     let Some(schema) = schema_of(kept) else {
         return;
