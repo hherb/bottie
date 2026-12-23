@@ -76,8 +76,9 @@ impl StorageError {
     }
 
     /// An interrupted update that this start can neither finish nor undo, because its marker cannot
-    /// be read or its recovery point is bad. The caller has logged why. Nothing was changed, but
-    /// the live store may be half promoted and the copy may be damaged, so promise neither (#316).
+    /// be read, or both its recovery point and the live store are bad (#319). The caller has logged
+    /// why. Nothing was changed, but the live store may be half promoted and the copy may be
+    /// damaged, so promise neither (#316).
     pub(super) fn migration_unfinished() -> Self {
         Self {
             code: "migration_failed",

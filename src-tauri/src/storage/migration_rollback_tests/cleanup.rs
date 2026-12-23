@@ -47,8 +47,8 @@ fn a_rollback_that_cannot_restore_logs_both_attempts_and_warns_the_user() {
     assert_eq!(
         LOGGED_STEPS.take(),
         ["promotion rollback: restore into the live file: \
-          online restore: Error code 26: file is not a database; \
-          replacement copy: Error code 26: file is not a database"]
+          online restore: source: schema version: Error code 26: file is not a database; \
+          replacement copy: source: schema version: Error code 26: file is not a database"]
     );
     assert!(error.message.contains(NOT_PUT_BACK), "{}", error.message);
     assert!(candidate.exists());
@@ -57,16 +57,17 @@ fn a_rollback_that_cannot_restore_logs_both_attempts_and_warns_the_user() {
     assert!(conversation_exists(&path, "unrestorable-source"));
 }
 
-/// SQLite would replay a leftover WAL into the database installed beside it (#279).
+/// SQLite would replay a leftover WAL into the database installed beside it (#279), so it goes
+/// aside with the store it belongs to (#319).
 #[test]
-fn a_wal_that_cannot_be_removed_stops_the_replacement() {
+fn a_replaced_store_takes_its_wal_with_it() {
     let path = test_database_path();
     let recovery = path.with_file_name("recovery.sqlite3");
     drop(version_one_fixture(&path, "wal-source"));
     let snapshot = source_snapshot(&path).expect("source snapshot should read");
     fs::copy(&path, &recovery).expect("recovery point should copy");
     fs::write(&path, b"damaged during promotion").expect("live store should be damaged");
-    // A folder where the WAL belongs cannot be removed as a file.
+    // A folder where the WAL belongs can be moved, but not removed as a file.
     let wal = path.with_file_name(format!(
         "{}-wal",
         path.file_name()
@@ -78,19 +79,22 @@ fn a_wal_that_cannot_be_removed_stops_the_replacement() {
     LOGGED_STEPS.take();
 
     rollback_failed_promotion(&path, &path.with_file_name("none"), &recovery, 1, &snapshot)
-        .expect_err("a leftover WAL should stop the rollback");
+        .expect("the source should be put back");
 
     let logged = LOGGED_STEPS.take();
-    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert_eq!(logged.len(), 2, "{logged:?}");
     assert!(
-        logged[0].ends_with("; replacement sidecars: could not be removed"),
+        logged[0].starts_with("cleanup: a displaced store file could not be removed: "),
         "{logged:?}"
     );
+    // SQLite could not open that WAL, and the log says the fallback was used.
     assert_eq!(
-        fs::read(&path).expect("live file should stay"),
-        b"damaged during promotion"
+        logged[1],
+        "restore into the live file: online restore: copy: Error code 14: unable to open database file; \
+         a replacement copy was installed instead"
     );
-    assert!(!has_staging_copy(&path));
+    assert!(!wal.is_dir());
+    assert!(conversation_exists(&path, "wal-source"));
 }
 
 #[test]
@@ -108,9 +112,12 @@ fn a_candidate_that_cannot_be_removed_is_logged_but_does_not_fail_the_rollback()
     rollback_failed_promotion(&path, &candidate, &recovery, 1, &snapshot)
         .expect("the source is back in place");
 
-    assert_eq!(
-        LOGGED_STEPS.take(),
-        ["cleanup: a candidate file could not be removed"]
+    let logged = LOGGED_STEPS.take();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    // The cause's text differs between systems, but there must be one (#319).
+    assert!(
+        logged[0].starts_with("cleanup: a candidate file could not be removed: "),
+        "{logged:?}"
     );
 }
 
@@ -133,6 +140,7 @@ fn candidates_left_by_earlier_failed_starts_are_removed_once_stale() {
         &format!(".bottie-migration-replacement-{id}.sqlite3"),
         7_200,
     );
+    let stale_marker = leftover(&format!(".bottie-migration-marker-{id}"), 7_200);
     // A displaced file can be the only copy of the previous store, and a young candidate can
     // belong to a start that is still running: both stay.
     let displaced = leftover(&format!(".bottie-migration-displaced-{id}.sqlite3"), 7_200);
@@ -149,6 +157,7 @@ fn candidates_left_by_earlier_failed_starts_are_removed_once_stale() {
     ConversationStore::initialize(path.clone()).expect("the upgrade should succeed");
 
     assert!(!stale.exists() && !stale_wal.exists() && !stale_replacement.exists());
+    assert!(!stale_marker.exists());
     assert!(displaced.exists() && young.exists() && lookalike.exists());
     assert_eq!(database_version(&path), CURRENT_SCHEMA_VERSION);
 }
@@ -185,10 +194,11 @@ fn a_start_that_cannot_prune_old_recovery_points_succeeds_and_logs_it() {
     drop(version_one_fixture(&path, "prune-source"));
     failed_start(&path, MigrationFault::AfterLivePromotion);
     let recovery_directory = path.with_file_name("migration-backups");
-    // Two newer points make this upgrade's own point the third, which rotation removes.
+    // Two newer points of another schema make this upgrade's own point the third, which rotation
+    // removes.
     for timestamp in [i64::MAX - 1, i64::MAX] {
         let name = format!(
-            "bottie-migration-{timestamp}-{}-v1.sqlite3",
+            "bottie-migration-{timestamp}-{}-v7.sqlite3",
             uuid::Uuid::new_v4()
         );
         fs::write(recovery_directory.join(name), b"managed fixture").expect("point should write");
@@ -239,8 +249,9 @@ fn a_read_only_data_folder_logs_the_sweep_and_the_candidate_copy() {
     assert_eq!(
         LOGGED_STEPS.take(),
         [
+            "migration lock: permission denied; going on without it",
             "cleanup: 1 stale migration copies could not be checked or removed",
-            "candidate copy: Error code 14: unable to open database file"
+            "candidate copy: destination: Error code 14: unable to open database file"
         ]
     );
 }

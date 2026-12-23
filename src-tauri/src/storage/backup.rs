@@ -73,7 +73,7 @@ impl ConversationStore {
             uuid::Uuid::new_v4()
         ));
         let result = self.write_verified_backup(&staging).and_then(|skipped| {
-            remove_database_sidecars(destination);
+            let _ = remove_database_sidecars(destination);
             fs::rename(&staging, destination)
                 .map_err(|error| StorageError::backup_because(error.kind()))?;
             Ok(skipped)
@@ -86,7 +86,7 @@ impl ConversationStore {
     ///
     /// On failure `path` may hold partial bytes; callers write to a staging path and clean up.
     pub(super) fn write_verified_backup(&self, path: &Path) -> Result<SkippedFiles, StorageError> {
-        remove_database_sidecars(path);
+        let _ = remove_database_sidecars(path);
         let source = self.open()?;
         source
             .backup(MAIN_DB, path, None)
@@ -451,33 +451,38 @@ pub(super) fn remove_database_files(path: &Path) {
     let _ = remove_database_files_checked(path);
 }
 
-/// Removes a database and its SQLite sidecars, returning whether none of them is left.
+/// Removes a database and its SQLite sidecars. It tries every file and returns the first failure (#319).
 ///
 /// A file that was already absent counts as removed. Use this where a leftover matters, e.g. a WAL that SQLite
 /// would replay into the next database opened at `path` (#279).
-pub(super) fn remove_database_files_checked(path: &Path) -> bool {
+pub(super) fn remove_database_files_checked(path: &Path) -> std::io::Result<()> {
     let main_removed = remove_file_checked(path);
-    remove_database_sidecars(path) && main_removed
+    let sidecars_removed = remove_database_sidecars(path);
+    main_removed.and(sidecars_removed)
 }
 
-/// Removes only SQLite WAL/shared-memory sidecars for one exact database path, returning whether both are gone.
-pub(super) fn remove_database_sidecars(path: &Path) -> bool {
-    let mut all_removed = true;
+/// Removes only SQLite WAL/shared-memory sidecars for one exact database path. It tries both and returns the first
+/// failure.
+fn remove_database_sidecars(path: &Path) -> std::io::Result<()> {
+    let mut all_removed = Ok(());
     for suffix in ["-wal", "-shm"] {
         let mut sidecar = path.as_os_str().to_os_string();
         sidecar.push(suffix);
-        all_removed &= remove_file_checked(&PathBuf::from(sidecar));
+        all_removed = all_removed.and(remove_file_checked(&PathBuf::from(sidecar)));
     }
     all_removed
 }
 
-/// Removes one file, returning whether it is gone; a file that was already absent counts as removed.
-fn remove_file_checked(path: &Path) -> bool {
+/// Removes one file; a file that was already absent counts as removed.
+fn remove_file_checked(path: &Path) -> std::io::Result<()> {
     let removed = match fs::remove_file(path) {
-        Ok(()) => true,
-        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
     };
-    removed && !injected(Fault::RemoveChecked)
+    if injected(Fault::RemoveChecked) {
+        return Err(std::io::Error::other("injected removal failure"));
+    }
+    removed
 }
 
 /// Removes a folder tree, returning whether it is gone; a folder that was already absent counts as removed.

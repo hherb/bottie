@@ -318,7 +318,7 @@ impl ConversationStore {
         installed_attachments: bool,
         installed_generated_assets: bool,
     ) -> StorageError {
-        let mut removed = remove_database_files_checked(&self.path);
+        let mut removed = remove_database_files_checked(&self.path).is_ok();
         if installed_attachments {
             removed &= remove_dir_checked(&self.attachment_root());
         }

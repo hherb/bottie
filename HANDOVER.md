@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-21 (branch `fix/issue-316-migration-logging`).
+Last verified: 2026-12-23 (branch `fix/issue-319-staged-migration-followups`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-21, PRs up to #315 are merged. In review: PR #318 (#316, branch
-   `fix/issue-316-migration-logging`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-23, PRs up to #318 are merged. In review: PR #320 (#319, branch
+   `fix/issue-319-staged-migration-followups`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -21,8 +21,13 @@ Last verified: 2026-12-21 (branch `fix/issue-316-migration-logging`).
    panics, so Bottie closes with no window and no message. None of the `migration_failed` or `newer_schema` texts can
    reach the user until that is fixed; `storage-failures.log` is the only trace.
 
-   Doable here, storage: #319, what the review of PR #318 found but did not fix. Its first item (an intact store stays
-   locked out when only the recovery point is bad) matters most.
+   Doable here, storage: what PR #320 left open in #319. The start steps after the preflight log only `internal`, and
+   guided recovery (`recovery.rs`) drops every I/O and SQLite cause. Three issues came out of that PR's final review:
+   - #321: a restore migrates its staging copy in the live store's folder, so it shares the promotion marker and the
+     recovery points. A kill at the wrong moment in guided recovery replaces the corrupt store without preserving it.
+   - #322: the migration lock waits without limit, does not cover the creation of a new store, and does not stop an
+     older Bottie that already has the store open. Closing that needs a lock held while the app runs.
+   - #323: `backup_to` ignores a destination WAL that it cannot remove.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. Two issues
@@ -42,38 +47,36 @@ Last verified: 2026-12-21 (branch `fix/issue-316-migration-logging`).
 
 ## Audit fixes done
 
-2026-12-21 (#316, PR #318): no schema change.
+2026-12-23 (#319, PR #320): no schema change. The contract is in `MIGRATION-ROLLBACK.md`.
 
-- Every exit of the staged migration now logs a path-free `step: cause` line through `error::log_step`. The lines also
-  go to `storage-failures.log` beside the store, because a release build shows no stderr. `initialize_for_app` names
-  the file (`log_failures_beside`; skipped in tests, where the file would be named once for the whole process). The
-  log starts over at 64 KiB. The writer (`error/failure_log.rs`) appends whole lines in one write, keeps a line the
-  file could not take (full disk) until a clean-up frees space, and cannot panic on a broken stderr.
-- The rest of the start logs its failed step too: a store from a newer Bottie, the app's first corruption check
-  (`recovery/corruption.rs`), and each step after the preflight (`StorageError::during`), though those name only the
-  error code. `ConversationStore::initialize` moved to `storage/startup.rs`.
-- Newly logged: the promotion marker's read, parse, broken contract rule, write and removal
-  (`migration_rollback/marker.rs`, moved out of `migration_rollback.rs` first); the data directory, store metadata and
-  path helpers; both restore attempts and each replacement step (`restore_database`, `replace_database`); listing and
-  pruning recovery points; a candidate that cannot be removed (`discard`).
-- Behaviour changes:
-  - A failed prune no longer fails a start whose store is migrated and valid.
-  - Candidate and replacement copies older than an hour, matched by their exact names, are removed by the next start
-    that reaches the preflight (`sweep_stale_copies`, through `staging_sweep`). A displaced file that a failure leaves
-    behind is never swept: it is a previous live store.
-  - An update whose rollback also failed returns `migration_not_put_back`. Its text points at `migration-backups`
-    instead of saying the conversations were kept. An interrupted update whose marker or recovery point is bad returns
-    `migration_unfinished`, which promises neither.
-  - `replace_database` stops when it cannot remove the old WAL, which SQLite would replay into the new file (#279).
-- Better causes: `sqlite_cause` reads SQLite's code from a statement SQLite refused to prepare (it printed "not a
-  SQLite error" for those) and names the variant of rusqlite's own errors. The ledger check names its three cases.
-  The log prefix no longer says "migration" for a plain store check.
-- Tests are in `migration_rollback_tests/causes.rs`, `cleanup.rs` and `startup.rs`; four unix-only tests make a folder
-  read-only or a store unreadable, so they fail when run as root.
-  Still not exercised: the safety copy's real validation failure, the rename failures in `replace_database`, and a
-  marker that cannot be written or removed.
-- Filed #317 and #319 (see "Start here"). Older entries below that say "the user still sees `migration_failed`"
-  predate #317.
+- An interrupted update whose recovery point is bad no longer locks the user out when the live store is still the valid
+  source: the start drops the marker and retries the update.
+- An update that keeps failing keeps one recovery point per source schema (`discard_superseded_points`), and those
+  copies no longer push out an older schema's last one, also when a restart finishes the update. A restore's staging
+  copy is left out, so it cannot delete the live store's own points (#321 has the cause).
+- One process at a time prepares the store (`migration_rollback/lock.rs`, `.bottie-migration.lock`). A start that
+  cannot take the lock, as on a file system without locks, logs that and goes on.
+- `replace_database` (now in `migration_rollback/replace.rs`) moves the WAL aside with the live file and puts it back
+  first, instead of deleting it. The `-shm` file stays aside. Every restore opens its source read-only (`copy_store`),
+  so a missing recovery point is no longer created empty and restored.
+- A store, promotion marker or data folder that cannot be examined fails the start; it no longer looks like a first
+  start. A marker that cannot be looked up fails it as `internal`, not `migration_failed`.
+- Better causes: why a copy could not be removed, which part of a copy failed (`source:`, `destination:` or `copy:`),
+  why the live store was not taken for the source, that the replacement fallback was used, and unreadable
+  recovery-folder entries. Temporary marker files are swept.
+- Not exercised by a test: a failed rename of the live main file inside `replace_database` (its WAL's renames are,
+  through `Fault::MoveAside` and `Fault::PutBack`), an unreadable recovery-folder entry, a lock wait that a signal
+  interrupts, and the lock on Windows and Linux.
+
+2026-12-21 (#316, PR #318, merged): no schema change.
+
+- Every exit of the staged migration, and each failed step of the start around it, logs a path-free `step: cause` line
+  to stderr and to `storage-failures.log` beside the store (`error/failure_log.rs`, 64 KiB, then it starts over).
+- A failed prune no longer fails a start whose store is valid. Stale candidate and replacement copies are swept after
+  an hour; a displaced file never is, because it is a previous live store.
+- `migration_not_put_back` and `migration_unfinished` tell the user when the data was not, or may not have been, kept.
+- Four unix-only tests make a folder read-only or a store unreadable, so they fail when run as root. One more came with
+  #319. Older entries below that say "the user still sees `migration_failed`" predate #317.
 
 2026-12-20 (#312, #314, PR #315, merged): schema 28 is new. It replaces three triggers and recounts once; it
 re-indexes nothing.
@@ -192,18 +195,18 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,
   `assemblyEligible`, and `distributionReviewed` are false. No bundle assembly, profile, signing, or release exists.
 
-## Validation (2026-12-21)
+## Validation (2026-12-23)
 
-- Rust: `cargo test` passes 1078 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1095 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 67 `warning:` lines (style lints, none new).
 - Over 500 lines: 11 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
   (562), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
-  touch it. Close to the cap after PR #318: `migration_rollback_tests.rs` (497), `migration_rollback.rs` (474) and
-  `storage/recovery.rs` (473).
-- Frontend: `npm test` passes 613 tests (PR #318 touches no frontend file).
+  touch it. Close to the cap after PR #320: `migration_rollback_tests.rs` (499), `storage/backup.rs` (495),
+  `migration_rollback.rs` (486) and `storage/recovery.rs` (473).
+- Frontend: `npm test` passes 613 tests (PR #320 touches no frontend file).
   `page-state-runs.test.ts` is 515 lines; split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).

@@ -2,7 +2,7 @@
 
 use std::{
     fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    io::{ErrorKind, Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -15,7 +15,7 @@ use super::{
 use crate::storage::{CURRENT_SCHEMA_VERSION, StorageError};
 
 const MARKER_FILE: &str = ".bottie-migration-promotion.json";
-const MARKER_TEMP_PREFIX: &str = ".bottie-migration-marker";
+pub(super) const MARKER_TEMP_PREFIX: &str = ".bottie-migration-marker";
 const MARKER_MAX_BYTES: u64 = 4 * 1_024;
 /// The step every marker failure is logged under, followed by what failed and its cause (#316).
 const STEP: &str = "promotion marker";
@@ -70,8 +70,21 @@ pub(super) fn write_marker(live: &Path, marker: &PromotionMarker) -> Result<(), 
         fs::rename(&temporary, &path)?;
         Ok::<(), std::io::Error>(())
     })();
+    // One that stays is removed by a later start (`sweep_stale_copies`).
     let _ = fs::remove_file(&temporary);
     result.map_err(failed("write"))
+}
+
+/// Whether a promotion is marked as under way. A marker that cannot be looked up is a failure, not
+/// "no marker": the start would then treat a half-promoted store as a normal one (#319).
+///
+/// The failure is `internal`, not `migration`: no update was tried and the store was not looked at,
+/// so nothing says that the conversations were kept.
+pub(super) fn marker_exists(live: &Path) -> Result<bool, StorageError> {
+    migration_marker_path(live).try_exists().map_err(|error| {
+        drop(failed("check")(error));
+        StorageError::internal()
+    })
 }
 
 /// Loads a strict bounded promotion marker without accepting extra fields.
@@ -90,11 +103,10 @@ pub(super) fn read_marker(path: &Path) -> Result<PromotionMarker, StorageError> 
 
 /// Removes the fixed promotion marker after a target or source has validated.
 pub(super) fn remove_marker(live: &Path) -> Result<(), StorageError> {
-    let marker = migration_marker_path(live);
-    if marker.exists() {
-        fs::remove_file(marker).map_err(failed("remove"))?;
+    match fs::remove_file(migration_marker_path(live)) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(failed("remove")(error)),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// Resolves and validates the two strict managed leaf names inside a marker.
