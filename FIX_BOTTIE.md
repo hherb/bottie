@@ -324,7 +324,9 @@ modules and the migration SQL. Fixed:
 Filed: #308 (lexical FTS triggers scan the whole index) and #310 (staged-migration failures lose their cause; a
 keyword-only memory search is not marked), both fixed in PR #313; #312 (semantic chunk triggers count whole tables)
 and #314 (staged-migration failures PR #313 left unlogged), both fixed in PR #315; #316 (marker, cleanup and restore
-fallback failures still unlogged; the log reaches only stderr); more dropped causes in the semantic indexer (#226).
+fallback failures still unlogged; the log reaches only stderr), fixed in PR #318; #317 (a store that fails to start
+closes Bottie with no message) and #319 (staged-migration follow-ups), found while fixing #316; more dropped causes in
+the semantic indexer (#226).
 Found clean: branching, retention, lifecycle cascades, `memory_lexical/filters/open/tool/file_tool`.
 
 Not audited yet:

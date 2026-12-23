@@ -1,36 +1,32 @@
 //! Isolated schema migration, verified source recovery points, and journalled promotion.
 
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    fs,
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
 };
 
 use rusqlite::{Connection, MAIN_DB};
-use serde::{Deserialize, Serialize};
 
 use super::{
     CURRENT_SCHEMA_VERSION, ConversationStore, StorageError,
-    backup::{copy_database, remove_database_files},
-    error::sqlite_cause,
+    backup::{copy_database, remove_database_files_checked, remove_database_sidecars},
+    error::{log_step, retry_unwritten_lines, sqlite_cause},
     migration_validation::{
         CheckFailed, SourceSnapshot, read_only_connection, schema_is_empty, schema_version,
         source_snapshot, validate_connection, validate_database, validate_source_snapshot,
     },
+    staging_sweep::{remove_stale_staging_files, stale_staging_cutoff},
 };
 
+mod marker;
 mod paths;
 
-use paths::{
-    candidate_file_name, candidate_path, is_strict_leaf, leaf_name, recovery_metadata,
-    recovery_path,
-};
+pub(super) use marker::migration_marker_path;
+use marker::{PromotionMarker, marker_paths, read_marker, remove_marker, write_marker};
+use paths::{candidate_path, leaf_name, parent_of, recovery_metadata, recovery_path};
 
 const CANDIDATE_PREFIX: &str = ".bottie-migration-candidate";
-const MARKER_FILE: &str = ".bottie-migration-promotion.json";
-const MARKER_TEMP_PREFIX: &str = ".bottie-migration-marker";
-const MARKER_MAX_BYTES: u64 = 4 * 1_024;
 const RECOVERY_DIRECTORY: &str = "migration-backups";
 const RECOVERY_PREFIX: &str = "bottie-migration";
 const REPLACEMENT_PREFIX: &str = ".bottie-migration-replacement";
@@ -61,6 +57,8 @@ pub(super) enum MigrationFault {
     AfterPromotionMarker,
     /// Treat the installed candidate as a failed live promotion and restore the source.
     DuringLivePromotion,
+    /// Like `DuringLivePromotion`, with a recovery point damaged before the rollback reads it.
+    DuringPromotionRollback,
     /// Stop after target validation but before marker and candidate cleanup.
     AfterLivePromotion,
 }
@@ -72,17 +70,6 @@ enum StoreState {
     Older(i64),
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct PromotionMarker {
-    operation_id: String,
-    source_version: i64,
-    target_version: i64,
-    candidate_file: String,
-    recovery_file: String,
-    phase: String,
-}
-
 #[derive(Debug)]
 struct RecoveryPoint {
     timestamp_ms: i64,
@@ -92,7 +79,9 @@ struct RecoveryPoint {
 /// Preflights one store and stages any supported upgrade without mutating attachments.
 pub(super) fn prepare_store(live: &Path, fault: MigrationFault) -> Result<(), StorageError> {
     if let Some(parent) = live.parent() {
-        fs::create_dir_all(parent).map_err(|_| StorageError::migration())?;
+        fs::create_dir_all(parent)
+            .map_err(|error| StorageError::migration_step("data directory", error.kind()))?;
+        sweep_stale_copies(parent);
     }
     reconcile_promotion(live)?;
     match classify_store(live)? {
@@ -101,30 +90,64 @@ pub(super) fn prepare_store(live: &Path, fault: MigrationFault) -> Result<(), St
     }
 }
 
-/// Returns the fixed marker path so startup corruption classification can reconcile it first.
-pub(super) fn migration_marker_path(live: &Path) -> PathBuf {
-    live.parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join(MARKER_FILE)
+/// Removes the candidate and replacement copies that earlier starts left behind: a start that
+/// failed before it could clean up, or one that was killed. Each is a full copy of the store, so
+/// without this every failed start could add another (#316).
+///
+/// Only copies older than an hour go (see `staging_sweep`), so a start still running in another
+/// process keeps its files. Nothing reads a candidate once its start has ended. Displaced files
+/// are never swept: each is a previous live store, and its recovery point may be gone by now.
+fn sweep_stale_copies(directory: &Path) {
+    let suffixes = [
+        ".sqlite3",
+        ".sqlite3-journal",
+        ".sqlite3-wal",
+        ".sqlite3-shm",
+    ];
+    let cutoff = stale_staging_cutoff();
+    let failed: usize = [CANDIDATE_PREFIX, REPLACEMENT_PREFIX]
+        .into_iter()
+        .map(|prefix| remove_stale_staging_files(directory, prefix, &suffixes, cutoff).failed)
+        .sum();
+    if failed > 0 {
+        log_step(
+            "cleanup",
+            format!("{failed} stale migration copies could not be checked or removed"),
+        );
+    }
+}
+
+/// Removes one database copy and its SQLite sidecars. A leftover is logged but never fatal:
+/// nothing depends on it being gone, yet each one can be a full copy of the store (#316).
+fn discard(copy: &Path, what: &str) {
+    if !remove_database_files_checked(copy) {
+        log_step("cleanup", format!("a {what} file could not be removed"));
+    }
+    // Removing the copy may have freed the space the log needed.
+    retry_unwritten_lines();
 }
 
 /// Classifies the source through read-only SQLite connections and exact ledger validation.
 fn classify_store(live: &Path) -> Result<StoreState, StorageError> {
+    let failed = |check: CheckFailed| StorageError::migration_step("store check", check);
     if !live.exists()
         || fs::metadata(live)
-            .map_err(|_| StorageError::migration())?
+            .map_err(|error| failed(CheckFailed::io("metadata", &error)))?
             .len()
             == 0
     {
         return Ok(StoreState::New);
     }
-    let failed = |check: CheckFailed| StorageError::migration_step("store check", check);
     let connection = read_only_connection(live).map_err(failed)?;
     let version = schema_version(&connection).map_err(failed)?;
     if version == 0 && schema_is_empty(&connection).map_err(failed)? {
         return Ok(StoreState::New);
     }
     if version > CURRENT_SCHEMA_VERSION {
+        log_step(
+            "store check",
+            format!("schema version {version} is newer than this build's {CURRENT_SCHEMA_VERSION}"),
+        );
         return Err(StorageError::newer_schema());
     }
     validate_connection(&connection, version, version == CURRENT_SCHEMA_VERSION).map_err(failed)?;
@@ -149,7 +172,7 @@ fn staged_migration(
         return Err(StorageError::migration());
     }
     if let Err(error) = copy_database(live, &candidate) {
-        remove_database_files(&candidate);
+        discard(&candidate, "candidate");
         return Err(StorageError::migration_step(
             "candidate copy",
             sqlite_cause(&error),
@@ -174,25 +197,28 @@ fn staged_migration(
         validate_database(&candidate, CURRENT_SCHEMA_VERSION, true)
             .map_err(|failed| StorageError::migration_step("candidate check", failed))?;
         if fault == MigrationFault::DuringCandidateValidation {
-            return Err(StorageError::migration());
+            return Err(StorageError::migration_step(
+                "candidate check",
+                "injected fault",
+            ));
         }
         validate_source_snapshot(&candidate, &source_snapshot)
             .map_err(|failed| StorageError::migration_step("candidate check", failed))
     })();
     // The open and checks above log their cause, and so does the migration runner for each step.
     if candidate_result.is_err() {
-        remove_database_files(&candidate);
+        discard(&candidate, "candidate");
         return Err(StorageError::migration());
     }
     if fault == MigrationFault::BeforeSafetyCopy {
-        remove_database_files(&candidate);
+        discard(&candidate, "candidate");
         return Err(StorageError::migration());
     }
 
     let recovery = match recovery_path(live, operation_id, source_version) {
         Ok(recovery) => recovery,
         Err(error) => {
-            remove_database_files(&candidate);
+            discard(&candidate, "candidate");
             return Err(error);
         }
     };
@@ -207,8 +233,8 @@ fn staged_migration(
             .map(|failed| failed.to_string()),
     };
     if let Some(cause) = safety_copy_failure {
-        remove_database_files(&candidate);
-        remove_database_files(&recovery);
+        discard(&candidate, "candidate");
+        discard(&recovery, "recovery point");
         return Err(StorageError::migration_step("safety copy", cause));
     }
     let marker = PromotionMarker {
@@ -225,8 +251,8 @@ fn staged_migration(
         write_marker(live, &marker)
     };
     if marker_result.is_err() {
-        remove_database_files(&candidate);
-        remove_database_files(&recovery);
+        discard(&candidate, "candidate");
+        discard(&recovery, "recovery point");
         return Err(StorageError::migration());
     }
     if fault == MigrationFault::AfterPromotionMarker {
@@ -240,6 +266,10 @@ fn staged_migration(
     let promotion_failure = match promoted {
         Err(cause) => Some(cause),
         Ok(()) if fault == MigrationFault::DuringLivePromotion => Some("injected fault".into()),
+        Ok(()) if fault == MigrationFault::DuringPromotionRollback => {
+            let _ = fs::write(&recovery, b"damaged");
+            Some("injected fault".into())
+        }
         Ok(()) => None,
     };
     if let Some(cause) = promotion_failure {
@@ -260,19 +290,21 @@ fn staged_migration(
 }
 
 /// Restores `source` over `live`, then runs `check` on the result. Returns a path-free cause
-/// for the log: the restore step, or the check that failed (#314).
+/// for the log: why the restore failed, or the check that failed (#314, #316).
 fn restored_and_checked(
     source: &Path,
     live: &Path,
     check: impl FnOnce() -> Result<(), CheckFailed>,
 ) -> Result<(), String> {
-    restore_database(source, live).map_err(|_| "restore into the live file".to_owned())?;
+    restore_database(source, live)
+        .map_err(|cause| format!("restore into the live file: {cause}"))?;
     check().map_err(|failed| failed.to_string())
 }
 
 /// Restores a verified source recovery point after a failed live promotion. Returns `Ok` when
-/// the source is back in place and the candidate and marker are gone; the caller still fails
-/// the upgrade. A failed put-back logs its cause and leaves both for the next start.
+/// the source is back in place and the marker is gone; the caller still fails the upgrade. A
+/// failed put-back logs its cause, leaves candidate and marker for the next start, and returns
+/// the message that says the previous data was not put back.
 pub(super) fn rollback_failed_promotion(
     live: &Path,
     candidate: &Path,
@@ -284,8 +316,8 @@ pub(super) fn rollback_failed_promotion(
         validate_database(live, source_version, false)
             .and_then(|()| validate_source_snapshot(live, source_snapshot))
     })
-    .map_err(|cause| StorageError::migration_step("promotion rollback", cause))?;
-    remove_database_files(candidate);
+    .map_err(|cause| StorageError::migration_not_put_back("promotion rollback", cause))?;
+    discard(candidate, "candidate");
     remove_marker(live)
 }
 
@@ -295,161 +327,103 @@ pub(super) fn reconcile_promotion(live: &Path) -> Result<(), StorageError> {
     if !marker_path.exists() {
         return Ok(());
     }
-    let marker = read_marker(&marker_path)?;
-    let (candidate, recovery) = marker_paths(live, &marker)?;
+    // Both log why they fail. The live store has not been checked yet, so do not say it was kept.
+    let marker = read_marker(&marker_path).map_err(|_| StorageError::migration_unfinished())?;
+    let (candidate, recovery) =
+        marker_paths(live, &marker).map_err(|_| StorageError::migration_unfinished())?;
     let Err(unfinished) = validate_database(live, marker.target_version, true) else {
         return finish_promotion(live, &candidate);
     };
-    validate_database(&recovery, marker.source_version, false)
-        .map_err(|failed| StorageError::migration_step("recovery point check", failed))?;
+    // The live store is not a valid target and may be half promoted, so from here a failure
+    // must not say the data was kept.
+    log_step("interrupted promotion", unfinished);
+    validate_database(&recovery, marker.source_version, false).map_err(|failed| {
+        log_step("recovery point check", failed);
+        StorageError::migration_unfinished()
+    })?;
     restored_and_checked(&recovery, live, || {
         validate_database(live, marker.source_version, false)
     })
-    .map_err(|cause| StorageError::migration_step("startup rollback", cause))?;
-    remove_database_files(&candidate);
+    .map_err(|cause| StorageError::migration_not_put_back("startup rollback", cause))?;
+    discard(&candidate, "candidate");
     remove_marker(live)?;
     // The source is back, but this start still fails; the next one retries the upgrade.
-    Err(StorageError::migration_step(
-        "interrupted promotion",
-        unfinished,
-    ))
+    Err(StorageError::migration())
 }
 
 /// Removes only the exact candidate and marker, then keeps two strict recovery points.
 fn finish_promotion(live: &Path, candidate: &Path) -> Result<(), StorageError> {
-    remove_database_files(candidate);
+    discard(candidate, "candidate");
     remove_marker(live)?;
-    prune_recovery_points(live)?;
+    // A failed prune is already logged. The store is migrated and valid, so an old recovery
+    // point that stays must not fail this start (#316).
+    let _ = prune_recovery_points(live);
     Ok(())
 }
 
-/// Restores a source database into one destination through SQLite's online backup API.
-fn restore_database(source: &Path, destination: &Path) -> Result<(), StorageError> {
-    if Connection::open(destination)
+/// Restores a source database into one destination through SQLite's online backup API, and falls
+/// back to `replace_database` when that fails, as it does for a destination SQLite cannot open.
+/// The error is a path-free cause for the log that names both attempts (#316).
+fn restore_database(source: &Path, destination: &Path) -> Result<(), String> {
+    let Err(online) = Connection::open(destination)
         .and_then(|mut live| live.restore(MAIN_DB, source, None::<fn(rusqlite::backup::Progress)>))
-        .is_ok()
-    {
+    else {
         return Ok(());
-    }
-    replace_database(source, destination)
+    };
+    replace_database(source, destination).map_err(|replacement| {
+        format!(
+            "online restore: {}; replacement {replacement}",
+            sqlite_cause(&online)
+        )
+    })
 }
 
-/// Falls back to a same-volume replacement when SQLite cannot open the damaged destination.
-fn replace_database(source: &Path, destination: &Path) -> Result<(), StorageError> {
-    let parent = destination.parent().ok_or_else(StorageError::migration)?;
+/// Replaces the destination with a copy of the source on the same volume: copy, move the old
+/// file aside, move the copy in. The error names the step that failed and its path-free cause.
+fn replace_database(source: &Path, destination: &Path) -> Result<(), String> {
+    let parent = destination.parent().ok_or("copy: no parent folder")?;
     let operation_id = uuid::Uuid::new_v4();
     let replacement = parent.join(format!("{REPLACEMENT_PREFIX}-{operation_id}.sqlite3"));
     let displaced = parent.join(format!("{DISPLACED_PREFIX}-{operation_id}.sqlite3"));
-    copy_database(source, &replacement).map_err(|_| StorageError::migration())?;
-    remove_sidecars(destination);
+    if let Err(error) = copy_database(source, &replacement) {
+        discard(&replacement, "replacement");
+        return Err(format!("copy: {}", sqlite_cause(&error)));
+    }
+    // SQLite would replay a leftover WAL into the database installed beside it (#279).
+    if !remove_database_sidecars(destination) {
+        discard(&replacement, "replacement");
+        return Err("sidecars: could not be removed".into());
+    }
     let displaced_live = destination.exists();
-    if displaced_live && fs::rename(destination, &displaced).is_err() {
-        remove_database_files(&replacement);
-        return Err(StorageError::migration());
+    if displaced_live && let Err(error) = fs::rename(destination, &displaced) {
+        discard(&replacement, "replacement");
+        return Err(format!("move aside: {}", error.kind()));
     }
-    if fs::rename(&replacement, destination).is_err() {
-        if displaced_live {
-            let _ = fs::rename(&displaced, destination);
+    if let Err(error) = fs::rename(&replacement, destination) {
+        discard(&replacement, "replacement");
+        let install = format!("install: {}", error.kind());
+        if displaced_live && let Err(put_back) = fs::rename(&displaced, destination) {
+            // The live path is now empty, so the log must say where the previous file went.
+            return Err(format!(
+                "{install}; the previous file could not be moved back ({}) and is kept as a \
+                 {DISPLACED_PREFIX} file beside the store",
+                put_back.kind()
+            ));
         }
-        remove_database_files(&replacement);
-        return Err(StorageError::migration());
+        return Err(install);
     }
-    remove_database_files(&displaced);
+    discard(&displaced, "displaced store");
     Ok(())
-}
-
-/// Removes only the WAL and shared-memory files associated with one exact database.
-fn remove_sidecars(database: &Path) {
-    for suffix in ["-wal", "-shm"] {
-        let mut sidecar = database.as_os_str().to_os_string();
-        sidecar.push(suffix);
-        let _ = fs::remove_file(PathBuf::from(sidecar));
-    }
-}
-
-/// Writes one bounded marker through a same-directory synced temporary file and rename.
-fn write_marker(live: &Path, marker: &PromotionMarker) -> Result<(), StorageError> {
-    let path = migration_marker_path(live);
-    let temporary = path.with_file_name(format!("{MARKER_TEMP_PREFIX}-{}", uuid::Uuid::new_v4()));
-    let bytes = serde_json::to_vec(marker).map_err(|_| StorageError::migration())?;
-    if bytes.len() as u64 > MARKER_MAX_BYTES {
-        return Err(StorageError::migration());
-    }
-    let result = (|| {
-        let mut file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&temporary)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-        fs::rename(&temporary, &path)?;
-        Ok::<(), std::io::Error>(())
-    })();
-    let _ = fs::remove_file(&temporary);
-    result.map_err(|error| StorageError::migration_step("promotion marker", error.kind()))
-}
-
-/// Loads a strict bounded promotion marker without accepting extra fields.
-fn read_marker(path: &Path) -> Result<PromotionMarker, StorageError> {
-    let mut file = File::open(path).map_err(|_| StorageError::migration())?;
-    if file
-        .metadata()
-        .map_err(|_| StorageError::migration())?
-        .len()
-        > MARKER_MAX_BYTES
-    {
-        return Err(StorageError::migration());
-    }
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)
-        .map_err(|_| StorageError::migration())?;
-    serde_json::from_slice(&bytes).map_err(|_| StorageError::migration())
-}
-
-/// Removes the fixed promotion marker after a target or source has validated.
-fn remove_marker(live: &Path) -> Result<(), StorageError> {
-    let marker = migration_marker_path(live);
-    if marker.exists() {
-        fs::remove_file(marker).map_err(|_| StorageError::migration())?;
-    }
-    Ok(())
-}
-
-/// Resolves and validates the two strict managed leaf names inside a marker.
-fn marker_paths(live: &Path, marker: &PromotionMarker) -> Result<(PathBuf, PathBuf), StorageError> {
-    let operation_id =
-        uuid::Uuid::parse_str(&marker.operation_id).map_err(|_| StorageError::migration())?;
-    // A previous build left an older target: finish or roll it back, not lock out for good.
-    if marker.target_version > CURRENT_SCHEMA_VERSION
-        || marker.source_version < 1
-        || marker.source_version >= marker.target_version
-        || marker.phase != "prepared"
-        || !is_strict_leaf(&marker.candidate_file)
-        || !is_strict_leaf(&marker.recovery_file)
-        || marker.candidate_file != candidate_file_name(operation_id)
-        || recovery_metadata(Path::new(&marker.recovery_file))
-            .is_none_or(|(_, id, version)| id != operation_id || version != marker.source_version)
-    {
-        return Err(StorageError::migration());
-    }
-    let parent = live.parent().ok_or_else(StorageError::migration)?;
-    Ok((
-        parent.join(&marker.candidate_file),
-        parent.join(RECOVERY_DIRECTORY).join(&marker.recovery_file),
-    ))
 }
 
 /// Lists only regular files matching the exact managed recovery-point contract.
 pub(super) fn managed_recovery_points(live: &Path) -> Result<Vec<PathBuf>, StorageError> {
-    let directory = live
-        .parent()
-        .ok_or_else(StorageError::migration)?
-        .join(RECOVERY_DIRECTORY);
+    let directory = parent_of(live)?.join(RECOVERY_DIRECTORY);
     if !directory.exists() {
         return Ok(Vec::new());
     }
     let mut points = fs::read_dir(directory)
-        .map_err(|_| StorageError::migration())?
+        .map_err(|error| cleanup_failed("list", &error))?
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
         .filter_map(|entry| {
@@ -485,8 +459,16 @@ pub(super) fn prune_recovery_points(live: &Path) -> Result<(), StorageError> {
         if retained < RECOVERY_RETENTION_COUNT {
             retained += 1;
         } else {
-            fs::remove_file(point).map_err(|_| StorageError::migration())?;
+            fs::remove_file(point).map_err(|error| cleanup_failed("remove", &error))?;
         }
     }
     Ok(())
+}
+
+/// Logs a recovery-point clean-up step that failed, with its path-free `io::ErrorKind`.
+fn cleanup_failed(operation: &str, error: &std::io::Error) -> StorageError {
+    StorageError::migration_step(
+        "recovery point cleanup",
+        format!("{operation}: {}", error.kind()),
+    )
 }

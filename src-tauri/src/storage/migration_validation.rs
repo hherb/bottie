@@ -79,6 +79,11 @@ impl CheckFailed {
         move |error| Self(format!("{check}: {}", sqlite_cause(&error)))
     }
 
+    /// A check whose file-system call failed: names the call and its `io::ErrorKind`.
+    pub(super) fn io(check: &str, error: &std::io::Error) -> Self {
+        Self(format!("{check}: {}", error.kind()))
+    }
+
     /// A check that ran and found the database is not what it must be.
     fn mismatch(check: impl Into<String>) -> Self {
         Self(check.into())
@@ -149,9 +154,7 @@ pub(super) fn validate_connection(
     if profile_count != 1 {
         return Err(CheckFailed::mismatch("default profile is missing"));
     }
-    if !ledger_is_exact(connection, version)? {
-        return Err(CheckFailed::mismatch("migration ledger differs"));
-    }
+    check_ledger(connection, version)?;
     if semantic
         && !memory_semantic::semantic_contract_matches(connection)
             .map_err(CheckFailed::sqlite("semantic contract"))?
@@ -168,8 +171,9 @@ pub(super) fn schema_version(connection: &Connection) -> Result<i64, CheckFailed
         .map_err(CheckFailed::sqlite("schema version"))
 }
 
-/// Requires one exact migration name for every contiguous version through the expected version.
-fn ledger_is_exact(connection: &Connection, expected_version: i64) -> Result<bool, CheckFailed> {
+/// Requires one exact migration name for every contiguous version through the expected version,
+/// and names which of the three ways a ledger can differ it found (#316).
+fn check_ledger(connection: &Connection, expected_version: i64) -> Result<(), CheckFailed> {
     let mut statement = connection
         .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
         .map_err(CheckFailed::sqlite("migration ledger"))?;
@@ -180,16 +184,27 @@ fn ledger_is_exact(connection: &Connection, expected_version: i64) -> Result<boo
         .and_then(Iterator::collect::<Result<Vec<_>, _>>)
         .map_err(CheckFailed::sqlite("migration ledger"))?;
     if rows.len() != expected_version as usize {
-        return Ok(false);
+        return Err(CheckFailed::mismatch(format!(
+            "migration ledger row count is {}, expected {expected_version}",
+            rows.len()
+        )));
     }
     for (index, (version, name)) in rows.iter().enumerate() {
         let expected = index as i64 + 1;
-        // `migration_name` fails only for a version this build does not know.
-        if *version != expected || migration_name(expected).ok() != Some(name.as_str()) {
-            return Ok(false);
+        if *version != expected {
+            return Err(CheckFailed::mismatch(format!(
+                "migration ledger row {expected} is version {version}"
+            )));
+        }
+        // `migration_name` fails only for a version this build does not know. The stored name is
+        // not printed: it is data from the file.
+        if migration_name(expected).ok() != Some(name.as_str()) {
+            return Err(CheckFailed::mismatch(format!(
+                "migration ledger name for version {expected} differs"
+            )));
         }
     }
-    Ok(true)
+    Ok(())
 }
 
 /// Captures stable identities for every source table present before migration.
@@ -322,7 +337,18 @@ mod tests {
             ("DELETE FROM profiles", "default profile is missing".into()),
             (
                 "UPDATE schema_migrations SET name = 'renamed' WHERE version = 2",
-                "migration ledger differs".into(),
+                "migration ledger name for version 2 differs".into(),
+            ),
+            (
+                "DELETE FROM schema_migrations WHERE version = 2",
+                format!(
+                    "migration ledger row count is {}, expected {current}",
+                    current - 1
+                ),
+            ),
+            (
+                "UPDATE schema_migrations SET version = 99 WHERE version = 2",
+                "migration ledger row 2 is version 3".into(),
             ),
             (
                 "UPDATE memory_semantic_metadata SET index_generation = index_generation + 1",

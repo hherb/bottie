@@ -942,6 +942,20 @@
             </p>
           </details>
           <details>
+            <summary>Bottie closes as soon as it starts</summary>
+            <p>
+              Bottie could not open or update its local data and stopped rather
+              than risk it. If its data folder holds
+              <code>storage-failures.log</code>, include that file when you
+              report the problem: it names the step that failed. Do not delete
+              anything in that folder. A <code>migration-backups</code> folder
+              there holds copies made before an update. The data folder is
+              <code>~/Library/Application Support/com.bottie.app</code> on
+              macOS, <code>~/.local/share/com.bottie.app</code> on Linux and
+              <code>%APPDATA%\com.bottie.app</code> on Windows.
+            </p>
+          </details>
+          <details>
             <summary>Stop says "Could not stop"</summary>
             <p>
               Bottie could not reach the provider to cancel. The response keeps

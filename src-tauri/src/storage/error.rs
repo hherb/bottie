@@ -2,6 +2,14 @@
 
 use serde::Serialize;
 
+mod failure_log;
+
+#[cfg(test)]
+pub(super) use failure_log::LOGGED_STEPS;
+#[cfg(not(test))]
+pub(super) use failure_log::log_failures_beside;
+pub(super) use failure_log::{log_step, retry_unwritten_lines};
+
 /// Stable storage failure returned across the native command boundary.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,14 +54,45 @@ impl StorageError {
         }
     }
 
-    /// Logs which migration step failed and why, then returns the generic `migration()` failure
-    /// the user sees (#310). `cause` must never contain a path: pass an error code,
-    /// `sqlite_cause`, a `CheckFailed` or a fixed string.
+    /// Logs which migration step failed and why (see `log_step`), then returns the generic
+    /// `migration()` failure the user sees (#310). `cause` must never contain a path: pass an
+    /// error code, `sqlite_cause`, a `CheckFailed` or a fixed string.
     pub(super) fn migration_step(step: &str, cause: impl std::fmt::Display) -> Self {
-        eprintln!("[bottie] storage migration failed at {step}: {cause}");
-        #[cfg(test)]
-        LOGGED_STEPS.with_borrow_mut(|steps| steps.push(format!("{step}: {cause}")));
+        log_step(step, cause);
         Self::migration()
+    }
+
+    /// Like `migration_step`, for an update that failed and whose rollback failed too (#316).
+    /// The live store is then not known to be good, so the message must not say the
+    /// conversations were kept: it points at the recovery point the update made first.
+    pub(super) fn migration_not_put_back(step: &str, cause: impl std::fmt::Display) -> Self {
+        log_step(step, cause);
+        Self {
+            code: "migration_failed",
+            message: "Bottie could not safely update its local conversation store, and could not put your previous data back. \
+                      A copy from before the update is in the migration-backups folder of Bottie's data folder; do not delete it."
+                .into(),
+        }
+    }
+
+    /// An interrupted update that this start can neither finish nor undo, because its marker cannot
+    /// be read or its recovery point is bad. The caller has logged why. Nothing was changed, but
+    /// the live store may be half promoted and the copy may be damaged, so promise neither (#316).
+    pub(super) fn migration_unfinished() -> Self {
+        Self {
+            code: "migration_failed",
+            message: "Bottie found an unfinished update of its local conversation store and could not safely finish or undo it. \
+                      Nothing was changed; do not delete anything in Bottie's data folder."
+                .into(),
+        }
+    }
+
+    /// Logs which start step returned this error, by its code, and passes the error on (#316).
+    pub(super) fn during(step: &'static str) -> impl Fn(Self) -> Self {
+        move |error| {
+            log_step(step, error.code);
+            error
+        }
     }
 
     /// Rejects a database created by a newer application without mutating it.
@@ -277,13 +316,6 @@ impl From<rusqlite::Error> for StorageError {
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    /// Every "step: cause" `migration_step` logged on this test's thread, so tests can pin them.
-    pub(super) static LOGGED_STEPS: std::cell::RefCell<Vec<String>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
 impl From<std::io::Error> for StorageError {
     fn from(_: std::io::Error) -> Self {
         Self::internal()
@@ -293,9 +325,21 @@ impl From<std::io::Error> for StorageError {
 /// SQLite's code and fixed text for an error, such as "Error code 13: database or disk is full".
 /// SQLite's own message is left out because it can name a file path.
 pub(super) fn sqlite_cause(error: &rusqlite::Error) -> String {
-    error
-        .sqlite_error()
-        .map_or("not a SQLite error".into(), ToString::to_string)
+    match error {
+        // A statement SQLite refused to prepare carries SQLite's code too, but rusqlite's own
+        // `sqlite_error()` does not return it (#316).
+        rusqlite::Error::SqliteFailure(code, _)
+        | rusqlite::Error::SqlInputError { error: code, .. } => code.to_string(),
+        // rusqlite's own errors, such as a column of the wrong type: only the variant's name,
+        // because its fields can hold a path, SQL text or stored data.
+        other => {
+            let variant: String = format!("{other:?}")
+                .chars()
+                .take_while(char::is_ascii_alphanumeric)
+                .collect();
+            format!("not a SQLite failure: {variant}")
+        }
+    }
 }
 
 #[cfg(test)]
@@ -311,9 +355,24 @@ mod tests {
         let cause = sqlite_cause(&error);
         assert!(cause.contains("disk is full"), "{cause}");
         assert!(!cause.contains("/Users"), "{cause}");
+    }
+
+    #[test]
+    fn sqlite_cause_names_a_refused_statement_and_only_the_variant_of_other_errors() {
+        let connection = rusqlite::Connection::open_in_memory().expect("memory store should open");
+        let refused = connection
+            .prepare("SELECT missing FROM nowhere")
+            .expect_err("a missing table should refuse the statement");
+        assert_eq!(sqlite_cause(&refused), "Error code 1: SQL logic error");
+
+        let wrong_type = rusqlite::Error::InvalidColumnType(
+            0,
+            "/Users/someone/secret".into(),
+            rusqlite::types::Type::Null,
+        );
         assert_eq!(
-            sqlite_cause(&rusqlite::Error::InvalidQuery),
-            "not a SQLite error"
+            sqlite_cause(&wrong_type),
+            "not a SQLite failure: InvalidColumnType"
         );
     }
 }
