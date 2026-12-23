@@ -22,8 +22,12 @@ Last verified: 2026-12-23 (branch `fix/issue-319-staged-migration-followups`).
    reach the user until that is fixed; `storage-failures.log` is the only trace.
 
    Doable here, storage: what PR #320 left open in #319. The start steps after the preflight log only `internal`, and
-   guided recovery (`recovery.rs`) drops every I/O and SQLite cause. An older Bottie that already has the store open can
-   still write to it during an update; closing that needs a lock held while the app runs.
+   guided recovery (`recovery.rs`) drops every I/O and SQLite cause. Three issues came out of that PR's final review:
+   - #321: a restore migrates its staging copy in the live store's folder, so it shares the promotion marker and the
+     recovery points. A kill at the wrong moment in guided recovery replaces the corrupt store without preserving it.
+   - #322: the migration lock waits without limit, does not cover the creation of a new store, and does not stop an
+     older Bottie that already has the store open. Closing that needs a lock held while the app runs.
+   - #323: `backup_to` ignores a destination WAL that it cannot remove.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. Two issues
@@ -48,16 +52,21 @@ Last verified: 2026-12-23 (branch `fix/issue-319-staged-migration-followups`).
 - An interrupted update whose recovery point is bad no longer locks the user out when the live store is still the valid
   source: the start drops the marker and retries the update.
 - An update that keeps failing keeps one recovery point per source schema (`discard_superseded_points`), and those
-  copies no longer push out an older schema's last one.
+  copies no longer push out an older schema's last one, also when a restart finishes the update. A restore's staging
+  copy is left out, so it cannot delete the live store's own points (#321 has the cause).
 - One process at a time prepares the store (`migration_rollback/lock.rs`, `.bottie-migration.lock`). A start that
   cannot take the lock, as on a file system without locks, logs that and goes on.
 - `replace_database` (now in `migration_rollback/replace.rs`) moves the WAL aside with the live file and puts it back
-  first, instead of deleting it.
-- A store, marker or folder that cannot be examined fails the start; it no longer looks like a first start.
-- Better causes: why a copy could not be removed, whether the source or the destination of a copy failed, that the
-  replacement fallback was used, and unreadable recovery-folder entries. Temporary marker files are swept.
-- Not exercised by a test: a failed rename of the live file or its WAL inside `replace_database`, an unreadable
-  recovery-folder entry, and the lock on Windows and Linux.
+  first, instead of deleting it. The `-shm` file stays aside. Every restore opens its source read-only (`copy_store`),
+  so a missing recovery point is no longer created empty and restored.
+- A store, promotion marker or data folder that cannot be examined fails the start; it no longer looks like a first
+  start. A marker that cannot be looked up fails it as `internal`, not `migration_failed`.
+- Better causes: why a copy could not be removed, which part of a copy failed (`source:`, `destination:` or `copy:`),
+  why the live store was not taken for the source, that the replacement fallback was used, and unreadable
+  recovery-folder entries. Temporary marker files are swept.
+- Not exercised by a test: a failed rename of the live main file inside `replace_database` (its WAL's renames are,
+  through `Fault::MoveAside` and `Fault::PutBack`), an unreadable recovery-folder entry, a lock wait that a signal
+  interrupts, and the lock on Windows and Linux.
 
 2026-12-21 (#316, PR #318, merged): no schema change.
 
@@ -188,7 +197,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2026-12-23)
 
-- Rust: `cargo test` passes 1087 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1095 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 67 `warning:` lines (style lints, none new).
@@ -196,7 +205,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   (562), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
   touch it. Close to the cap after PR #320: `migration_rollback_tests.rs` (499), `storage/backup.rs` (495),
-  `storage/recovery.rs` (473) and `migration_rollback.rs` (458).
+  `migration_rollback.rs` (486) and `storage/recovery.rs` (473).
 - Frontend: `npm test` passes 613 tests (PR #320 touches no frontend file).
   `page-state-runs.test.ts` is 515 lines; split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).

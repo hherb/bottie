@@ -1,13 +1,14 @@
 //! Starts that must not be locked out, overtaken by another process, or mistaken for a first
 //! start (#319).
 
-use std::fs;
+use std::{fs, path::Path, thread::JoinHandle, time::Duration};
 
 use super::{
     super::{
-        CURRENT_SCHEMA_VERSION, ConversationStore,
+        CURRENT_SCHEMA_VERSION, ConversationStore, StorageError,
         error::LOGGED_STEPS,
         migration_rollback::{MigrationFault, managed_recovery_points, migration_marker_path},
+        staging_sweep::tests::aged_file,
         tests::test_database_path,
     },
     conversation_exists, database_version, has_staging_copy, version_one_fixture,
@@ -51,40 +52,104 @@ fn an_intact_source_is_updated_when_only_its_recovery_point_is_bad() {
         assert!(conversation_exists(&path, "locked-out-source"));
         assert!(!migration_marker_path(&path).exists());
         assert!(!has_staging_copy(&path));
+        // The retry's own point replaced the spoiled one.
+        let points = managed_recovery_points(&path).expect("recovery points should list");
+        assert_eq!(points.len(), 1, "{points:?}");
+        assert!(conversation_exists(&points[0], "locked-out-source"));
     }
 }
+
+type Start = fn(std::path::PathBuf) -> Result<(), StorageError>;
+/// A start's result and what it logged.
+type Started = (Result<(), StorageError>, Vec<String>);
+
+/// Holds the migration lock as another Bottie would, runs `start` beside it, and checks that the
+/// start is still waiting after a while. Returns the lock and the waiting start.
+fn start_beside_another_process(path: &Path, start: Start) -> (fs::File, JoinHandle<Started>) {
+    let other_process = fs::File::create(path.with_file_name(".bottie-migration.lock"))
+        .expect("lock file should create");
+    other_process.lock().expect("lock should be free");
+    let (finished, wait_for_finish) = std::sync::mpsc::channel();
+    let path = path.to_path_buf();
+    let second = std::thread::spawn(move || {
+        let started = start(path);
+        // The test may have stopped listening.
+        let _ = finished.send(());
+        (started, LOGGED_STEPS.take())
+    });
+    // Long enough for the start to reach the lock on a busy machine. The line it logs, not this
+    // time, is what proves that it waited.
+    let while_locked = wait_for_finish.recv_timeout(Duration::from_millis(1_500));
+    assert!(while_locked.is_err(), "the start did not wait for the lock");
+    (other_process, second)
+}
+
+const WAITED: [&str; 1] = ["migration lock: waiting for another Bottie to finish with the store"];
 
 /// A second Bottie must not roll back or repeat a promotion that the first one has under way.
 #[test]
 fn a_start_waits_while_another_process_holds_the_migration_lock() {
     let path = test_database_path();
     drop(version_one_fixture(&path, "contended-source"));
-    let other_process = fs::File::create(path.with_file_name(".bottie-migration.lock"))
-        .expect("lock file should create");
-    other_process.lock().expect("lock should be free");
-    let (finished, wait_for_finish) = std::sync::mpsc::channel();
-    let second = {
-        let path = path.clone();
-        std::thread::spawn(move || {
-            let started = ConversationStore::initialize(path);
-            finished.send(()).expect("test should still listen");
-            (started, LOGGED_STEPS.take())
-        })
-    };
+    // The other process may still use it, however old it looks: the sweep waits for the lock too.
+    let stale = path.with_file_name(format!(
+        ".bottie-migration-candidate-{}.sqlite3",
+        uuid::Uuid::new_v4()
+    ));
+    aged_file(&stale, Duration::from_secs(7_200));
+    let (other_process, second) =
+        start_beside_another_process(&path, |path| ConversationStore::initialize(path).map(drop));
 
-    // Long enough for the start to reach the lock on a busy machine. The logged line below, not
-    // this time, is what proves that it waited.
-    let while_locked = wait_for_finish.recv_timeout(std::time::Duration::from_millis(1_500));
-    assert!(while_locked.is_err(), "the start did not wait for the lock");
     assert_eq!(database_version(&path), 1);
+    assert!(stale.exists());
 
     drop(other_process);
     let (started, logged) = second.join().expect("second start should not panic");
     started.expect("the start should go on once the lock is free");
-    assert_eq!(
-        logged,
-        ["migration lock: waiting for another Bottie to finish with the store"]
-    );
+    assert_eq!(logged, WAITED);
+    assert_eq!(database_version(&path), CURRENT_SCHEMA_VERSION);
+    assert!(!stale.exists());
+}
+
+/// The app looks at the marker before anything else. The promotion it marks may be under way in
+/// another Bottie, so that look waits too, and then starts afresh.
+#[test]
+fn the_apps_start_waits_before_it_reconciles_a_marked_promotion() {
+    let path = test_database_path();
+    drop(version_one_fixture(&path, "contended-promotion"));
+    ConversationStore::initialize_with_migration_fault(
+        path.clone(),
+        MigrationFault::AfterPromotionMarker,
+    )
+    .expect_err("marker fault should leave a promotion under way");
+    let (other_process, second) = start_beside_another_process(&path, |path| {
+        ConversationStore::initialize_for_app(path).map(drop)
+    });
+
+    assert!(migration_marker_path(&path).exists());
+
+    // The other process undid its promotion while this one waited.
+    fs::remove_file(migration_marker_path(&path)).expect("marker should remove");
+    drop(other_process);
+    let (started, logged) = second.join().expect("second start should not panic");
+    started.expect("the start should go on once the lock is free");
+    assert_eq!(logged, WAITED);
+    assert_eq!(database_version(&path), CURRENT_SCHEMA_VERSION);
+    assert!(conversation_exists(&path, "contended-promotion"));
+}
+
+/// On a first start not even the folder is there. That is no failed look for the marker.
+#[test]
+fn a_first_start_in_a_folder_that_does_not_exist_yet_succeeds() {
+    let path = test_database_path()
+        .with_file_name("not-yet")
+        .join("bottie.sqlite3");
+
+    let startup = ConversationStore::initialize_for_app(path.clone())
+        .map_err(|error| error.code)
+        .expect("a first start should succeed");
+
+    assert!(!startup.recovery_required);
     assert_eq!(database_version(&path), CURRENT_SCHEMA_VERSION);
 }
 
@@ -106,9 +171,10 @@ fn a_folder_that_cannot_be_searched_is_not_taken_for_an_empty_one() {
     let started = ConversationStore::initialize_for_app(path.clone());
 
     set_mode(0o755);
+    // Not `migration_failed`, whose text says the conversations were kept: nothing was looked at.
     assert_eq!(
         started.err().expect("the start should fail").code,
-        "migration_failed"
+        "internal"
     );
     assert_eq!(
         LOGGED_STEPS.take(),

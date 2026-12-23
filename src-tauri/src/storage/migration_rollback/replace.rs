@@ -6,7 +6,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use rusqlite::{Connection, MAIN_DB};
+use rusqlite::{
+    Connection,
+    backup::{Backup, StepResult},
+};
 
 use super::{DISPLACED_PREFIX, REPLACEMENT_PREFIX};
 use crate::storage::{
@@ -45,12 +48,10 @@ pub(super) fn restored_and_checked(
 /// back to `replace_database` when that fails, as it does for a destination SQLite cannot open.
 /// The error is a path-free cause for the log that names both attempts (#316).
 fn restore_database(source: &Path, destination: &Path) -> Result<(), String> {
-    let Err(online) = Connection::open(destination)
-        .and_then(|mut live| live.restore(MAIN_DB, source, None::<fn(rusqlite::backup::Progress)>))
-    else {
+    // Not `Connection::restore`: it would create a missing source and restore an empty database.
+    let Err(online) = copy_store(source, destination) else {
         return Ok(());
     };
-    let online = sqlite_cause(&online);
     replace_database(source, destination)
         .map_err(|replacement| format!("online restore: {online}; replacement {replacement}"))?;
     log_step(
@@ -75,21 +76,25 @@ fn replace_database(source: &Path, destination: &Path) -> Result<(), String> {
         discard(&replacement, "replacement");
         return Err(format!("copy: {cause}"));
     }
-    let installed = move_database(destination, &displaced, MAIN_FILE_FIRST)
+    let installed = move_database(destination, &displaced, &MAIN_FILE_FIRST, Fault::MoveAside)
         .map_err(|error| format!("move aside: {}", error.kind()))
         .and_then(|()| {
             install(&replacement, destination).map_err(|error| format!("install: {}", error.kind()))
         });
     if let Err(failure) = installed {
         discard(&replacement, "replacement");
-        if let Err(put_back) = move_database(&displaced, destination, MAIN_FILE_LAST) {
-            // The live path is now empty, so the log must say where the previous file went.
+        if let Err(put_back) =
+            move_database(&displaced, destination, &MAIN_FILE_LAST, Fault::PutBack)
+        {
+            // The live main file is now missing, so the log must say where the previous one went.
             return Err(format!(
                 "{failure}; the previous file could not be moved back ({}) and is kept as a \
                  {DISPLACED_PREFIX} file beside the store",
                 put_back.kind()
             ));
         }
+        // Only its -shm is left aside.
+        discard(&displaced, "displaced store");
         return Err(failure);
     }
     discard(&displaced, "displaced store");
@@ -100,12 +105,16 @@ fn replace_database(source: &Path, destination: &Path) -> Result<(), String> {
 /// back, the main file is never at its place without its own WAL, whatever step fails: a store
 /// without its WAL can read as valid and still lack commits.
 const MAIN_FILE_FIRST: [&str; 3] = ["", "-wal", "-shm"];
-const MAIN_FILE_LAST: [&str; 3] = ["-wal", "-shm", ""];
+/// The -shm stays aside: SQLite rebuilds it, so it must not keep the main file from going back.
+const MAIN_FILE_LAST: [&str; 2] = ["-wal", ""];
 
 /// Renames each file of a database in `order` and stops at the first failure. A file that is not
-/// there is skipped.
-fn move_database(from: &Path, to: &Path, order: [&str; 3]) -> std::io::Result<()> {
-    for suffix in order {
+/// there is skipped. A test can make the WAL's rename fail by arming `wal_fault`.
+fn move_database(from: &Path, to: &Path, order: &[&str], wal_fault: Fault) -> std::io::Result<()> {
+    for &suffix in order {
+        if suffix == "-wal" && injected(wal_fault) {
+            return Err(std::io::Error::other("injected rename failure"));
+        }
         match fs::rename(with_suffix(from, suffix), with_suffix(to, suffix)) {
             Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
             _ => {}
@@ -120,16 +129,22 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     name.into()
 }
 
-/// Copies a database, including commits still in its WAL. The error is a path-free cause that says
-/// which of the two could not be used (#319).
+/// Copies a database, including commits still in its WAL. The error is a path-free cause (#319):
+/// `source:` when the source could not be opened or read, `destination:` when the destination
+/// could not be opened, and `copy:` for a failure while the pages moved, which can come from either.
 pub(super) fn copy_store(source: &Path, destination: &Path) -> Result<(), String> {
-    // SQLite opens a file without reading it, so read something before blaming the destination.
+    // SQLite opens a file without reading it, so read something before blaming anything else.
     let connection = read_only_connection(source)
         .and_then(|connection| schema_version(&connection).map(|_| connection))
         .map_err(|failed| format!("source: {failed}"))?;
-    connection
-        .backup(MAIN_DB, destination, None)
-        .map_err(|error| format!("destination: {}", sqlite_cause(&error)))
+    let mut target = Connection::open(destination)
+        .map_err(|error| format!("destination: {}", sqlite_cause(&error)))?;
+    // One step of -1 copies every page; Busy or Locked is a failure, not a wait that could hang.
+    match Backup::new(&connection, &mut target).and_then(|backup| backup.step(-1)) {
+        Ok(StepResult::Done) => Ok(()),
+        Ok(unfinished) => Err(format!("copy: {unfinished:?}")),
+        Err(error) => Err(format!("copy: {}", sqlite_cause(&error))),
+    }
 }
 
 /// Renames the replacement into place; a test can make this step fail.
@@ -162,26 +177,87 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_failed_install_puts_the_previous_store_back_with_its_wal() {
-        let live = test_database_path();
-        store_with_row_in_wal(&live);
+    /// Tries to replace `live` with another database while `faults` are armed.
+    fn failed_replacement(live: &Path, faults: &[Fault]) -> String {
         let source = live.with_file_name("source.sqlite3");
         Connection::open(&source)
             .and_then(|connection| connection.execute_batch("CREATE TABLE other (body TEXT)"))
             .expect("source should create");
+        with_faults(faults, || replace_database(&source, live))
+            .expect_err("the replacement should fail")
+    }
 
-        let failure = with_faults(&[Fault::InstallReplacement], || {
-            replace_database(&source, &live)
-        })
-        .expect_err("the install should fail");
-
-        assert_eq!(failure, "install: other error");
-        let body: String = Connection::open(&live)
+    /// The row of the store at `path`, which survives only together with its WAL.
+    fn row_in_wal(path: &Path) -> String {
+        Connection::open(path)
             .expect("the previous store should open")
             .query_row("SELECT body FROM notes", [], |row| row.get(0))
-            .expect("a commit that was only in the WAL should survive");
-        assert_eq!(body, "only in the WAL");
+            .expect("a commit that was only in the WAL should survive")
+    }
+
+    /// The names of the replacement and displaced files beside `live`.
+    fn files_left_beside(live: &Path) -> Vec<String> {
+        let mut names: Vec<String> =
+            fs::read_dir(live.parent().expect("store should have a parent"))
+                .expect("folder should list")
+                .map(|entry| entry.expect("entry should read").file_name())
+                .map(|name| name.display().to_string())
+                .filter(|name| name.starts_with(".bottie-migration-"))
+                .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_failed_install_puts_the_previous_store_back_with_its_wal() {
+        let live = test_database_path();
+        store_with_row_in_wal(&live);
+        // SQLite rebuilds this one, so it does not go back.
+        fs::write(with_suffix(&live, "-shm"), b"").expect("shared memory file should write");
+
+        let failure = failed_replacement(&live, &[Fault::InstallReplacement]);
+
+        assert_eq!(failure, "install: other error");
+        assert_eq!(row_in_wal(&live), "only in the WAL");
+        assert_eq!(files_left_beside(&live), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_store_that_cannot_move_aside_whole_stays_in_place() {
+        let live = test_database_path();
+        store_with_row_in_wal(&live);
+
+        // The main file has moved by the time its WAL cannot.
+        let failure = failed_replacement(&live, &[Fault::MoveAside]);
+
+        assert_eq!(failure, "move aside: other error");
+        assert_eq!(row_in_wal(&live), "only in the WAL");
+        assert_eq!(files_left_beside(&live), Vec::<String>::new());
+    }
+
+    /// The previous store is then nowhere but aside, so it must stay there, whole, and the cause
+    /// must say so.
+    #[test]
+    fn a_store_that_cannot_be_put_back_stays_aside_with_its_wal() {
+        let live = test_database_path();
+        store_with_row_in_wal(&live);
+
+        let failure = failed_replacement(&live, &[Fault::InstallReplacement, Fault::PutBack]);
+
+        assert!(
+            failure.starts_with("install: other error; the previous file could not be moved back"),
+            "{failure}"
+        );
+        assert!(failure.contains(DISPLACED_PREFIX), "{failure}");
+        assert!(!live.exists());
+        let left = files_left_beside(&live);
+        assert_eq!(left.len(), 2, "{left:?}");
+        assert!(left[0].starts_with(DISPLACED_PREFIX) && left[0].ends_with(".sqlite3"));
+        assert_eq!(left[1], format!("{}-wal", left[0]));
+        assert_eq!(
+            row_in_wal(&live.with_file_name(&left[0])),
+            "only in the WAL"
+        );
     }
 
     /// Without its WAL a store can read as valid and still lack commits, so a put-back that cannot
@@ -194,7 +270,8 @@ mod tests {
         // A file cannot be renamed over a folder.
         fs::create_dir(with_suffix(&live, "-wal")).expect("blocker should create");
 
-        move_database(&displaced, &live, MAIN_FILE_LAST).expect_err("the WAL should not move");
+        move_database(&displaced, &live, &MAIN_FILE_LAST, Fault::PutBack)
+            .expect_err("the WAL should not move");
 
         assert!(!live.exists());
         assert!(displaced.exists());

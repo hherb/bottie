@@ -9,6 +9,7 @@ use std::{
 
 use super::{
     CURRENT_SCHEMA_VERSION, ConversationStore, StorageError,
+    backup::RESTORE_STAGING_FILE_PREFIX,
     error::{log_step, sqlite_cause},
     migration_validation::{
         CheckFailed, SourceSnapshot, read_only_connection, schema_is_empty, schema_version,
@@ -100,7 +101,8 @@ pub(super) fn prepare_store(live: &Path, fault: MigrationFault) -> Result<(), St
 
 /// Removes the candidate and replacement copies that earlier starts left behind: a start that
 /// failed before it could clean up, or one that was killed. Each is a full copy of the store, so
-/// without this every failed start could add another (#316).
+/// without this every failed start could add another (#316). It also removes the temporary
+/// marker files that a killed marker write left (#319).
 ///
 /// Only copies older than an hour go (see `staging_sweep`), so a start still running in another
 /// process keeps its files. Nothing reads a candidate once its start has ended. Displaced files
@@ -336,6 +338,12 @@ fn reconcile_marked_promotion(live: &Path) -> Result<(), StorageError> {
     let (candidate, recovery) =
         marker_paths(live, &marker).map_err(|_| StorageError::migration_unfinished())?;
     let Err(unfinished) = validate_database(live, marker.target_version, true) else {
+        // Checked again: the start that made the recovery point was killed, and it must be good
+        // before it replaces the earlier ones.
+        match validate_database(&recovery, marker.source_version, false) {
+            Ok(()) => discard_superseded_points(live, &recovery),
+            Err(failed) => log_step("recovery point check", failed),
+        }
         return finish_promotion(live, &candidate);
     };
     // The live store is not a valid target and may be half promoted, so from here a failure
@@ -345,7 +353,11 @@ fn reconcile_marked_promotion(live: &Path) -> Result<(), StorageError> {
         log_step("recovery point check", failed);
         // The promotion may never have touched the live store. If it is still a valid source,
         // nothing has to be put back, so a bad recovery point must not lock the user out (#319).
-        if validate_database(live, marker.source_version, false).is_err() {
+        if let Err(not_the_source) = validate_database(live, marker.source_version, false) {
+            log_step(
+                "interrupted promotion",
+                format!("the live store is not the intact source: {not_the_source}"),
+            );
             return Err(StorageError::migration_unfinished());
         }
         log_step(
@@ -388,7 +400,12 @@ pub(super) fn managed_recovery_points(live: &Path) -> Result<Vec<PathBuf>, Stora
                 .inspect_err(|error| drop(cleanup_failed("list entry", error)))
                 .ok()
         })
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter(|entry| {
+            entry
+                .file_type()
+                .inspect_err(|error| drop(cleanup_failed("list entry", error)))
+                .is_ok_and(|kind| kind.is_file())
+        })
         .filter_map(|entry| {
             let (timestamp_ms, _, _) = recovery_metadata(&entry.path())?;
             Some(RecoveryPoint {
@@ -406,13 +423,24 @@ pub(super) fn managed_recovery_points(live: &Path) -> Result<Vec<PathBuf>, Stora
     Ok(points.into_iter().map(|point| point.path).collect())
 }
 
-/// Removes the recovery points that earlier failed or interrupted updates from the same schema
-/// left behind. Each is a full copy of the store, so an update that fails on every start would
-/// pile them up, and rotation would let them push out an older schema's last point (#319).
+/// Removes every other recovery point of the same source schema as `kept`: earlier failed or
+/// interrupted updates left them behind. Each is a full copy of the store, so an update that
+/// fails on every start would pile them up, and rotation would let them push out an older
+/// schema's last point (#319).
 ///
 /// Call it only when `kept` has just been checked: it is then the newest good copy of that schema.
 /// A failure is logged but never fatal.
 fn discard_superseded_points(live: &Path, kept: &Path) {
+    // A restore migrates its staging copy in the live store's folder (`restore_staging_path`), so
+    // the other points there are the live store's own, not leftovers of this update.
+    // shortcut: a check of the name, until restores migrate in a folder of their own (#321).
+    let is_restore_staging = live
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with(RESTORE_STAGING_FILE_PREFIX));
+    if is_restore_staging {
+        return;
+    }
     let schema_of = |point: &Path| recovery_metadata(point).map(|(_, _, version)| version);
     let Some(schema) = schema_of(kept) else {
         return;

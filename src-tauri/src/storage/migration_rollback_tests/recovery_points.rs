@@ -75,3 +75,72 @@ fn a_finished_update_does_not_let_failed_attempts_push_out_an_older_schemas_poin
     assert!(older_schema.exists());
     assert!(failed_attempts.iter().all(|point| !point.exists()));
 }
+
+/// A restore migrates a copy of the backup beside the live store, so both share one folder of
+/// recovery points. The live store's own point is not a leftover of that update.
+#[test]
+fn restoring_an_older_backup_keeps_the_live_stores_own_recovery_point() {
+    let path = test_database_path();
+    drop(version_one_fixture(&path, "live-before-update"));
+    let store = ConversationStore::initialize(path.clone()).expect("the update should succeed");
+    let own = managed_recovery_points(&path).expect("recovery points should list");
+    assert_eq!(own.len(), 1, "{own:?}");
+    let backup = path.with_file_name("older-backup.sqlite3");
+    drop(version_one_fixture(&backup, "in-older-backup"));
+    let safety_copy = store
+        .pre_restore_backup_path()
+        .expect("safety copy should have a path");
+
+    store
+        .restore_from(&backup, &safety_copy)
+        .expect("the backup should restore");
+
+    assert!(conversation_exists(&path, "in-older-backup"));
+    assert!(own[0].exists());
+    assert!(conversation_exists(&own[0], "live-before-update"));
+}
+
+/// Bottie was killed after the promotion but before it removed the marker, so the next start
+/// finishes the update. The failed attempt before it must not count in the rotation either.
+#[test]
+fn an_update_finished_on_restart_does_not_push_out_an_older_schemas_point() {
+    let path = test_database_path();
+    drop(version_one_fixture(&path, "restart-finish"));
+    let older_schema = earlier_point(&path, 1, 7);
+    failed_start(&path, MigrationFault::DuringLivePromotion);
+    failed_start(&path, MigrationFault::AfterLivePromotion);
+
+    ConversationStore::initialize(path.clone()).expect("the update should finish");
+
+    assert!(older_schema.exists());
+    let points = managed_recovery_points(&path).expect("recovery points should list");
+    assert_eq!(points.len(), 2, "{points:?}");
+}
+
+/// The earlier points go only once the newer one has put the source back: until then one of them
+/// may be the last good copy.
+#[test]
+fn a_rollback_that_fails_keeps_the_earlier_points() {
+    let path = test_database_path();
+    drop(version_one_fixture(&path, "failed-rollback"));
+    let earlier = earlier_point(&path, 1, 1);
+
+    failed_start(&path, MigrationFault::DuringPromotionRollback);
+
+    assert!(earlier.exists());
+}
+
+#[test]
+fn a_restart_whose_recovery_point_is_bad_keeps_the_earlier_points() {
+    let path = test_database_path();
+    drop(version_one_fixture(&path, "bad-point"));
+    let earlier = earlier_point(&path, 1, 1);
+    failed_start(&path, MigrationFault::AfterPromotionMarker);
+    let marked = &managed_recovery_points(&path).expect("recovery points should list")[0];
+    fs::write(marked, b"damaged recovery point").expect("recovery point should be damaged");
+    fs::write(&path, b"damaged during promotion").expect("live store should be damaged");
+
+    failed_start(&path, MigrationFault::None);
+
+    assert!(earlier.exists());
+}

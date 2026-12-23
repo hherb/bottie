@@ -47,7 +47,7 @@ fn a_rollback_that_cannot_restore_logs_both_attempts_and_warns_the_user() {
     assert_eq!(
         LOGGED_STEPS.take(),
         ["promotion rollback: restore into the live file: \
-          online restore: Error code 26: file is not a database; \
+          online restore: source: schema version: Error code 26: file is not a database; \
           replacement copy: source: schema version: Error code 26: file is not a database"]
     );
     assert!(error.message.contains(NOT_PUT_BACK), "{}", error.message);
@@ -90,7 +90,7 @@ fn a_replaced_store_takes_its_wal_with_it() {
     // SQLite could not open that WAL, and the log says the fallback was used.
     assert_eq!(
         logged[1],
-        "restore into the live file: online restore: Error code 14: unable to open database file; \
+        "restore into the live file: online restore: copy: Error code 14: unable to open database file; \
          a replacement copy was installed instead"
     );
     assert!(!wal.is_dir());
@@ -194,10 +194,11 @@ fn a_start_that_cannot_prune_old_recovery_points_succeeds_and_logs_it() {
     drop(version_one_fixture(&path, "prune-source"));
     failed_start(&path, MigrationFault::AfterLivePromotion);
     let recovery_directory = path.with_file_name("migration-backups");
-    // Two newer points make this upgrade's own point the third, which rotation removes.
+    // Two newer points of another schema make this upgrade's own point the third, which rotation
+    // removes.
     for timestamp in [i64::MAX - 1, i64::MAX] {
         let name = format!(
-            "bottie-migration-{timestamp}-{}-v1.sqlite3",
+            "bottie-migration-{timestamp}-{}-v7.sqlite3",
             uuid::Uuid::new_v4()
         );
         fs::write(recovery_directory.join(name), b"managed fixture").expect("point should write");
@@ -248,7 +249,7 @@ fn a_read_only_data_folder_logs_the_sweep_and_the_candidate_copy() {
     assert_eq!(
         LOGGED_STEPS.take(),
         [
-            "migration lock: permission denied",
+            "migration lock: permission denied; going on without it",
             "cleanup: 1 stale migration copies could not be checked or removed",
             "candidate copy: destination: Error code 14: unable to open database file"
         ]

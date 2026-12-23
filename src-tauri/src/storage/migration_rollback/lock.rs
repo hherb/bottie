@@ -3,6 +3,7 @@
 
 use std::{
     fs::{File, OpenOptions, TryLockError},
+    io::ErrorKind,
     path::Path,
 };
 
@@ -33,11 +34,17 @@ pub(super) fn lock_store(live: &Path) -> Option<File> {
             Ok(()) => Ok(file),
             Err(TryLockError::WouldBlock) => {
                 log_step(STEP, "waiting for another Bottie to finish with the store");
-                file.lock().map(|()| file)
+                // A signal must not end the wait: this start would go on beside the other one.
+                loop {
+                    match file.lock() {
+                        Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                        locked => break locked.map(|()| file),
+                    }
+                }
             }
             Err(TryLockError::Error(error)) => Err(error),
         });
     locked
-        .inspect_err(|error| log_step(STEP, error.kind()))
+        .inspect_err(|error| log_step(STEP, format!("{}; going on without it", error.kind())))
         .ok()
 }

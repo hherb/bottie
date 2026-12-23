@@ -77,10 +77,14 @@ pub(super) fn write_marker(live: &Path, marker: &PromotionMarker) -> Result<(), 
 
 /// Whether a promotion is marked as under way. A marker that cannot be looked up is a failure, not
 /// "no marker": the start would then treat a half-promoted store as a normal one (#319).
+///
+/// The failure is `internal`, not `migration`: no update was tried and the store was not looked at,
+/// so nothing says that the conversations were kept.
 pub(super) fn marker_exists(live: &Path) -> Result<bool, StorageError> {
-    migration_marker_path(live)
-        .try_exists()
-        .map_err(failed("check"))
+    migration_marker_path(live).try_exists().map_err(|error| {
+        drop(failed("check")(error));
+        StorageError::internal()
+    })
 }
 
 /// Loads a strict bounded promotion marker without accepting extra fields.

@@ -145,7 +145,7 @@ fn a_restart_after_an_interrupted_promotion_logs_what_it_found() {
             format!("interrupted promotion: quick_check: {NOT_A_DATABASE}"),
             // SQLite could not restore into the damaged file, so a copy replaced it (#319).
             format!(
-                "restore into the live file: online restore: {NOT_A_DATABASE}; \
+                "restore into the live file: online restore: copy: {NOT_A_DATABASE}; \
                  a replacement copy was installed instead"
             ),
         ]
@@ -178,6 +178,11 @@ fn a_restart_that_cannot_roll_back_logs_why_and_keeps_the_marker() {
         [
             format!("interrupted promotion: quick_check: {NOT_A_DATABASE}"),
             format!("recovery point check: quick_check: {NOT_A_DATABASE}"),
+            // Nor is the live store a source that could simply be updated again (#319).
+            format!(
+                "interrupted promotion: the live store is not the intact source: \
+                 quick_check: {NOT_A_DATABASE}"
+            ),
         ]
     );
     assert!(migration_marker_path(&path).exists());

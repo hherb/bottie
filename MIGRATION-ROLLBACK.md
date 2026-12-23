@@ -95,9 +95,10 @@ Migration recovery points do not embed or duplicate attachment blobs. Migrations
 attachment tree, so the exact existing files remain paired with either database version. The two newest completed
 recovery points are retained outside the seven-file automatic-backup rotation. Strict filename parsing prevents
 unrecognized files from being pruned, and a recovery point named by an unfinished promotion marker is never pruned.
-Once an update finishes, or fails and is rolled back, its own checked recovery point replaces those that earlier
-failed updates from the same schema left. An update that fails on every start therefore keeps one copy, and cannot push
-out an older schema's last one.
+Once an update finishes, or fails and is rolled back, its own checked recovery point replaces every earlier one of the
+same source schema: those are what earlier failed updates left. An update that fails on every start therefore keeps one
+copy, and cannot push out an older schema's last one. A restore is the exception: it migrates a copy of the backup in
+the live store's folder, and leaves the live store's own points alone (#321).
 
 The copy must reopen read-only with `quick_check = ok`, its original `user_version`, coherent ledger, and source-data
 row invariants before promotion can begin. Failure to create or verify it leaves the live database untouched.
@@ -112,20 +113,27 @@ With all candidate and safety-copy connections closed, Bottie restores the valid
 through SQLite's backup API and validates the live destination again. The marker is removed only after live validation
 passes and the database is safely closed.
 
-If SQLite cannot restore into the live file, Bottie copies the source beside it, moves the live file aside together with
-its WAL, and renames the copy into place. When a step fails, the previous files go back, the WAL first: the main file is
-never in place without its own WAL, because it could then read as valid and still lack commits.
+Every restore opens its source read-only, so a recovery point that has gone missing fails the restore instead of being
+created empty. If SQLite cannot restore into the live file, Bottie copies the source beside it, moves the live file
+aside together with its WAL, and renames the copy into place. When a step fails, the previous files go back, the WAL
+first: the main file is never in place without its own WAL, because it could then read as valid and still lack commits.
+The `-shm` file does not go back, because SQLite rebuilds it.
 
-One process at a time prepares a store. It holds an operating-system lock on `.bottie-migration.lock` beside the store,
-which ends with the process; the file itself stays. A second Bottie waits, logs that it waits, and then looks at the
-store afresh. The lock does not stop an older Bottie that already has the store open from writing during an update.
+One process at a time prepares a store. It holds an operating-system lock on `.bottie-migration.lock` beside the store
+while it reconciles, checks and migrates. The lock is released when that ends or the process dies; the file itself
+stays. A second Bottie waits, logs that it waits, and then looks at the store afresh. If the lock cannot be taken, as
+on a file system without locks, the start logs that and goes on unprotected. The lock does not stop an older Bottie
+that already has the store open from writing during an update, and it does not cover the creation of a new store
+(#322).
 
 On the next launch, marker reconciliation runs before ordinary corruption classification:
 
-1. If the live database validates at the target version, promotion is complete; remove stale candidate files and the
+1. If the live database validates at the target version, promotion is complete; if the marker's recovery point still
+   validates, remove the earlier recovery points of the same source schema; remove stale candidate files and the
    marker, then continue.
-2. Otherwise, restore the marker's verified pre-migration recovery point, validate the source version, remove only the
-   managed candidate files, retain the recovery point, and stop startup with a redacted migration failure.
+2. Otherwise, restore the marker's verified pre-migration recovery point, validate the source version, remove the
+   managed candidate files and the earlier recovery points of the same source schema, retain the marker's recovery
+   point, and stop startup with a redacted migration failure.
 3. If the recovery point does not validate but the live database is still a valid source, the promotion never changed
    it: remove the candidate and the marker, then run the update again.
 4. If neither database validates, do not guess or delete either copy. Enter a migration-recovery failure that preserves
@@ -165,7 +173,13 @@ When an interrupted update can be neither finished nor undone, because its marke
 point and the live store are bad, the error says that and asks the user not to delete anything. Neither text reaches the
 user until #317 is fixed.
 
-Only "not found" counts as "no store" or "no marker". A store, marker or folder that cannot be examined fails the start.
+A lookup that fails counts as "no store" or "no marker" only when the failure is "not found". A store, promotion marker
+or data folder that cannot be examined fails the start; a marker that cannot be looked up fails it as `internal`,
+because nothing was examined that could say the conversations were kept. An unreadable `migration-backups` folder is
+only logged.
+
+A failed copy names its part: `source:` when the source could not be opened or read, `destination:` when the destination
+could not be opened, and `copy:` for a failure while the pages moved, which can come from either.
 
 ## Implementation slices
 
@@ -204,8 +218,9 @@ Path-backed acceptance coverage proves:
   an intact source whose recovery point is bad;
 - a newer schema, corrupt source, malformed ledger, invalid safety copy, and unmanaged lookalike files are never
   mutated or removed;
-- promotion cleanup removes only exact managed staging files, retains the recovery point named by an active marker, and
-  keeps the two newest completed points;
+- promotion cleanup removes only exact managed staging files and superseded recovery points of the same source schema,
+  retains the recovery point named by an active marker, and keeps the two newest remaining points;
+- a restore of an older backup leaves the live store's own recovery points alone;
 - source-data counts and identities remain stable unless the crossed migration explicitly declares a transformation;
 - derived indexes may be rebuilt without deleting source content; and
 - no path, SQL, attachment identity, content, credential, or native filename enters a serializable frontend type or
