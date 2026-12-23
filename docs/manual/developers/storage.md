@@ -37,8 +37,8 @@ shape depend on installation history.
 A failed startup step has at most a generic message for the user, so log every failure exit with
 `StorageError::migration_step(step, cause)`, `StorageError::during(step)` or `error::log_step`. The line goes to
 stderr and to `storage-failures.log` beside the store (`error/failure_log.rs`). The cause must be path-free:
-`sqlite_cause`, an `io::ErrorKind`, a `CheckFailed` or fixed text. `causes.rs`, `cleanup.rs` and `startup.rs` in
-`migration_rollback_tests/` pin the lines.
+`sqlite_cause`, an `io::ErrorKind`, a `CheckFailed` or fixed text. The tests in `migration_rollback_tests/` pin the
+lines.
 
 If a table must change substantially, create a replacement, copy/validate data, drop the old table, and rename within
 the transaction. Preserve user semantics explicitly rather than resetting preferences for convenience.

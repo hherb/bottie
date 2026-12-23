@@ -95,6 +95,9 @@ Migration recovery points do not embed or duplicate attachment blobs. Migrations
 attachment tree, so the exact existing files remain paired with either database version. The two newest completed
 recovery points are retained outside the seven-file automatic-backup rotation. Strict filename parsing prevents
 unrecognized files from being pruned, and a recovery point named by an unfinished promotion marker is never pruned.
+Once an update finishes, or fails and is rolled back, its own checked recovery point replaces those that earlier
+failed updates from the same schema left. An update that fails on every start therefore keeps one copy, and cannot push
+out an older schema's last one.
 
 The copy must reopen read-only with `quick_check = ok`, its original `user_version`, coherent ledger, and source-data
 row invariants before promotion can begin. Failure to create or verify it leaves the live database untouched.
@@ -109,13 +112,23 @@ With all candidate and safety-copy connections closed, Bottie restores the valid
 through SQLite's backup API and validates the live destination again. The marker is removed only after live validation
 passes and the database is safely closed.
 
+If SQLite cannot restore into the live file, Bottie copies the source beside it, moves the live file aside together with
+its WAL, and renames the copy into place. When a step fails, the previous files go back, the WAL first: the main file is
+never in place without its own WAL, because it could then read as valid and still lack commits.
+
+One process at a time prepares a store. It holds an operating-system lock on `.bottie-migration.lock` beside the store,
+which ends with the process; the file itself stays. A second Bottie waits, logs that it waits, and then looks at the
+store afresh. The lock does not stop an older Bottie that already has the store open from writing during an update.
+
 On the next launch, marker reconciliation runs before ordinary corruption classification:
 
 1. If the live database validates at the target version, promotion is complete; remove stale candidate files and the
    marker, then continue.
 2. Otherwise, restore the marker's verified pre-migration recovery point, validate the source version, remove only the
    managed candidate files, retain the recovery point, and stop startup with a redacted migration failure.
-3. If neither database validates, do not guess or delete either copy. Enter a migration-recovery failure that preserves
+3. If the recovery point does not validate but the live database is still a valid source, the promotion never changed
+   it: remove the candidate and the marker, then run the update again.
+4. If neither database validates, do not guess or delete either copy. Enter a migration-recovery failure that preserves
    all managed files for a compatible build or a later guided recovery flow.
 
 This journal makes crashes before candidate creation, during migration, after safety-copy creation, during live
@@ -144,12 +157,15 @@ those is about the backup, not the live store.
 Clean-up failures are logged the same way but do not fail a start whose store is valid: a candidate that cannot be
 removed, or an old recovery point that cannot be pruned. A promotion marker that cannot be removed still does. A start
 that reaches the store preflight removes candidate and replacement copies older than an hour, matched by their exact
-managed names. A `.bottie-migration-displaced-*` file is removed only once the file that replaces it is in place; one
-that a failure leaves behind is a previous live store and is never swept.
+managed names, and temporary marker files. A `.bottie-migration-displaced-*` file is removed only once the file that
+replaces it is in place; one that a failure leaves behind is a previous live store and is never swept.
 
 When an update fails and the previous data cannot be put back, the error says so and points at `migration-backups`.
-When an interrupted update can be neither finished nor undone, because its marker cannot be read or its recovery point
-is bad, the error says that and asks the user not to delete anything. Neither text reaches the user until #317 is fixed.
+When an interrupted update can be neither finished nor undone, because its marker cannot be read or both its recovery
+point and the live store are bad, the error says that and asks the user not to delete anything. Neither text reaches the
+user until #317 is fixed.
+
+Only "not found" counts as "no store" or "no marker". A store, marker or folder that cannot be examined fails the start.
 
 ## Implementation slices
 
@@ -184,7 +200,8 @@ Path-backed acceptance coverage proves:
   validation leaves the live database byte/logical state and attachment tree unchanged;
 - safety-copy failure prevents promotion;
 - failure during live restore returns the verified source schema and source-data rows;
-- restart reconciliation handles a prepared marker with either a valid promoted live store or a damaged live store;
+- restart reconciliation handles a prepared marker with either a valid promoted live store, a damaged live store, or
+  an intact source whose recovery point is bad;
 - a newer schema, corrupt source, malformed ledger, invalid safety copy, and unmanaged lookalike files are never
   mutated or removed;
 - promotion cleanup removes only exact managed staging files, retains the recovery point named by an active marker, and
