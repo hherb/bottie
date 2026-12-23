@@ -15,9 +15,10 @@ use super::{
     ConversationStore, StorageError,
     automatic_backup::{automatic_backup_directory, managed_backups},
     backup::{
-        copy_database, remove_database_files_checked, remove_dir_checked, validate_restore_source,
+        DATABASE_SIDECAR_SUFFIXES, copy_database, remove_database_files_checked,
+        remove_dir_checked, validate_restore_source,
     },
-    error::{log_step, sqlite_cause},
+    error::{log_failed, log_step, sqlite_cause},
     fault_seam::{Fault, injected, unless_injected},
     now_ms,
     portable_backup::{extract_portable_payload, strip_portable_payload},
@@ -35,7 +36,6 @@ use corruption::existing_store_is_corrupt;
 const DAMAGED_STORE_DIRECTORY_PREFIX: &str = "bottie-damaged-data";
 /// The step every failure of a guided recovery is logged under (#319).
 const STEP: &str = "guided recovery";
-const SQLITE_SIDECAR_SUFFIXES: &[&str] = &["-wal", "-shm"];
 
 /// Startup result that keeps the native app available when SQLite reports corruption.
 pub(crate) struct StorageStartup {
@@ -229,7 +229,7 @@ impl ConversationStore {
         let result = self
             .recover_through_replacement(source, preservation, &staging)
             .map_err(&logged);
-        staging.remove();
+        staging.remove(STEP);
         // Removes the folder only when nothing is preserved in it, e.g. after a clean put-back.
         let _ = fs::remove_dir(preservation);
         // Shared restore steps report a kept "pre-restore safety copy", which recovery never makes.
@@ -283,7 +283,9 @@ impl ConversationStore {
         if has_portable_payload
             && step_failed(
                 "install attachments",
-                fs::rename(attachment_staging, self.attachment_root()),
+                unless_injected(Fault::InstallAttachments, || {
+                    fs::rename(attachment_staging, self.attachment_root())
+                }),
             )
         {
             return Err(self.undo_failed_install(&moved, false, false));
@@ -291,7 +293,9 @@ impl ConversationStore {
         if has_generated_asset_payload
             && step_failed(
                 "install generated images",
-                fs::rename(generated_asset_staging, self.generated_asset_root()),
+                unless_injected(Fault::InstallGeneratedAssets, || {
+                    fs::rename(generated_asset_staging, self.generated_asset_root())
+                }),
             )
         {
             return Err(self.undo_failed_install(&moved, has_portable_payload, false));
@@ -383,9 +387,7 @@ impl Drop for PauseIfUnwinding<'_> {
 
 /// Logs a failed file operation of a guided recovery with its path-free cause; returns whether it failed.
 fn step_failed(operation: &str, result: std::io::Result<()>) -> bool {
-    result
-        .inspect_err(|error| log_step(STEP, format!("{operation}: {}", error.kind())))
-        .is_err()
+    log_failed(STEP, operation, result)
 }
 
 /// Moves the damaged main database and present SQLite sidecars into one private directory.
@@ -458,10 +460,10 @@ fn preserve_content_root(
     Ok(())
 }
 
-/// Resolves the exact main database plus WAL and shared-memory sidecar paths.
+/// Resolves the exact main database plus its SQLite sidecar paths.
 fn database_bundle_paths(live: &Path) -> Vec<PathBuf> {
     let mut paths = vec![live.to_path_buf()];
-    for suffix in SQLITE_SIDECAR_SUFFIXES {
+    for suffix in DATABASE_SIDECAR_SUFFIXES {
         let mut sidecar = live.as_os_str().to_os_string();
         sidecar.push(suffix);
         paths.push(PathBuf::from(sidecar));

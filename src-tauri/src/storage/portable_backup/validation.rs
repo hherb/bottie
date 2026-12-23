@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use super::{
     ATTACHMENT_TABLE, DERIVATIVE_TABLE, GENERATED_ASSET_TABLE, LEGACY_PORTABLE_BACKUP_VERSION,
     MANIFEST_TABLE, PORTABLE_BACKUP_FORMAT, PORTABLE_BACKUP_VERSION, StorageError, attachment_rows,
-    derivative_rows, generated_asset_rows, table_exists,
+    derivative_rows, generated_asset_rows, sqlite_cause, table_exists,
 };
 
 /// Why reading or checking a snapshot's portable payload failed. Restore turns every fault into
@@ -31,7 +31,7 @@ impl From<rusqlite::Error> for PayloadFault {
 
 impl From<PayloadFault> for StorageError {
     fn from(fault: PayloadFault) -> Self {
-        StorageError::invalid_backup().because(fault.cause())
+        StorageError::invalid_backup().because(fault.log_cause())
     }
 }
 
@@ -48,9 +48,17 @@ impl PayloadFault {
         }
     }
 
+    /// The cause for the failure log. It also names an error that `cause` can only call unexpected.
+    pub(in crate::storage) fn log_cause(&self) -> String {
+        match self {
+            Self::Sqlite(error) => sqlite_cause(error),
+            _ => self.cause(),
+        }
+    }
+
     /// The failure as a backup error that names its cause.
     pub(in crate::storage) fn backup_error(&self) -> StorageError {
-        StorageError::backup_because(self.cause())
+        StorageError::backup_because(self.cause()).because(self.log_cause())
     }
 
     /// Whether the file is not a Bottie database, or SQLite reports it corrupt or not a database, so

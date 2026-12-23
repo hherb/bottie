@@ -1,4 +1,5 @@
-//! The private folder in which a restore updates and unpacks its copy of the chosen backup.
+//! The private folder in which a restore updates and unpacks its copy of the chosen backup, and the installation of
+//! the unpacked files.
 //!
 //! A schema update keeps its marker, lock and recovery points in the folder of the store it updates. In the live
 //! store's folder, the next start would take them for the live store's own: after a kill at the wrong moment it put
@@ -11,9 +12,9 @@ use std::{
 
 use super::{
     ConversationStore, StorageError,
-    backup::copy_database,
-    error::sqlite_cause,
-    fault_seam::{Fault, injected},
+    backup::{RESTORE_STEP, copy_database, remove_dir_checked},
+    error::{log_failed, sqlite_cause},
+    fault_seam::{Fault, injected, unless_injected},
     migration_rollback::MigrationFault,
 };
 
@@ -21,8 +22,8 @@ pub(super) const RESTORE_STAGING_PREFIX: &str = ".bottie-restore-staging";
 
 /// One restore's staging folder. It lies beside the live store, so its contents can be renamed into place.
 ///
-/// Call `remove` when the restore ends. A folder that a killed restore leaves is swept by a later start
-/// (`sweep_interrupted_restore_staging`).
+/// Call `remove` when the restore ends. A folder that a killed restore leaves is swept by a later start that is not
+/// paused for recovery (`sweep_interrupted_restore_staging`).
 pub(super) struct RestoreStaging {
     folder: PathBuf,
 }
@@ -33,7 +34,8 @@ impl RestoreStaging {
         let parent = live.parent().ok_or_else(StorageError::restore)?;
         let folder = parent.join(format!("{RESTORE_STAGING_PREFIX}-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&folder).map_err(|error| {
-            StorageError::restore_not_started(error.kind()).because(error.kind())
+            StorageError::restore_not_started(error.kind())
+                .because(format!("staging folder: {}", error.kind()))
         })?;
         Ok(Self { folder })
     }
@@ -78,8 +80,63 @@ impl RestoreStaging {
             })
     }
 
-    /// Removes the folder with everything the restore did not move out of it.
-    pub(super) fn remove(self) {
-        let _ = fs::remove_dir_all(self.folder);
+    /// Removes the folder with everything the restore did not move out of it. A leftover is a full copy of the
+    /// backup, so it is logged under `step`; it never fails the restore.
+    pub(super) fn remove(self, step: &str) {
+        log_failed(
+            step,
+            "remove the staging folder",
+            remove_dir_checked(&self.folder),
+        );
     }
+}
+
+/// Installs staged attachment bytes while retaining the previous root for rollback. Logs its failures; `fault` lets a
+/// test cause one.
+pub(super) fn install_attachment_staging(
+    staging: &Path,
+    live: &Path,
+    fault: Fault,
+) -> Result<PathBuf, StorageError> {
+    let parent = live.parent().ok_or_else(StorageError::restore)?;
+    let rollback = parent.join(format!(
+        ".bottie-attachment-rollback-{}",
+        uuid::Uuid::new_v4()
+    ));
+    if live.exists()
+        && log_failed(
+            RESTORE_STEP,
+            "move files aside",
+            fs::rename(live, &rollback),
+        )
+    {
+        return Err(StorageError::restore());
+    }
+    let installed = unless_injected(fault, || fs::rename(staging, live));
+    if log_failed(RESTORE_STEP, "install files", installed) {
+        rollback_attachment_install(live, &rollback)?;
+        return Err(StorageError::restore());
+    }
+    Ok(rollback)
+}
+
+/// Restores the previous attachment root after a database-installation failure.
+///
+/// Logs its failures, and fails with `restore_rollback_failed` when the previous root stays in its hidden rollback
+/// folder, for example because a file the backup installed could not be removed. With no previous root, leftover
+/// backup files are only unreferenced, so that counts as rolled back.
+pub(super) fn rollback_attachment_install(
+    live: &Path,
+    rollback: &Path,
+) -> Result<(), StorageError> {
+    log_failed(
+        RESTORE_STEP,
+        "remove the failed install",
+        remove_dir_checked(live),
+    );
+    let put_back = || unless_injected(Fault::PutBack, || fs::rename(rollback, live));
+    if rollback.exists() && log_failed(RESTORE_STEP, "put files back", put_back()) {
+        return Err(StorageError::restore_rollback_failed());
+    }
+    Ok(())
 }

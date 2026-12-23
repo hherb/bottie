@@ -10,7 +10,7 @@ use rusqlite::{
     backup::{Backup, StepResult},
 };
 
-use super::error::{log_step, sqlite_cause};
+use super::error::{log_failed, log_step, sqlite_cause};
 use super::fault_seam::{Fault, injected, unless_injected};
 use super::migration_validation::{
     CheckFailed, read_only_connection, schema_version, table_exists,
@@ -21,10 +21,17 @@ use super::portable_backup::{
     validate_portable_payload,
 };
 use super::recovery_marker::{clear_recovery_marker, write_recovery_marker};
-use super::restore_staging::RestoreStaging;
+use super::restore_staging::{
+    RestoreStaging, install_attachment_staging, rollback_attachment_install,
+};
 use super::staging_sweep::{StagingSweep, remove_stale_staging_files, stale_staging_cutoff};
 use super::{CURRENT_SCHEMA_VERSION, ConversationStore, StorageError, now_ms};
 
+/// The step every failure of a manual restore is logged under (#319).
+pub(super) const RESTORE_STEP: &str = "restore";
+/// The files SQLite keeps beside a database. It replays a leftover journal or WAL into whatever database is there.
+/// The -shm holds no data, so it comes first: where one cannot be removed, the others are still there.
+pub(super) const DATABASE_SIDECAR_SUFFIXES: [&str; 3] = ["-shm", "-journal", "-wal"];
 const PRE_RESTORE_FILE_PREFIX: &str = "bottie-pre-restore";
 pub(super) const MANUAL_BACKUP_STAGING_PREFIX: &str = ".bottie-backup";
 pub(super) const REQUIRED_BACKUP_TABLES: &[&str] = &[
@@ -75,10 +82,18 @@ impl ConversationStore {
             uuid::Uuid::new_v4()
         ));
         let result = self.write_verified_backup(&staging).and_then(|skipped| {
-            // SQLite would replay a WAL left from the earlier file into the new backup, so one that stays fails the
-            // backup and leaves the earlier file in place (#323).
-            remove_database_sidecars(destination)
-                .and_then(|()| fs::rename(&staging, destination))
+            // SQLite would replay a WAL or journal left from the earlier file into the new backup, so one that stays
+            // fails the backup and leaves the earlier file in place (#323).
+            DATABASE_SIDECAR_SUFFIXES
+                .iter()
+                .try_for_each(|suffix| remove_sidecar(destination, suffix))
+                .map_err(|error| {
+                    StorageError::backup_because(format!(
+                        "removing an earlier -wal, -shm or -journal file: {}",
+                        error.kind()
+                    ))
+                })?;
+            fs::rename(&staging, destination)
                 .map_err(|error| StorageError::backup_because(error.kind()))?;
             Ok(skipped)
         });
@@ -145,13 +160,13 @@ impl ConversationStore {
         if paths_refer_to_same_file(&self.path, source) {
             return Err(StorageError::invalid_backup());
         }
-        let logged = StorageError::during("restore");
+        let logged = StorageError::during(RESTORE_STEP);
         validate_restore_source(source).map_err(&logged)?;
         let staging = RestoreStaging::create(&self.path).map_err(&logged)?;
         let restore_result = self
             .restore_through_staging(source, safety_copy, &staging)
             .map_err(&logged);
-        staging.remove();
+        staging.remove(RESTORE_STEP);
         self.settle_restore_pause(restore_result)
     }
 
@@ -170,26 +185,32 @@ impl ConversationStore {
         let has_portable_payload =
             extract_portable_payload(staging, attachment_staging, generated_asset_staging)?;
         strip_portable_payload(staging)?;
-        let safety_copy_skipped = self
-            .backup_to(safety_copy)
-            .map_err(|error| StorageError::restore_safety_copy().because(error.message))?;
+        let safety_copy_skipped = self.backup_to(safety_copy).map_err(|error| {
+            StorageError::restore_safety_copy()
+                .because(format!("safety copy: {}", error.log_text()))
+        })?;
         // From here the live store changes. The marker, naming the safety copy, makes a process killed before
         // `settle_restore_pause` relaunch into recovery that offers this copy (#283). Without it, nothing starts.
         write_recovery_marker(&self.path, Some(safety_copy)).map_err(|error| {
             StorageError::restore_not_started(error.kind())
                 .because(format!("recovery marker: {}", error.kind()))
         })?;
+        // From here each cause is logged at once: undoing the step can fail for a cause of its own.
         let attachment_rollback = if has_portable_payload {
             Some(install_attachment_staging(
                 attachment_staging,
                 &self.attachment_root(),
+                Fault::InstallAttachments,
             )?)
         } else {
             None
         };
         let generated_asset_rollback = if generated_asset_staging.exists() {
-            match install_attachment_staging(generated_asset_staging, &self.generated_asset_root())
-            {
+            match install_attachment_staging(
+                generated_asset_staging,
+                &self.generated_asset_root(),
+                Fault::InstallGeneratedAssets,
+            ) {
                 Ok(rollback) => Some(rollback),
                 Err(error) => {
                     self.roll_back_attachment_roots(attachment_rollback.as_deref(), None)?;
@@ -202,7 +223,7 @@ impl ConversationStore {
         let mut live = match self.open() {
             Ok(live) => live,
             Err(error) => {
-                log_step("restore", format!("open: {}", error.log_text()));
+                log_step(RESTORE_STEP, format!("open: {}", error.log_text()));
                 self.roll_back_attachment_roots(
                     attachment_rollback.as_deref(),
                     generated_asset_rollback.as_deref(),
@@ -220,8 +241,7 @@ impl ConversationStore {
             panic!("injected kill after the live restore");
         }
         if let Err(cause) = live_restored.and_then(|()| validate_live_restore(&live)) {
-            // Logged before the rollback, which can fail for a cause of its own.
-            log_step("restore", format!("live store: {cause}"));
+            log_step(RESTORE_STEP, format!("live store: {cause}"));
             let database_rolled_back = roll_back_live_database(&mut live, safety_copy);
             let roots_rolled_back = self.roll_back_attachment_roots(
                 attachment_rollback.as_deref(),
@@ -235,11 +255,16 @@ impl ConversationStore {
         }
         // The live store is final: a kill while the old folders are deleted must not relaunch into recovery.
         clear_recovery_marker(&self.path);
-        if let Some(rollback) = attachment_rollback {
-            let _ = fs::remove_dir_all(rollback);
-        }
-        if let Some(rollback) = generated_asset_rollback {
-            let _ = fs::remove_dir_all(rollback);
+        for rollback in [attachment_rollback, generated_asset_rollback]
+            .iter()
+            .flatten()
+        {
+            // No sweep ever removes this folder, so the log is the only trace of a leftover.
+            log_failed(
+                RESTORE_STEP,
+                "remove the previous files",
+                remove_dir_checked(rollback),
+            );
         }
         Ok(safety_copy_skipped)
     }
@@ -338,52 +363,7 @@ fn check_restore_source(path: &Path) -> Result<(), CheckFailed> {
     }
     validate_portable_payload(&connection)
         .map(drop)
-        .map_err(|fault| CheckFailed::mismatch(format!("payload: {}", fault.cause())))
-}
-
-/// Installs staged attachment bytes while retaining the previous root for rollback.
-fn install_attachment_staging(staging: &Path, live: &Path) -> Result<PathBuf, StorageError> {
-    let parent = live.parent().ok_or_else(StorageError::restore)?;
-    let rollback = parent.join(format!(
-        ".bottie-attachment-rollback-{}",
-        uuid::Uuid::new_v4()
-    ));
-    if live.exists()
-        && let Err(error) = fs::rename(live, &rollback)
-    {
-        let _ = fs::remove_dir_all(staging);
-        return Err(StorageError::restore().because(format!("move files aside: {}", error.kind())));
-    }
-    if let Err(error) = fs::rename(staging, live) {
-        let put_back = !rollback.exists() || fs::rename(&rollback, live).is_ok();
-        let _ = fs::remove_dir_all(staging);
-        let failure = if put_back {
-            StorageError::restore()
-        } else {
-            StorageError::restore_rollback_failed()
-        };
-        return Err(failure.because(format!("install files: {}", error.kind())));
-    }
-    Ok(rollback)
-}
-
-/// Restores the previous attachment root after a database-installation failure.
-///
-/// Fails with `restore_rollback_failed` when the previous root stays in its hidden rollback folder,
-/// for example because a file the backup installed could not be removed. With no previous root,
-/// leftover backup files are only unreferenced, so that counts as rolled back.
-pub(super) fn rollback_attachment_install(
-    live: &Path,
-    rollback: &Path,
-) -> Result<(), StorageError> {
-    let _ = fs::remove_dir_all(live);
-    if rollback.exists()
-        && let Err(error) = fs::rename(rollback, live)
-    {
-        return Err(StorageError::restore_rollback_failed()
-            .because(format!("put files back: {}", error.kind())));
-    }
-    Ok(())
+        .map_err(|fault| CheckFailed::mismatch(format!("payload: {}", fault.log_cause())))
 }
 
 /// Copies a candidate into an isolated database while including any committed WAL content.
@@ -451,16 +431,20 @@ pub(super) fn remove_database_files_checked(path: &Path) -> std::io::Result<()> 
     main_removed.and(sidecars_removed)
 }
 
-/// Removes only SQLite WAL/shared-memory sidecars for one exact database path. It tries both and returns the first
-/// failure.
+/// Removes only the SQLite sidecars of one exact database path. It tries each and returns the first failure.
 fn remove_database_sidecars(path: &Path) -> std::io::Result<()> {
     let mut all_removed = Ok(());
-    for suffix in ["-wal", "-shm"] {
-        let mut sidecar = path.as_os_str().to_os_string();
-        sidecar.push(suffix);
-        all_removed = all_removed.and(remove_file_checked(&PathBuf::from(sidecar)));
+    for suffix in DATABASE_SIDECAR_SUFFIXES {
+        all_removed = all_removed.and(remove_sidecar(path, suffix));
     }
     all_removed
+}
+
+/// Removes one SQLite sidecar of the database at `path`; one that was already absent counts as removed.
+fn remove_sidecar(path: &Path, suffix: &str) -> std::io::Result<()> {
+    let mut sidecar = path.as_os_str().to_os_string();
+    sidecar.push(suffix);
+    remove_file_checked(&PathBuf::from(sidecar))
 }
 
 /// Removes one file; a file that was already absent counts as removed.

@@ -255,6 +255,8 @@ pub(super) mod tests {
         let kept = [
             ".bottie-attachment-rollback-x",
             "bottie-pre-restore-x.sqlite3",
+            "bottie-damaged-data-x",
+            ".bottie-recovery-required",
         ];
         for name in swept.iter().chain(&kept) {
             aged_file(&directory.join(name), hours_ago);

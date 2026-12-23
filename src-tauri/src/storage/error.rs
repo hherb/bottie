@@ -8,7 +8,7 @@ mod failure_log;
 pub(super) use failure_log::LOGGED_STEPS;
 #[cfg(not(test))]
 pub(super) use failure_log::log_failures_beside;
-pub(super) use failure_log::{log_step, retry_unwritten_lines};
+pub(super) use failure_log::{log_failed, log_step, retry_unwritten_lines};
 
 /// Stable storage failure returned across the native command boundary.
 #[derive(Clone, Debug, Serialize)]
@@ -191,7 +191,7 @@ impl StorageError {
         Self {
             code: "internal",
             message: format!("Bottie could not save the local data backup ({cause})."),
-            cause: None,
+            cause: Some(cause.to_string()),
         }
     }
 
@@ -199,9 +199,10 @@ impl StorageError {
     /// "Error code 13: database or disk is full"). SQLite's free-text message is
     /// dropped because it can name a file path (#258).
     pub(crate) fn backup_sqlite(error: rusqlite::Error) -> Self {
-        error
-            .sqlite_error()
-            .map_or_else(Self::backup, Self::backup_because)
+        error.sqlite_error().map_or_else(
+            || Self::backup().because(sqlite_cause(&error)),
+            Self::backup_because,
+        )
     }
 
     /// Creates a path-redacted automatic-backup rotation failure.

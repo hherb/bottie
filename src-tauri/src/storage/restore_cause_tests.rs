@@ -6,7 +6,8 @@ use super::{
     ConversationStore, StorageError,
     error::LOGGED_STEPS,
     fault_seam::{Fault, with_faults},
-    restore_fault_tests::live_store_and_backup,
+    recovery_marker::recovery_marker_exists,
+    restore_fault_tests::{live_store_and_backup, titles},
     tests::test_database_path,
 };
 
@@ -91,6 +92,7 @@ fn a_recovery_that_cannot_open_or_remove_its_install_logs_both_causes() {
             "guided recovery: open the installed store: internal: injected failure",
             "guided recovery: remove the failed install: other error",
             "guided recovery: internal",
+            "guided recovery: remove the staging folder: other error",
         ]
     );
 }
@@ -131,4 +133,185 @@ fn a_recovery_that_cannot_preserve_the_damaged_files_logs_the_io_cause() {
         LOGGED_STEPS.take(),
         ["guided recovery: internal: damaged-data folder: entity already exists"]
     );
+}
+
+/// Without a safety copy there is nothing to roll back to, so the restore must stop before it changes anything.
+#[test]
+fn a_restore_that_cannot_make_its_safety_copy_changes_nothing_and_logs_the_cause() {
+    let (live, backup) = live_store_and_backup();
+    let unwritable = live.path.with_file_name("missing").join("safety.sqlite3");
+    LOGGED_STEPS.take();
+
+    let error = live
+        .restore_from(&backup, &unwritable)
+        .expect_err("a restore without a safety copy must not start");
+
+    assert_eq!(error, StorageError::restore_safety_copy());
+    assert_eq!(
+        LOGGED_STEPS.take(),
+        ["restore: internal: safety copy: internal: Error code 14: unable to open database file"]
+    );
+    assert_eq!(titles(&live), ["Live"]);
+    assert!(!live.is_recovery_required());
+    assert!(!recovery_marker_exists(&live.path));
+}
+
+/// This failure's cause is not in its message, unlike that of a backup which cannot be written.
+#[test]
+fn a_restore_whose_live_store_cannot_be_opened_logs_what_sqlite_said() {
+    let (live, backup) = live_store_and_backup();
+    super::backup::remove_database_files(&live.path);
+    fs::create_dir(&live.path).expect("folder should take the store's place");
+
+    let (error, logged) = failed_restore(&live, &backup, &[]);
+
+    assert_eq!(error, StorageError::restore_safety_copy());
+    assert_eq!(
+        logged,
+        ["restore: internal: safety copy: internal: Error code 14: unable to open database file"]
+    );
+}
+
+/// A backup that carries attachments and generated images, unlike a bare copy of a store.
+fn backup_with_files() -> std::path::PathBuf {
+    let (source, _) = live_store_and_backup();
+    let backup = test_database_path();
+    let _ = source.backup_to(&backup).expect("backup should save");
+    backup
+}
+
+/// Puts one file into each of the store's two file folders.
+fn add_live_files(store: &ConversationStore) {
+    for root in [store.attachment_root(), store.generated_asset_root()] {
+        fs::create_dir_all(&root).expect("folder should be created");
+        fs::write(root.join("kept.txt"), b"live").expect("live file should be written");
+    }
+}
+
+fn has_live_files(store: &ConversationStore) -> [bool; 2] {
+    [store.attachment_root(), store.generated_asset_root()]
+        .map(|root| root.join("kept.txt").exists())
+}
+
+#[test]
+fn a_restore_that_cannot_install_files_puts_the_previous_ones_back() {
+    for fault in [Fault::InstallAttachments, Fault::InstallGeneratedAssets] {
+        let (live, _) = live_store_and_backup();
+        add_live_files(&live);
+
+        let (error, logged) = failed_restore(&live, &backup_with_files(), &[fault]);
+
+        assert_eq!(error, StorageError::restore());
+        assert_eq!(
+            logged,
+            ["restore: install files: other error", "restore: internal"]
+        );
+        assert_eq!(has_live_files(&live), [true, true]);
+        assert_eq!(titles(&live), ["Live"]);
+    }
+}
+
+#[test]
+fn a_restore_that_cannot_install_files_or_put_them_back_logs_every_cause_and_pauses() {
+    let put_back = "restore: put files back: other error";
+    for (fault, put_backs) in [
+        (Fault::InstallAttachments, vec![put_back]),
+        // The images' own put-back fails first, then that of the attachments installed before them.
+        (Fault::InstallGeneratedAssets, vec![put_back, put_back]),
+    ] {
+        let (live, _) = live_store_and_backup();
+        add_live_files(&live);
+
+        let (error, logged) = failed_restore(&live, &backup_with_files(), &[fault, Fault::PutBack]);
+
+        assert_eq!(error, StorageError::restore_rollback_failed());
+        let expected = [
+            vec!["restore: install files: other error"],
+            put_backs,
+            vec!["restore: internal"],
+        ]
+        .concat();
+        assert_eq!(logged, expected);
+        assert!(live.is_recovery_required());
+    }
+}
+
+#[test]
+fn a_recovery_that_cannot_install_files_puts_everything_back() {
+    for (fault, operation) in [
+        (Fault::InstallAttachments, "install attachments"),
+        (Fault::InstallGeneratedAssets, "install generated images"),
+    ] {
+        let store = damaged_store();
+        add_live_files(&store);
+
+        let (error, logged) = failed_restore(&store, &backup_with_files(), &[fault]);
+
+        assert_eq!(error, StorageError::recovery_failed());
+        assert_eq!(
+            logged,
+            [
+                format!("guided recovery: {operation}: other error"),
+                "guided recovery: internal".to_owned()
+            ]
+        );
+        assert_eq!(has_live_files(&store), [true, true]);
+        assert_eq!(
+            fs::read(&store.path).expect("the damaged file is put back"),
+            b"damaged live store"
+        );
+        assert!(store.is_recovery_required());
+    }
+}
+
+/// A journal left at the live path would be rolled back into the store that recovery installs there.
+#[test]
+fn a_recovery_moves_the_damaged_stores_rollback_journal_away_with_it() {
+    let (_, backup) = live_store_and_backup();
+    let store = damaged_store();
+    let journal =
+        |path: &std::path::Path| std::path::PathBuf::from(format!("{}-journal", path.display()));
+    fs::write(journal(&store.path), b"damaged journal").expect("journal should be written");
+    let preserved = store
+        .restore_preservation_path()
+        .expect("preservation path should be chosen");
+
+    store
+        .restore_from(&backup, &preserved)
+        .expect("recovery should succeed");
+
+    let file_name = store.path.file_name().expect("store should have a name");
+    assert_eq!(
+        fs::read(journal(&preserved.join(file_name))).expect("the journal should be preserved"),
+        b"damaged journal"
+    );
+    assert_eq!(titles(&store), ["Backed up"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_restore_that_cannot_create_its_staging_folder_says_it_did_not_start() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (live, backup) = live_store_and_backup();
+    let folder = live.path.parent().expect("folder").to_path_buf();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).expect("folder should lock");
+    if fs::write(folder.join("probe"), b"").is_ok() {
+        // Root ignores directory permissions, so the folder cannot be made to fail.
+        return;
+    }
+
+    let (error, logged) = failed_restore(&live, &backup, &[]);
+
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).expect("folder should unlock");
+    assert_eq!(
+        error,
+        StorageError::restore_not_started(std::io::ErrorKind::PermissionDenied)
+    );
+    assert_eq!(
+        logged,
+        ["restore: internal: staging folder: permission denied"]
+    );
+    assert!(!live.is_recovery_required());
+    assert_eq!(titles(&live), ["Live"]);
 }

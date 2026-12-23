@@ -4,7 +4,8 @@ use std::fs;
 
 use rusqlite::Connection;
 
-use super::backup::{roll_back_live_database, rollback_attachment_install};
+use super::backup::roll_back_live_database;
+use super::restore_staging::rollback_attachment_install;
 use super::*;
 
 /// Counts the conversations a raw connection holds, to see which data the live file carries.

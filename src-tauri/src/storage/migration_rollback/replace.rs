@@ -64,7 +64,7 @@ fn restore_database(source: &Path, destination: &Path) -> Result<(), String> {
 /// Replaces the destination with a copy of the source on the same volume: copy, move the old
 /// store aside, move the copy in. The error names the step that failed and its path-free cause.
 ///
-/// The old store's WAL goes aside with it. SQLite would replay a leftover one into the new
+/// The old store's WAL or journal goes aside with it. SQLite would replay a leftover one into the new
 /// database (#279), and the old store may need it back: it can hold commits that are nowhere else
 /// in that store (#319).
 fn replace_database(source: &Path, destination: &Path) -> Result<(), String> {
@@ -104,9 +104,9 @@ fn replace_database(source: &Path, destination: &Path) -> Result<(), String> {
 /// The files of one database, in the order to move them away. With `MAIN_FILE_LAST` for the way
 /// back, the main file is never at its place without its own WAL, whatever step fails: a store
 /// without its WAL can read as valid and still lack commits.
-const MAIN_FILE_FIRST: [&str; 3] = ["", "-wal", "-shm"];
+const MAIN_FILE_FIRST: [&str; 4] = ["", "-journal", "-wal", "-shm"];
 /// The -shm stays aside: SQLite rebuilds it, so it must not keep the main file from going back.
-const MAIN_FILE_LAST: [&str; 2] = ["-wal", ""];
+const MAIN_FILE_LAST: [&str; 3] = ["-journal", "-wal", ""];
 
 /// Renames each file of a database in `order` and stops at the first failure. A file that is not
 /// there is skipped. A test can make the WAL's rename fail by arming `wal_fault`.
@@ -157,7 +157,7 @@ fn install(replacement: &Path, destination: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::{fault_seam::with_faults, tests::test_database_path};
+    use crate::storage::{ConversationStore, fault_seam::with_faults, tests::test_database_path};
 
     /// A database at `path` whose only row is still in its WAL, as a killed Bottie leaves one.
     fn store_with_row_in_wal(path: &Path) {
@@ -205,6 +205,19 @@ mod tests {
                 .collect();
         names.sort();
         names
+    }
+
+    #[test]
+    fn a_replacement_does_not_inherit_the_previous_stores_rollback_journal() {
+        let live = test_database_path();
+        fs::write(&live, b"damaged").expect("store should write");
+        fs::write(with_suffix(&live, "-journal"), b"stale").expect("journal should write");
+        let source = live.with_file_name("source.sqlite3");
+        drop(ConversationStore::initialize(source.clone()).expect("source should initialize"));
+
+        replace_database(&source, &live).expect("the replacement should install");
+
+        assert!(!with_suffix(&live, "-journal").exists());
     }
 
     #[test]
