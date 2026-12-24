@@ -52,8 +52,7 @@ impl FastEmbedder {
     /// Failures return path-free codes so diagnostics say which stage broke (#231):
     /// `model_contract`, `model_cache_dir`, `model_download` (client setup, fetch, or the hf-hub cache
     /// write, which share one I/O error), `model_cache_read`, `model_integrity`, `model_cache_ref`, and
-    /// `model_runtime`. FastEmbed returns an untyped error whose text may hold cache paths, so
-    /// `model_runtime` stays one code.
+    /// `model_runtime`, followed by FastEmbed's kind of failure (`failure_kind`).
     pub(crate) fn load(cache_dir: PathBuf) -> Result<Self, String> {
         std::fs::create_dir_all(&cache_dir).map_err(|_| "model_cache_dir")?;
         prepare_pinned_model_snapshot(&cache_dir)?;
@@ -63,8 +62,20 @@ impl FastEmbedder {
             .with_intra_threads(EMBEDDING_RUNTIME_THREADS);
         TextEmbedding::try_new(options)
             .map(|model| Self { model })
-            .map_err(|_| "model_runtime".into())
+            .map_err(|error| format!("model_runtime: {}", failure_kind(&error)))
     }
+}
+
+/// The variant of a FastEmbed error, such as "OrtSession", with ONNX Runtime's code when it carries one (#226). Its
+/// text is left out because it may hold cache paths or the text being embedded.
+fn failure_kind(error: &fastembed::Error) -> String {
+    if let fastembed::Error::Ort(error) = error {
+        return format!("Ort {:?}", error.code());
+    }
+    format!("{error:?}")
+        .chars()
+        .take_while(char::is_ascii_alphanumeric)
+        .collect()
 }
 
 /// Downloads only the compiled revision, verifies every file, then points FastEmbed's main cache ref at it.
@@ -136,7 +147,7 @@ impl SemanticEmbedder for FastEmbedder {
     fn embed(&mut self, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
         self.model
             .embed(texts, None)
-            .map_err(|_| "embedding_runtime".into())
+            .map_err(|error| format!("embedding_runtime: {}", failure_kind(&error)))
     }
 }
 
@@ -168,6 +179,17 @@ mod tests {
             verify_model_reader(&b"abd"[..], 3, digest),
             Err("model_integrity".into())
         );
+    }
+
+    #[test]
+    fn a_fastembed_failure_names_its_kind_but_never_its_text() {
+        let session = fastembed::Error::OrtSession("cannot read /Users/someone/model.onnx".into());
+        assert_eq!(failure_kind(&session), "OrtSession");
+        let retrieval = fastembed::Error::ModelRetrieval {
+            file: "/Users/someone/model.onnx".into(),
+            source: "missing".into(),
+        };
+        assert_eq!(failure_kind(&retrieval), "ModelRetrieval");
     }
 
     #[test]

@@ -115,8 +115,8 @@ impl StorageError {
         }
     }
 
-    /// This error for the failure log: its code, and its cause when it has one.
-    pub(super) fn log_text(&self) -> String {
+    /// This error for the failure log or Recent diagnostics: its code, and its cause when it has one.
+    pub(crate) fn log_text(&self) -> String {
         match &self.cause {
             Some(cause) => format!("{}: {cause}", self.code),
             None => self.code.to_owned(),

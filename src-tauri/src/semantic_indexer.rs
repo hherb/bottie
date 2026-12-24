@@ -183,7 +183,7 @@ fn run_worker(
     }
 }
 
-/// Loads the model on first use, returning the load's own error code (such as `model_cache_dir`) on failure (#226).
+/// Loads the model on first use, returning the load's own cause (such as `model_cache_dir`) on failure (#226).
 fn loaded_embedder<'a>(
     cache_dir: &Path,
     embedder: &'a mut Option<FastEmbedder>,
@@ -211,7 +211,11 @@ fn process_requested_work(
     let progress = match conversations.semantic_index_progress() {
         Ok(progress) => progress,
         Err(error) => {
-            record_failure(diagnostics.clone(), "Semantic indexing paused", error.code);
+            record_failure(
+                diagnostics.clone(),
+                "Semantic indexing paused",
+                &error.log_text(),
+            );
             return WorkerOutcome::Failed;
         }
     };
@@ -222,19 +226,23 @@ fn process_requested_work(
     }
     if embedder.is_none() {
         if let Err(error) = conversations.mark_semantic_model_loading() {
-            record_failure(diagnostics.clone(), "Semantic indexing paused", error.code);
+            record_failure(
+                diagnostics.clone(),
+                "Semantic indexing paused",
+                &error.log_text(),
+            );
             return WorkerOutcome::Failed;
         }
         record_loading(diagnostics.clone());
         match FastEmbedder::load(cache_dir.clone()) {
             Ok(loaded) => *embedder = Some(loaded),
-            Err(code) => {
-                // An unsaved failure leaves the settings view on "Preparing local model", so say so.
-                let code = match conversations.mark_semantic_failed(&code) {
-                    Ok(()) => code,
-                    Err(error) => format!("{code}; state not saved: {}", error.code),
-                };
-                record_failure(diagnostics.clone(), "Local memory model unavailable", &code);
+            Err(cause) => {
+                let cause = conversations.record_semantic_failure(cause);
+                record_failure(
+                    diagnostics.clone(),
+                    "Local memory model unavailable",
+                    &cause,
+                );
                 return WorkerOutcome::Failed;
             }
         }
@@ -249,7 +257,11 @@ fn process_requested_work(
             WorkerOutcome::Idle
         }
         Err(error) => {
-            record_failure(diagnostics.clone(), "Semantic indexing paused", error.code);
+            record_failure(
+                diagnostics.clone(),
+                "Semantic indexing paused",
+                &error.log_text(),
+            );
             WorkerOutcome::Failed
         }
     }
@@ -306,16 +318,16 @@ fn record_loading(diagnostics: Diagnostics) {
 }
 
 /// Records a stable path-free worker failure without blocking the native thread.
-fn record_failure(diagnostics: Diagnostics, event: &'static str, code: &str) {
-    let detail = failure_detail(code);
+fn record_failure(diagnostics: Diagnostics, event: &'static str, cause: &str) {
+    let detail = failure_detail(cause);
     tauri::async_runtime::spawn(async move {
         record_diagnostic(&diagnostics, "error", event, None, Some(&detail)).await;
     });
 }
 
-/// Retry note for a failure diagnostic, naming the path-free error code (#231).
-fn failure_detail(code: &str) -> String {
-    format!("Bottie will retry the local semantic index after its next wake. ({code})")
+/// Retry note for a failure diagnostic, naming the path-free cause (#231).
+fn failure_detail(cause: &str) -> String {
+    format!("Bottie will retry the local semantic index after its next wake. ({cause})")
 }
 
 /// Records completion counts without exposing chunks, model paths, or cache paths.

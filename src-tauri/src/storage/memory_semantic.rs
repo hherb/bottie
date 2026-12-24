@@ -106,6 +106,8 @@ pub(super) fn semantic_contract_matches(
 /// Minimal embedding boundary used by the production FastEmbed adapter and deterministic tests.
 pub(crate) trait SemanticEmbedder {
     /// Produces one embedding for every supplied versioned document input.
+    ///
+    /// The error is path-free: a stable code, or "code: detail".
     fn embed(&mut self, texts: &[String]) -> Result<Vec<Vec<f32>>, String>;
 }
 
@@ -167,9 +169,16 @@ impl ConversationStore {
         self.update_semantic_state("loading_model", None)
     }
 
-    /// Records a path-free model/runtime failure without deleting resumable vectors.
-    pub(crate) fn mark_semantic_failed(&self, error_code: &str) -> Result<(), StorageError> {
-        self.update_semantic_state("failed", Some(error_code))
+    /// Marks the index failed without deleting resumable vectors, and returns `cause` for Recent diagnostics.
+    ///
+    /// `cause` is path-free: a stable code, or "code: detail". Only the code is stored, because the settings view looks
+    /// its text up. When the state cannot be stored, that view keeps showing work in progress, so the result says so.
+    pub(crate) fn record_semantic_failure(&self, cause: String) -> String {
+        let code = cause.split(':').next();
+        match self.update_semantic_state("failed", code) {
+            Ok(()) => cause,
+            Err(error) => format!("{cause}; state not saved: {}", error.log_text()),
+        }
     }
 
     /// Returns durable path-free semantic progress for the native worker.
@@ -224,6 +233,8 @@ impl ConversationStore {
     }
 
     /// Embeds and atomically commits one bounded batch, returning no item when fully current.
+    ///
+    /// Any failure marks the index failed, and the error's log text names the cause (#226).
     pub(crate) fn process_next_semantic_batch(
         &self,
         embedder: &mut impl SemanticEmbedder,
@@ -232,44 +243,52 @@ impl ConversationStore {
         if !(1..=MAX_SEMANTIC_BATCH_SIZE).contains(&batch_size) {
             return Err(StorageError::internal());
         }
-        let pending = self.pending_semantic_chunks(batch_size)?;
+        self.embed_next_batch(embedder, batch_size)
+            .map_err(|cause| StorageError::internal().because(self.record_semantic_failure(cause)))
+    }
+
+    /// Does the work of `process_next_semantic_batch`; the error is a cause for `record_semantic_failure`.
+    fn embed_next_batch(
+        &self,
+        embedder: &mut impl SemanticEmbedder,
+        batch_size: usize,
+    ) -> Result<Option<SemanticIndexProgress>, String> {
+        let store_failed = |error: StorageError| format!("index_storage: {}", error.log_text());
+        let pending = self
+            .pending_semantic_chunks(batch_size)
+            .map_err(store_failed)?;
         if pending.is_empty() {
-            self.update_semantic_progress("ready", None)?;
+            self.update_semantic_progress("ready", None)
+                .map_err(store_failed)?;
             return Ok(None);
         }
-        self.update_semantic_state("indexing", None)?;
+        self.update_semantic_state("indexing", None)
+            .map_err(store_failed)?;
         let inputs = pending
             .iter()
             .map(|chunk| format!("{DOCUMENT_INPUT_PREFIX}{}", chunk.text))
             .collect::<Vec<_>>();
-        let embeddings = match embedder.embed(&inputs) {
-            Ok(embeddings) if embeddings.len() == pending.len() => embeddings,
-            Ok(_) => {
-                self.mark_semantic_failed("embedding_count")?;
-                return Err(StorageError::internal());
-            }
-            Err(_) => {
-                self.mark_semantic_failed("embedding_runtime")?;
-                return Err(StorageError::internal());
-            }
-        };
+        let embeddings = embedder.embed(&inputs)?;
+        if embeddings.len() != pending.len() {
+            return Err("embedding_count".into());
+        }
         if embeddings
             .iter()
             .any(|embedding| embedding.len() != EMBEDDING_DIMENSIONS)
         {
-            self.mark_semantic_failed("embedding_dimensions")?;
-            return Err(StorageError::internal());
+            return Err("embedding_dimensions".into());
         }
         if embeddings
             .iter()
             .flat_map(|embedding| embedding.iter())
             .any(|value| !value.is_finite())
         {
-            self.mark_semantic_failed("embedding_values")?;
-            return Err(StorageError::internal());
+            return Err("embedding_values".into());
         }
-        self.commit_semantic_batch(&pending, &embeddings)?;
-        Ok(Some(self.semantic_index_progress()?))
+        self.commit_semantic_batch(&pending, &embeddings)
+            .and_then(|()| self.semantic_index_progress())
+            .map(Some)
+            .map_err(store_failed)
     }
 
     /// Loads path-free progress through the focused storage test boundary.
