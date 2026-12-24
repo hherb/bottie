@@ -378,7 +378,7 @@ pub(super) fn validate_restore_source(path: &Path) -> Result<(), StorageError> {
 }
 
 /// Names the first check that the database at `path` fails.
-fn check_restore_source(path: &Path) -> Result<(), CheckFailed> {
+pub(super) fn check_restore_source(path: &Path) -> Result<(), CheckFailed> {
     let connection = read_only_connection(path)?;
     let integrity: String = connection
         .pragma_query_value(None, "quick_check", |row| row.get(0))

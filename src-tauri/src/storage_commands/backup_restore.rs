@@ -182,7 +182,8 @@ pub(crate) async fn restore_latest_automatic_backup(
     ensure_no_active_generation(&state).await?;
     let status = state.conversations.recovery_status()?;
     if status.latest_automatic_backup_at_ms.is_none() {
-        return Err(StorageError::no_automatic_backup());
+        // Looks again only to log why there is none (#326). One that is usable by now is offered after all.
+        state.conversations.latest_recovery_point()?;
     }
     let confirmed = app
         .dialog()

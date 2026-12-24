@@ -222,7 +222,7 @@ impl StorageError {
             message: format!(
                 "Bottie could not update its automatic local backups ({step}: {cause})."
             ),
-            cause: None,
+            cause: Some(format!("{step}: {cause}")),
         }
     }
 

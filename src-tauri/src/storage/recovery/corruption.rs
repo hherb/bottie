@@ -10,9 +10,13 @@ use crate::storage::{
 };
 
 /// Checks an existing database without mutating it and classifies only SQLite corruption failures.
+///
+/// Logs what it found: the user only sees that the store is paused, and damage that `quick_check` lists, a file that is
+/// not a database and a malformed one need telling apart afterwards (#326).
 pub(super) fn existing_store_is_corrupt(path: &Path) -> Result<bool, StorageError> {
+    let log = |cause: String| log_step("corruption check", cause);
     let unreadable = |cause: String| {
-        log_step("corruption check", cause);
+        log(cause);
         StorageError::internal()
     };
     // Only "not found" means there is no store yet; any other failure would hide one (#319).
@@ -29,8 +33,16 @@ pub(super) fn existing_store_is_corrupt(path: &Path) -> Result<bool, StorageErro
         },
     );
     match quick_check {
-        Ok(result) => Ok(result != "ok"),
-        Err(error) if is_corruption_error(&error) => Ok(true),
+        Ok(result) if result == "ok" => Ok(false),
+        // Not the result itself: it can name a table or an index.
+        Ok(_) => {
+            log("quick_check found damage".to_owned());
+            Ok(true)
+        }
+        Err(error) if is_corruption_error(&error) => {
+            log(sqlite_cause(&error));
+            Ok(true)
+        }
         Err(error) => Err(unreadable(sqlite_cause(&error))),
     }
 }

@@ -399,6 +399,8 @@ mod portable_export_tests;
 #[cfg(test)]
 mod rating_tests;
 #[cfg(test)]
+mod recovery_cause_tests;
+#[cfg(test)]
 mod recovery_tests;
 #[cfg(test)]
 mod restore_cause_tests;
