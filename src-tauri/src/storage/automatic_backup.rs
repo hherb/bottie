@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::backup::remove_database_files;
+use super::database_files::remove_database_files;
 use super::portable_backup::{PayloadFault, SkippedFiles, omitted_file_count};
 use super::staging_sweep::{StagingSweep, remove_stale_staging, stale_staging_cutoff};
 use super::{ConversationStore, StorageError, now_ms};

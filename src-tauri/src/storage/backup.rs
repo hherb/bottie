@@ -10,8 +10,12 @@ use rusqlite::{
     backup::{Backup, StepResult},
 };
 
+use super::database_files::{
+    DATABASE_SIDECAR_SUFFIXES, remove_database_files, remove_database_sidecars, remove_dir_checked,
+    remove_sidecar,
+};
 use super::error::{log_failed, log_step, sqlite_cause};
-use super::fault_seam::{Fault, injected, unless_injected};
+use super::fault_seam::{Fault, injected};
 use super::migration_validation::{
     CheckFailed, read_only_connection, schema_version, table_exists,
 };
@@ -29,9 +33,6 @@ use super::{CURRENT_SCHEMA_VERSION, ConversationStore, StorageError, now_ms};
 
 /// The step every failure of a manual restore is logged under (#319).
 pub(super) const RESTORE_STEP: &str = "restore";
-/// The files SQLite keeps beside a database. It replays a leftover journal or WAL into whatever database is there.
-/// The -shm holds no data, so it comes first: where one cannot be removed, the others are still there.
-pub(super) const DATABASE_SIDECAR_SUFFIXES: [&str; 3] = ["-shm", "-journal", "-wal"];
 const PRE_RESTORE_FILE_PREFIX: &str = "bottie-pre-restore";
 pub(super) const MANUAL_BACKUP_STAGING_PREFIX: &str = ".bottie-backup";
 pub(super) const REQUIRED_BACKUP_TABLES: &[&str] = &[
@@ -414,55 +415,4 @@ pub(super) fn roll_back_live_database(
         Err(error) => return Err(failed(sqlite_cause(&error))),
     }
     strip_portable_payload_from_connection(live).map_err(|error| failed(error.log_text()))
-}
-
-/// Removes the exact temporary database and any SQLite sidecars left by validation.
-pub(super) fn remove_database_files(path: &Path) {
-    let _ = remove_database_files_checked(path);
-}
-
-/// Removes a database and its SQLite sidecars. It tries every file and returns the first failure (#319).
-///
-/// A file that was already absent counts as removed. Use this where a leftover matters, e.g. a WAL that SQLite
-/// would replay into the next database opened at `path` (#279).
-pub(super) fn remove_database_files_checked(path: &Path) -> std::io::Result<()> {
-    let main_removed = remove_file_checked(path);
-    let sidecars_removed = remove_database_sidecars(path);
-    main_removed.and(sidecars_removed)
-}
-
-/// Removes only the SQLite sidecars of one exact database path. It tries each and returns the first failure.
-fn remove_database_sidecars(path: &Path) -> std::io::Result<()> {
-    let mut all_removed = Ok(());
-    for suffix in DATABASE_SIDECAR_SUFFIXES {
-        all_removed = all_removed.and(remove_sidecar(path, suffix));
-    }
-    all_removed
-}
-
-/// Removes one SQLite sidecar of the database at `path`; one that was already absent counts as removed.
-fn remove_sidecar(path: &Path, suffix: &str) -> std::io::Result<()> {
-    let mut sidecar = path.as_os_str().to_os_string();
-    sidecar.push(suffix);
-    remove_file_checked(&PathBuf::from(sidecar))
-}
-
-/// Removes one file; a file that was already absent counts as removed.
-fn remove_file_checked(path: &Path) -> std::io::Result<()> {
-    let removed = match fs::remove_file(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    };
-    // The removal runs even when a test makes it report a failure.
-    unless_injected(Fault::RemoveChecked, || removed)
-}
-
-/// Removes a folder tree; a folder that was already absent counts as removed.
-pub(super) fn remove_dir_checked(path: &Path) -> std::io::Result<()> {
-    let removed = match fs::remove_dir_all(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    };
-    // The removal runs even when a test makes it report a failure.
-    unless_injected(Fault::RemoveChecked, || removed)
 }

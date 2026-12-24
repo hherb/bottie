@@ -160,7 +160,7 @@ fn a_restore_that_cannot_make_its_safety_copy_changes_nothing_and_logs_the_cause
 #[test]
 fn a_restore_whose_live_store_cannot_be_opened_logs_what_sqlite_said() {
     let (live, backup) = live_store_and_backup();
-    super::backup::remove_database_files(&live.path);
+    super::database_files::remove_database_files(&live.path);
     fs::create_dir(&live.path).expect("folder should take the store's place");
 
     let (error, logged) = failed_restore(&live, &backup, &[]);

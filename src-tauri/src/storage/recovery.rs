@@ -14,9 +14,9 @@ use serde::Serialize;
 use super::{
     ConversationStore, StorageError,
     automatic_backup::{automatic_backup_directory, managed_backups},
-    backup::{
-        DATABASE_SIDECAR_SUFFIXES, copy_database, remove_database_files_checked,
-        remove_dir_checked, validate_restore_source,
+    backup::{copy_database, validate_restore_source},
+    database_files::{
+        DATABASE_SIDECAR_SUFFIXES, remove_database_files_checked, remove_dir_checked, with_suffix,
     },
     error::{log_failed, log_step, sqlite_cause},
     fault_seam::{Fault, injected, unless_injected},
@@ -462,11 +462,8 @@ fn preserve_content_root(
 
 /// Resolves the exact main database plus its SQLite sidecar paths.
 fn database_bundle_paths(live: &Path) -> Vec<PathBuf> {
-    let mut paths = vec![live.to_path_buf()];
-    for suffix in DATABASE_SIDECAR_SUFFIXES {
-        let mut sidecar = live.as_os_str().to_os_string();
-        sidecar.push(suffix);
-        paths.push(PathBuf::from(sidecar));
-    }
-    paths
+    std::iter::once("")
+        .chain(DATABASE_SIDECAR_SUFFIXES)
+        .map(|suffix| with_suffix(live, suffix))
+        .collect()
 }

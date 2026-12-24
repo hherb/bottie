@@ -57,7 +57,7 @@ fn recovery_status_counts_only_verified_managed_automatic_backups() {
     )
     .expect("invalid managed-looking backup should be written");
     drop(store);
-    super::backup::remove_database_files(&live_path);
+    super::database_files::remove_database_files(&live_path);
     fs::write(&live_path, b"damaged live store").expect("live store should be corrupted");
 
     let startup = ConversationStore::initialize_for_app(live_path)
@@ -102,7 +102,7 @@ fn latest_automatic_backup_recovers_corrupt_store_and_preserves_damaged_bytes() 
     )
     .expect("live attachment bytes should be damaged after the snapshot");
     drop(store);
-    super::backup::remove_database_files(&live_path);
+    super::database_files::remove_database_files(&live_path);
     let damaged_bytes = b"damaged live store";
     let damaged_wal = b"damaged wal";
     let damaged_shm = b"damaged shared memory";
@@ -188,7 +188,7 @@ fn restoring_into_a_corrupt_store_reports_no_files_left_out_of_the_preserved_cop
     let backup_path = live_path.with_file_name("older.sqlite3");
     store.backup_to(&backup_path).expect("backup should save");
     drop(store);
-    super::backup::remove_database_files(&live_path);
+    super::database_files::remove_database_files(&live_path);
     fs::write(&live_path, b"damaged live store").expect("live store should be corrupted");
     let startup = ConversationStore::initialize_for_app(live_path)
         .expect("corruption should become a recoverable startup state");

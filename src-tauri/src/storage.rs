@@ -27,6 +27,7 @@ mod branching;
 mod clock;
 mod conversation_attachments;
 mod conversation_loading;
+mod database_files;
 mod docx;
 mod error;
 mod export;

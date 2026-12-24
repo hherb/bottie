@@ -1,10 +1,6 @@
 //! Puts one database in place of another: SQLite's online restore first, then copy and rename.
 
-use std::{
-    fs,
-    io::ErrorKind,
-    path::{Path, PathBuf},
-};
+use std::{fs, path::Path};
 
 use rusqlite::{
     Connection,
@@ -13,9 +9,9 @@ use rusqlite::{
 
 use super::{DISPLACED_PREFIX, REPLACEMENT_PREFIX};
 use crate::storage::{
-    backup::remove_database_files_checked,
+    database_files::{move_database, remove_database_files_checked},
     error::{log_step, retry_unwritten_lines, sqlite_cause},
-    fault_seam::{Fault, injected, unless_injected},
+    fault_seam::{Fault, unless_injected},
     migration_validation::{CheckFailed, read_only_connection, schema_version},
 };
 
@@ -108,27 +104,6 @@ const MAIN_FILE_FIRST: [&str; 4] = ["", "-journal", "-wal", "-shm"];
 /// The -shm stays aside: SQLite rebuilds it, so it must not keep the main file from going back.
 const MAIN_FILE_LAST: [&str; 3] = ["-journal", "-wal", ""];
 
-/// Renames each file of a database in `order` and stops at the first failure. A file that is not
-/// there is skipped. A test can make the WAL's rename fail by arming `wal_fault`.
-fn move_database(from: &Path, to: &Path, order: &[&str], wal_fault: Fault) -> std::io::Result<()> {
-    for &suffix in order {
-        if suffix == "-wal" && injected(wal_fault) {
-            return Err(std::io::Error::other("injected rename failure"));
-        }
-        match fs::rename(with_suffix(from, suffix), with_suffix(to, suffix)) {
-            Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
-    let mut name = path.as_os_str().to_os_string();
-    name.push(suffix);
-    name.into()
-}
-
 /// Copies a database, including commits still in its WAL. The error is a path-free cause (#319):
 /// `source:` when the source could not be opened or read, `destination:` when the destination
 /// could not be opened, and `copy:` for a failure while the pages moved, which can come from either.
@@ -157,7 +132,10 @@ fn install(replacement: &Path, destination: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::{ConversationStore, fault_seam::with_faults, tests::test_database_path};
+    use crate::storage::{
+        ConversationStore, database_files::with_suffix, fault_seam::with_faults,
+        tests::test_database_path,
+    };
 
     /// A database at `path` whose only row is still in its WAL, as a killed Bottie leaves one.
     fn store_with_row_in_wal(path: &Path) {

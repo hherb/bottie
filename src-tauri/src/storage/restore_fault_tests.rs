@@ -234,7 +234,7 @@ fn corrupt_startup_with_attachment_snapshot(
     } else {
         fs::remove_dir_all(&attachments).expect("live attachments should be removed");
     }
-    backup::remove_database_files(&live_path);
+    database_files::remove_database_files(&live_path);
     fs::write(&live_path, b"damaged live store").expect("live store should be corrupted");
     let startup = ConversationStore::initialize_for_app(live_path)
         .expect("corruption should become a recoverable startup state");
@@ -320,16 +320,16 @@ fn checked_folder_removal_reports_a_folder_it_could_not_remove() {
     fs::write(locked.join("file"), b"backup bytes").expect("file should be written");
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).expect("folder should lock");
 
-    let removed = backup::remove_dir_checked(&root);
+    let removed = database_files::remove_dir_checked(&root);
 
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("folder should unlock");
     assert!(
         removed.is_err(),
         "a leftover root must not read as removed (#279)"
     );
-    assert!(backup::remove_dir_checked(&root).is_ok());
+    assert!(database_files::remove_dir_checked(&root).is_ok());
     assert!(
-        backup::remove_dir_checked(&root).is_ok(),
+        database_files::remove_dir_checked(&root).is_ok(),
         "a folder already gone counts as removed"
     );
 }
@@ -346,10 +346,10 @@ fn checked_database_removal_reports_a_sidecar_it_could_not_remove() {
     fs::create_dir(&wal).expect("folder should be created");
     fs::write(&live, b"database").expect("database should be written");
 
-    assert!(backup::remove_database_files_checked(&live).is_err());
+    assert!(database_files::remove_database_files_checked(&live).is_err());
     assert!(!live.exists(), "the rest of the bundle is still removed");
     fs::remove_dir(&wal).expect("folder should be removed");
-    assert!(backup::remove_database_files_checked(&live).is_ok());
+    assert!(database_files::remove_database_files_checked(&live).is_ok());
 }
 
 /// SQLite would replay the earlier backup's leftover WAL or rollback journal into the new backup (#323).

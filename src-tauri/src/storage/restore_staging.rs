@@ -12,7 +12,8 @@ use std::{
 
 use super::{
     ConversationStore, StorageError,
-    backup::{RESTORE_STEP, copy_database, remove_dir_checked},
+    backup::{RESTORE_STEP, copy_database},
+    database_files::remove_dir_checked,
     error::{log_failed, sqlite_cause},
     fault_seam::{Fault, injected, unless_injected},
     migration_rollback::MigrationFault,
