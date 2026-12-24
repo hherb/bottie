@@ -26,6 +26,9 @@ Last verified: 2026-12-24 (branch `fix/issues-325-326-327-restore-followups`).
    not stop an older Bottie that already has the store open. Closing that needs a lock held while the app runs, and a
    way to tell the user why a second Bottie does not start.
 
+   Not triaged yet: the open Dependabot alerts (79 on 2026-12-24, some critical ones in runtime dependencies). See the
+   repository's Security tab, and take the runtime ones first.
+
    Owed: PRs #324 and #328 ran on macOS only, and their restore and recovery were not clicked through in the running
    app.
 
