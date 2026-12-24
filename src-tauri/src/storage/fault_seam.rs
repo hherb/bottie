@@ -25,11 +25,12 @@ pub(super) enum Fault {
     InstallAttachments,
     /// The same for the backup's generated images, which are installed after the attachments.
     InstallGeneratedAssets,
-    /// Moving a store's WAL aside with it in a staged migration (`replace_database`).
+    /// Moving a store's WAL aside with it in a staged migration (`replace_database`), or an earlier backup's WAL
+    /// before a new backup takes its place (`install_backup`).
     MoveAside,
     /// Moving the damaged files back from the damaged-data folder (`rollback_preserved_bundle`), the
-    /// previous files after a failed restore (`rollback_attachment_install`), or a store's WAL after a failed
-    /// install in a staged migration (`replace_database`).
+    /// previous files after a failed restore (`rollback_attachment_install`), or a WAL after a failed install in a
+    /// staged migration (`replace_database`) or a backup (`install_backup`).
     PutBack,
     /// A checked removal (`remove_file_checked`, `remove_dir_checked`) reporting that its target stayed, as when
     /// a failed recovery cannot remove what it installed. The removal itself still runs.

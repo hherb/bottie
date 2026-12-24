@@ -352,32 +352,6 @@ fn checked_database_removal_reports_a_sidecar_it_could_not_remove() {
     assert!(database_files::remove_database_files_checked(&live).is_ok());
 }
 
-/// SQLite would replay the earlier backup's leftover WAL or rollback journal into the new backup (#323).
-#[test]
-fn a_backup_beside_a_stale_sidecar_removes_it_or_fails_and_keeps_the_earlier_file() {
-    let (live, earlier) = live_store_and_backup();
-    for suffix in ["-shm", "-journal", "-wal"] {
-        let before = fs::read(&earlier).expect("earlier backup should read");
-        let stale = std::path::PathBuf::from(format!("{}{suffix}", earlier.display()));
-        // A folder in its place cannot be removed as a file, like a file another program holds open.
-        fs::create_dir(&stale).expect("folder should be created");
-
-        let error = live
-            .backup_to(&earlier)
-            .expect_err("a backup beside a stale sidecar must not count as saved");
-
-        assert!(error.message.contains("-journal file"), "{error:?}");
-        assert_eq!(
-            fs::read(&earlier).expect("earlier backup should read"),
-            before
-        );
-        fs::remove_dir(&stale).expect("folder should be removed");
-        fs::write(&stale, b"stale").expect("stale file should be written");
-        live.backup_to(&earlier).expect("the retry should save");
-        assert!(!stale.exists(), "{suffix} would replay into the new backup");
-    }
-}
-
 #[cfg(unix)]
 #[test]
 fn a_pause_that_cannot_be_saved_still_pauses_and_reads_as_unsaved() {

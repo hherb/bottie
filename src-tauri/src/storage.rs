@@ -359,6 +359,8 @@ mod attachment_tests;
 #[cfg(test)]
 mod backup_missing_blob_tests;
 #[cfg(test)]
+mod backup_replacement_tests;
+#[cfg(test)]
 mod backup_tests;
 #[cfg(test)]
 mod branch_tests;

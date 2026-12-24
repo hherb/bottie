@@ -11,8 +11,8 @@ use rusqlite::{
 };
 
 use super::database_files::{
-    DATABASE_SIDECAR_SUFFIXES, remove_database_files, remove_database_sidecars, remove_dir_checked,
-    remove_sidecar,
+    DATABASE_SIDECAR_SUFFIXES, move_database, remove_database_files, remove_database_sidecars,
+    remove_dir_checked, remove_sidecar,
 };
 use super::error::{log_failed, log_step, sqlite_cause};
 use super::fault_seam::{Fault, injected};
@@ -33,6 +33,8 @@ use super::{CURRENT_SCHEMA_VERSION, ConversationStore, StorageError, now_ms};
 /// The step every failure of a manual restore is logged under (#319).
 pub(super) const RESTORE_STEP: &str = "restore";
 const PRE_RESTORE_FILE_PREFIX: &str = "bottie-pre-restore";
+/// Names an earlier backup's WAL or journal while a new backup takes its place (`install_backup`).
+const EARLIER_BACKUP_PREFIX: &str = ".bottie-earlier-backup";
 pub(super) const MANUAL_BACKUP_STAGING_PREFIX: &str = ".bottie-backup";
 pub(super) const REQUIRED_BACKUP_TABLES: &[&str] = &[
     "schema_migrations",
@@ -82,19 +84,7 @@ impl ConversationStore {
             uuid::Uuid::new_v4()
         ));
         let result = self.write_verified_backup(&staging).and_then(|skipped| {
-            // SQLite would replay a WAL or journal left from the earlier file into the new backup, so one that stays
-            // fails the backup and leaves the earlier file in place (#323).
-            DATABASE_SIDECAR_SUFFIXES
-                .iter()
-                .try_for_each(|suffix| remove_sidecar(destination, suffix))
-                .map_err(|error| {
-                    StorageError::backup_because(format!(
-                        "removing an earlier -wal, -shm or -journal file: {}",
-                        error.kind()
-                    ))
-                })?;
-            fs::rename(&staging, destination)
-                .map_err(|error| StorageError::backup_because(error.kind()))?;
+            install_backup(&staging, destination)?;
             Ok(skipped)
         });
         remove_database_files(&staging);
@@ -218,7 +208,7 @@ impl ConversationStore {
         } else {
             None
         };
-        let mut live = match self.open() {
+        let mut live = match self.open_for_restore() {
             Ok(live) => live,
             Err(error) => {
                 log_step(RESTORE_STEP, format!("open: {}", error.log_text()));
@@ -267,6 +257,18 @@ impl ConversationStore {
         Ok(safety_copy_skipped)
     }
 
+    /// Opens the live store so that each commit is on disk when it returns.
+    ///
+    /// Bottie's usual `synchronous = NORMAL` syncs a commit only at the next checkpoint. After a power loss the old
+    /// database could then come back without its files, which the restore had already deleted (#327).
+    pub(super) fn open_for_restore(&self) -> Result<Connection, StorageError> {
+        let live = self.open()?;
+        live.pragma_update(None, "synchronous", "FULL")?;
+        // On macOS a plain fsync does not empty the drive's own cache. Other systems ignore this setting.
+        live.pragma_update(None, "fullfsync", true)?;
+        Ok(live)
+    }
+
     /// Puts both previous file roots back, trying each, and fails if either stayed replaced.
     fn roll_back_attachment_roots(
         &self,
@@ -281,6 +283,52 @@ impl ConversationStore {
         });
         generated.and(attachments)
     }
+}
+
+/// Renames a finished backup into place, over any earlier backup there.
+///
+/// SQLite would replay a WAL or journal left from the earlier file into the new backup, so one that stays fails the
+/// backup (#323). They can also hold commits that are nowhere else in the earlier backup, so they are only moved aside
+/// until the new backup is in place, and go back if it cannot take that place (#327).
+fn install_backup(staging: &Path, destination: &Path) -> Result<(), StorageError> {
+    // Not a staging name: the sweep must never delete a file that could not be put back.
+    let aside = backup_directory(destination).join(format!(
+        "{EARLIER_BACKUP_PREFIX}-{}.sqlite3",
+        uuid::Uuid::new_v4()
+    ));
+    let installed = move_database(
+        destination,
+        &aside,
+        &DATABASE_SIDECAR_SUFFIXES,
+        Fault::MoveAside,
+    )
+    .map_err(|error| {
+        format!(
+            "moving an earlier -wal, -shm or -journal file away: {}",
+            error.kind()
+        )
+    })
+    .and_then(|()| fs::rename(staging, destination).map_err(|error| error.kind().to_string()));
+    if let Err(failure) = installed {
+        // The -shm stays aside: SQLite rebuilds it, so it must not keep the others from going back.
+        let put_back = move_database(&aside, destination, &["-journal", "-wal"], Fault::PutBack);
+        let _ = remove_sidecar(&aside, "-shm");
+        return Err(StorageError::backup_because(match put_back {
+            Ok(()) => failure,
+            Err(error) => format!(
+                "{failure}; the earlier backup's -wal or -journal file could not be put back ({}) and is kept beside \
+                 it as a {EARLIER_BACKUP_PREFIX} file",
+                error.kind()
+            ),
+        }));
+    }
+    // The new backup is complete, and nothing reads these files under their new names.
+    log_failed(
+        "backup",
+        "remove an earlier -wal, -shm or -journal file",
+        remove_database_sidecars(&aside),
+    );
+    Ok(())
 }
 
 /// The creation time a safety copy's file name carries (`bottie-pre-restore-<ms>-<uuid>.sqlite3`), or `None` for any
