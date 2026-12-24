@@ -8,6 +8,10 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(test), allow(dead_code))]
 pub(super) enum Fault {
+    /// Copying the chosen backup into the staging folder (`RestoreStaging::copy_and_update`), as on a full disk (#325).
+    CopyBackup,
+    /// Writing the files a backup carries into the staging folder (`write_unpacked_file`), as on a full disk (#325).
+    UnpackFiles,
     /// SQLite's restore of the staged backup into the live database (`restore_through_staging`).
     LiveRestore,
     /// Copying the pre-restore safety copy back after a failed restore (`roll_back_live_database`).

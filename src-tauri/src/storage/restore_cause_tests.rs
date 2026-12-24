@@ -12,7 +12,7 @@ use super::{
 };
 
 /// A store that started in recovery because its file is damaged.
-fn damaged_store() -> ConversationStore {
+pub(super) fn damaged_store() -> ConversationStore {
     let live = test_database_path();
     fs::write(&live, b"damaged live store").expect("live store should be damaged");
     ConversationStore::initialize_for_app(live)

@@ -21,7 +21,6 @@ use super::{
     error::{log_failed, log_step, sqlite_cause},
     fault_seam::{Fault, injected, unless_injected},
     now_ms,
-    portable_backup::{extract_portable_payload, strip_portable_payload},
     recovery_marker::{
         clear_recovery_marker, recovery_marker_exists, usable_marked_safety_copy,
         write_recovery_marker,
@@ -254,10 +253,8 @@ impl ConversationStore {
         let replacement = &restore_staging.replacement();
         let attachment_staging = &restore_staging.attachments();
         let generated_asset_staging = &restore_staging.generated_assets();
-        let has_portable_payload =
-            extract_portable_payload(staging, attachment_staging, generated_asset_staging)?;
+        let has_portable_payload = restore_staging.unpack()?;
         let has_generated_asset_payload = generated_asset_staging.exists();
-        strip_portable_payload(staging)?;
         copy_database(staging, replacement).map_err(|error| {
             StorageError::restore().because(format!("replacement: {}", sqlite_cause(&error)))
         })?;

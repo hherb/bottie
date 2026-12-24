@@ -6,8 +6,10 @@ use rusqlite::{Connection, OpenFlags, params};
 
 use super::{StorageError, error::sqlite_cause};
 
+mod unpacking;
 mod validation;
 
+pub(super) use unpacking::extract_portable_payload;
 use validation::verify_bytes;
 pub(super) use validation::{PayloadFault, validate_portable_payload};
 
@@ -225,59 +227,12 @@ pub(super) fn missing_content_count(
     Ok(paths.iter().filter(|path| !path.is_file()).count())
 }
 
-/// The backup's payload could not be read.
-fn unreadable(error: rusqlite::Error) -> StorageError {
-    StorageError::invalid_backup().because(format!("payload: {}", sqlite_cause(&error)))
-}
-
-/// A file of the payload could not be written to disk.
-fn unpack_failed(error: std::io::Error) -> StorageError {
-    StorageError::restore().because(format!("unpack: {}", error.kind()))
-}
-
-/// The backup-only tables could not be removed from a restored database.
+/// The backup-only tables could not be removed from a database. For the staged copy no safety copy exists yet, so this
+/// must not return `restore()`, which promises one (#325). A rollback of the live store also strips it, and
+/// replaces this error with its own.
 fn strip_failed(error: rusqlite::Error) -> StorageError {
-    StorageError::restore().because(format!("strip payload: {}", sqlite_cause(&error)))
-}
-
-/// Rehydrates a verified portable payload into new application-private content roots.
-pub(super) fn extract_portable_payload(
-    database: &Path,
-    attachment_destination: &Path,
-    generated_asset_destination: &Path,
-) -> Result<bool, StorageError> {
-    let connection = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(unreadable)?;
-    if !validate_portable_payload(&connection)? {
-        return Ok(false);
-    }
-    fs::create_dir(attachment_destination).map_err(unpack_failed)?;
-    let result = (|| {
-        extract_table(
-            &connection,
-            ATTACHMENT_TABLE,
-            attachment_destination,
-            BLOB_DIRECTORY,
-            false,
-        )?;
-        extract_table(
-            &connection,
-            DERIVATIVE_TABLE,
-            attachment_destination,
-            NORMALIZED_DIRECTORY,
-            true,
-        )?;
-        if table_exists(&connection, GENERATED_ASSET_TABLE).map_err(unreadable)? {
-            fs::create_dir(generated_asset_destination).map_err(unpack_failed)?;
-            extract_generated_assets(&connection, generated_asset_destination)?;
-        }
-        Ok(true)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_dir_all(attachment_destination);
-        let _ = fs::remove_dir_all(generated_asset_destination);
-    }
-    result
+    let cause = sqlite_cause(&error);
+    StorageError::restore_not_started(&cause).because(format!("strip payload: {cause}"))
 }
 
 /// Removes backup-only payload tables before a staged database becomes the live store.
@@ -358,68 +313,6 @@ fn generated_asset_rows(connection: &Connection) -> rusqlite::Result<Vec<(String
         )?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect()
-}
-
-/// Extracts one trusted portable table to deterministic hash-sharded native paths.
-fn extract_table(
-    connection: &Connection,
-    table: &str,
-    root: &Path,
-    directory: &str,
-    has_format: bool,
-) -> Result<(), StorageError> {
-    let query = if has_format {
-        format!("SELECT sha256, format, byte_size, content FROM {table} ORDER BY sha256")
-    } else {
-        format!("SELECT sha256, NULL, byte_size, content FROM {table} ORDER BY sha256")
-    };
-    let mut statement = connection.prepare(&query).map_err(unreadable)?;
-    let rows = statement
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, Option<String>>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, Vec<u8>>(3)?,
-            ))
-        })
-        .map_err(unreadable)?;
-    for row in rows {
-        let (sha256, format, byte_size, bytes) = row.map_err(unreadable)?;
-        verify_bytes(&bytes, &sha256, byte_size)?;
-        let path = content_path(root, directory, &sha256, format.as_deref())?;
-        let parent = path.parent().ok_or_else(StorageError::restore)?;
-        fs::create_dir_all(parent).map_err(unpack_failed)?;
-        fs::write(path, bytes).map_err(unpack_failed)?;
-    }
-    Ok(())
-}
-
-/// Extracts verified generated PNGs to their fixed hash-sharded content paths.
-fn extract_generated_assets(connection: &Connection, root: &Path) -> Result<(), StorageError> {
-    let mut statement = connection
-        .prepare(&format!(
-            "SELECT sha256, byte_size, content FROM {GENERATED_ASSET_TABLE} ORDER BY sha256"
-        ))
-        .map_err(unreadable)?;
-    let rows = statement
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, Vec<u8>>(2)?,
-            ))
-        })
-        .map_err(unreadable)?;
-    for row in rows {
-        let (sha256, byte_size, bytes) = row.map_err(unreadable)?;
-        verify_bytes(&bytes, &sha256, byte_size)?;
-        let path = generated_content_path(root, &sha256)?;
-        let parent = path.parent().ok_or_else(StorageError::restore)?;
-        fs::create_dir_all(parent).map_err(unpack_failed)?;
-        fs::write(path, bytes).map_err(unpack_failed)?;
-    }
-    Ok(())
 }
 
 /// Reads and verifies one file before embedding it into a backup. `None` means it is absent, or its

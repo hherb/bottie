@@ -20,13 +20,12 @@ use super::migration_validation::{
     CheckFailed, read_only_connection, schema_version, table_exists,
 };
 use super::portable_backup::{
-    SkippedFiles, embed_portable_payload, extract_portable_payload, missing_content_count,
-    omitted_file_count, strip_portable_payload, strip_portable_payload_from_connection,
-    validate_portable_payload,
+    SkippedFiles, embed_portable_payload, missing_content_count, omitted_file_count,
+    strip_portable_payload_from_connection, validate_portable_payload,
 };
 use super::recovery_marker::{clear_recovery_marker, write_recovery_marker};
 use super::restore_staging::{
-    RestoreStaging, install_attachment_staging, rollback_attachment_install,
+    RestoreStaging, install_attachment_staging, rollback_attachment_install, staged_copy_failed,
 };
 use super::staging_sweep::{StagingSweep, remove_stale_staging_files, stale_staging_cutoff};
 use super::{CURRENT_SCHEMA_VERSION, ConversationStore, StorageError, now_ms};
@@ -182,10 +181,8 @@ impl ConversationStore {
         let staging = &restore_staging.database();
         let attachment_staging = &restore_staging.attachments();
         let generated_asset_staging = &restore_staging.generated_assets();
-        validate_restore_source(staging)?;
-        let has_portable_payload =
-            extract_portable_payload(staging, attachment_staging, generated_asset_staging)?;
-        strip_portable_payload(staging)?;
+        validate_restore_source(staging).map_err(staged_copy_failed)?;
+        let has_portable_payload = restore_staging.unpack()?;
         let safety_copy_skipped = self.backup_to(safety_copy).map_err(|error| {
             StorageError::restore_safety_copy()
                 .because(format!("safety copy: {}", error.log_text()))

@@ -17,6 +17,7 @@ use super::{
     error::{log_failed, sqlite_cause},
     fault_seam::{Fault, injected, unless_injected},
     migration_rollback::MigrationFault,
+    portable_backup::{extract_portable_payload, strip_portable_payload},
 };
 
 pub(super) const RESTORE_STAGING_PREFIX: &str = ".bottie-restore-staging";
@@ -32,7 +33,9 @@ pub(super) struct RestoreStaging {
 impl RestoreStaging {
     /// Creates an empty staging folder beside the live store.
     pub(super) fn create(live: &Path) -> Result<Self, StorageError> {
-        let parent = live.parent().ok_or_else(StorageError::restore)?;
+        let parent = live
+            .parent()
+            .ok_or_else(|| StorageError::restore_not_started("no parent folder"))?;
         let folder = parent.join(format!("{RESTORE_STAGING_PREFIX}-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&folder).map_err(|error| {
             StorageError::restore_not_started(error.kind())
@@ -61,12 +64,20 @@ impl RestoreStaging {
         self.folder.join("unpacked-generated-assets")
     }
 
-    /// Copies the backup at `source` into this folder and updates the copy to the current schema.
+    /// Copies the backup at `source`, which must have passed `validate_restore_source`, into this folder and updates
+    /// the copy to the current schema.
+    ///
+    /// The backup passed its checks, so a failure here must not tell the user that it is not a valid one: they might
+    /// discard a good backup because the disk was full (#325).
     pub(super) fn copy_and_update(&self, source: &Path) -> Result<(), StorageError> {
         let staged = self.database();
-        copy_database(source, &staged).map_err(|error| {
-            StorageError::invalid_backup().because(format!("copy: {}", sqlite_cause(&error)))
-        })?;
+        let not_copied = |cause: String| {
+            StorageError::restore_not_started(&cause).because(format!("copy: {cause}"))
+        };
+        if injected(Fault::CopyBackup) {
+            return Err(not_copied("injected failure".to_owned()));
+        }
+        copy_database(source, &staged).map_err(|error| not_copied(sqlite_cause(&error)))?;
         if injected(Fault::KillStagingMigration) {
             let _ = ConversationStore::initialize_with_migration_fault(
                 staged,
@@ -77,8 +88,23 @@ impl RestoreStaging {
         ConversationStore::initialize(staged)
             .map(drop)
             .map_err(|error| {
-                StorageError::invalid_backup().because(format!("update: {}", error.log_text()))
+                // The migration logs its cause but returns only a generic failure, so the message names both.
+                StorageError::restore_not_started(
+                    "its copy of the backup could not be updated: the disk may be full, or the backup damaged",
+                )
+                .because(format!("update: {}", error.log_text()))
             })
+    }
+
+    /// Unpacks the files the updated copy carries, then drops the tables that held them. Returns whether it had any.
+    pub(super) fn unpack(&self) -> Result<bool, StorageError> {
+        extract_portable_payload(
+            &self.database(),
+            &self.attachments(),
+            &self.generated_assets(),
+        )
+        .and_then(|has_payload| strip_portable_payload(&self.database()).map(|()| has_payload))
+        .map_err(staged_copy_failed)
     }
 
     /// Removes the folder with everything the restore did not move out of it. A leftover is a full copy of the
@@ -90,6 +116,16 @@ impl RestoreStaging {
             remove_dir_checked(&self.folder),
         );
     }
+}
+
+/// Rewords "Choose a valid Bottie backup." when Bottie's own staged copy failed a check that the backup itself had
+/// passed: the fault is then on Bottie's disk (#325). Other errors pass through.
+pub(super) fn staged_copy_failed(error: StorageError) -> StorageError {
+    if error != StorageError::invalid_backup() {
+        return error;
+    }
+    StorageError::restore_not_started("its copy of the backup could not be read back")
+        .because(format!("staged copy: {}", error.log_text()))
 }
 
 /// Installs staged attachment bytes while retaining the previous root for rollback. Logs its failures; `fault` lets a
