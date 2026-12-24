@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-23 (branch `fix/issue-319-staged-migration-followups`).
+Last verified: 2026-12-24 (branch `fix/issues-321-323-319-restore-staging`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-23, PRs up to #318 are merged. In review: PR #320 (#319, branch
-   `fix/issue-319-staged-migration-followups`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-24, PRs up to #320 are merged. In review: PR #324 (#321, #323 and the rest
+   of #319, branch `fix/issues-321-323-319-restore-staging`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -21,13 +21,15 @@ Last verified: 2026-12-23 (branch `fix/issue-319-staged-migration-followups`).
    panics, so Bottie closes with no window and no message. None of the `migration_failed` or `newer_schema` texts can
    reach the user until that is fixed; `storage-failures.log` is the only trace.
 
-   Doable here, storage: what PR #320 left open in #319. The start steps after the preflight log only `internal`, and
-   guided recovery (`recovery.rs`) drops every I/O and SQLite cause. Three issues came out of that PR's final review:
-   - #321: a restore migrates its staging copy in the live store's folder, so it shares the promotion marker and the
-     recovery points. A kill at the wrong moment in guided recovery replaces the corrupt store without preserving it.
-   - #322: the migration lock waits without limit, does not cover the creation of a new store, and does not stop an
-     older Bottie that already has the store open. Closing that needs a lock held while the app runs.
-   - #323: `backup_to` ignores a destination WAL that it cannot remove.
+   Decide with #317: #322. The migration lock waits without limit, does not cover the creation of a new store, and does
+   not stop an older Bottie that already has the store open. Closing that needs a lock held while the app runs, and a
+   way to tell the user why a second Bottie does not start.
+
+   Filed by the review of PR #324, all older than it: #325 (restore messages that blame the backup for a full disk, or
+   promise a safety copy that was not made), #326 (causes that guided recovery still drops) and #327 (power loss right
+   after a restore; a backup whose final rename fails).
+
+   Owed: PR #324 ran on macOS only, and its restore and recovery were not clicked through in the running app.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. Two issues
@@ -47,13 +49,30 @@ Last verified: 2026-12-23 (branch `fix/issue-319-staged-migration-followups`).
 
 ## Audit fixes done
 
-2026-12-23 (#319, PR #320): no schema change. The contract is in `MIGRATION-ROLLBACK.md`.
+2026-12-24 (#321, #323, rest of #319, PR #324): no schema change.
+
+- #321: a restore or guided recovery updates its copy of the backup in one private `.bottie-restore-staging-<uuid>`
+  folder (`restore_staging.rs`), with its own marker, lock and recovery points. Before, a recovery killed during that
+  update replaced the damaged store it had promised to keep, and each restore of an older backup counted in the
+  rotation of the live store's own recovery points. Tests stand in for the kill with `Fault::KillStagingMigration`.
+  The start-up sweep also removes the `.bottie-recovery-*` staging that earlier builds left and never swept; a start
+  that is paused for recovery sweeps nothing. Not covered: a marker that an earlier build left when it was killed at
+  that moment is still taken for the live store's, once, by the first start of this build.
+- #323: `backup_to` removes the `-wal`, `-shm` and `-journal` files of the backup it replaces. If one cannot be
+  removed, it fails, says so and keeps the earlier file. Bottie's backups use a rollback journal, so `-journal` is the
+  likelier leftover. Guided recovery and `replace_database` move a `-journal` file away with the store too.
+- #319: `StorageError` carries a path-free cause that only the failure log sees (`because`, `during`, `log_text`). The
+  start steps after the preflight, a restore (`restore:`) and a guided recovery (`guided recovery:`) log it. Once they
+  change live data they log each failure at once (`log_failed`), so a put-back or clean-up that fails afterwards does
+  not hide it.
+- `storage.rs` is below the cap again (`conversation_loading.rs`, a verbatim move).
+
+2026-12-23 (#319, PR #320, merged): no schema change. The contract is in `MIGRATION-ROLLBACK.md`.
 
 - An interrupted update whose recovery point is bad no longer locks the user out when the live store is still the valid
   source: the start drops the marker and retries the update.
 - An update that keeps failing keeps one recovery point per source schema (`discard_superseded_points`), and those
-  copies no longer push out an older schema's last one, also when a restart finishes the update. A restore's staging
-  copy is left out, so it cannot delete the live store's own points (#321 has the cause).
+  copies no longer push out an older schema's last one, also when a restart finishes the update.
 - One process at a time prepares the store (`migration_rollback/lock.rs`, `.bottie-migration.lock`). A start that
   cannot take the lock, as on a file system without locks, logs that and goes on.
 - `replace_database` (now in `migration_rollback/replace.rs`) moves the WAL aside with the live file and puts it back
@@ -76,77 +95,22 @@ Last verified: 2026-12-23 (branch `fix/issue-319-staged-migration-followups`).
   an hour; a displaced file never is, because it is a previous live store.
 - `migration_not_put_back` and `migration_unfinished` tell the user when the data was not, or may not have been, kept.
 - Four unix-only tests make a folder read-only or a store unreadable, so they fail when run as root. One more came with
-  #319. Older entries below that say "the user still sees `migration_failed`" predate #317.
-
-2026-12-20 (#312, #314, PR #315, merged): schema 28 is new. It replaces three triggers and recounts once; it
-re-indexes nothing.
-
-- #312: for every chunk, the schema-18 insert trigger counted `memory_chunks` in full and the delete trigger counted
-  `memory_chunks` and `memory_embedding_records` twice each. Schema 28 adds or subtracts one instead
-  (`memory_semantic_migration.rs`). A deleted chunk's embedding record goes first by cascade, so its trigger lowers
-  `completed_chunks` before the chunk's trigger lowers `total_chunks`. `MAX` guards keep the CHECKs true if a counter
-  ever drifts, so a delete cannot fail on it, and every semantic batch still recounts both tables once.
-  `memory_semantic_tests/counters.rs` compares the counters with real counts through batches, forgetting and reset,
-  pins the state a delete leaves and the guard, and pins the cost by page fetches: one chunk delete made 31 at 100
-  rows and 197 at 2,100 before. `COUNT(*)` is a single VM step, so the lexical test's step count cannot see it.
-- #314: the chunk data steps return `rusqlite::Result`, so a failed schema-17 or schema-26 data step logs SQLite's
-  cause. The validators return `CheckFailed` (`migration_validation.rs`), which names the check (open, quick_check,
-  version, foreign keys, tables, profile, ledger, semantic contract, source rows) and SQLite's cause; the user still
-  sees `migration_failed`. `CheckFailed` has no `From` for `StorageError`, so a bare `?` cannot drop it: every caller
-  passes it to `migration_step`. The store preflight, source snapshot, safety copy, live promotion and its rollback
-  log it, and so does the startup reconciliation of an interrupted promotion (`reconcile_promotion`). A failed read of
-  the semantic contract is told apart from a mismatch (`semantic_contract_matches`). Schema 1 now runs through
-  `apply_migration_with_backfill` (`insert_default_profile`), and the version read, ledger name and clock log too.
-  The `migration_failed` text now says "Any existing conversations were kept", which is also true of a brand-new
-  store. Tests read the logged lines from `error::LOGGED_STEPS` (`migration_rollback_tests/causes.rs`).
-- Filed instead of fixed, as #316: the marker, cleanup and `restore_database` fallback exits still log nothing
-  (`restore_database` logs only "restore into the live file"), and `migration_step` writes to stderr, which a release
-  GUI launch does not show. Fixed in PR #318.
-
-2026-12-18 (#308, #310, PR #313, merged): schema 27 is new. It adds a rowid mapping table and rewrites the lexical
-triggers; it re-indexes nothing.
-
-- #308: the lexical FTS5 triggers found a source's row with `WHERE source_id = ?` on an `UNINDEXED` column, which read
-  the whole index once or twice per changed block, message or extraction. Schema 27 adds `memory_lexical_rows`, an
-  indexed `(source_kind, source_id) → rowid` table, and the triggers now delete by rowid. The mapping is built from
-  the rowids the index already has. One message delete cost 3,867 SQLite steps at about 100 indexed rows and 71,833 at
-  about 2,100; it now stays flat, and so does adding a block.
-  `changing_one_indexed_message_does_not_scan_the_whole_lexical_index` counts the steps with a progress handler
-  (dev-only rusqlite feature `hooks`), so it does not depend on timing. The schema-27 tests, including the attachment
-  triggers' mapping and the dropped duplicate rows, are in `memory_lexical_tests/rowids.rs`.
-- #310: a failed SQLite migration step now logs the schema version, the step and SQLite's code text (`migrate.rs`; a
-  data step logs only its error code). `staged_migration` logs a failed candidate copy, open or check, recovery
-  directory, safety copy or promotion marker, and removes the candidate if the recovery directory fails
-  (`StorageError::migration_step`, `error::sqlite_cause`). The user still sees `migration_failed`. When semantic search
-  fails, `search_memory` and `search_attached_files` results carry `keywordOnly: true` (left out otherwise), from
-  `MemoryHybridResults.semantic_available`, and both tool descriptions say what it means.
-- `migration_rollback.rs`'s pure path helpers moved to `migration_rollback/paths.rs` (500 → 470 lines).
-- Filed instead of fixed: #312 (the semantic chunk triggers' per-row `COUNT(*)`, the smaller half of #308) and #314
-  (the staged-migration failures that still log no cause, or a misleading one). Both were fixed in PR #315.
-
-2026-12-18 (storage slice of the follow-up audit, PR #309, merged): schema 26 is new. It adds a data step and indexes,
-nothing else.
-
-- `chunks_for_text` (`memory_chunks.rs`) stored ever-shorter repeats after a chunk that ended in a whitespace run. Every
-  text file ending in a newline had this: 1,500 characters plus a newline gave 166 chunks instead of 2, and the repeats
-  could fill the top 50 semantic hits. A one-character chunk before a run longer than a window also lost all the text
-  after the run. The loop now resumes after the run. Schema 26 recomputes each source's chunk ids and re-chunks only the
-  sources whose stored ids differ, so other sources keep their embeddings.
-- Text with no whitespace (CJK, a long URL or base64) started each chunk one character after the last: 5,000 characters
-  gave 3,801 chunks. `next_chunk_start` now looks back for a word boundary only as far as `chunk_end` looks forward
-  (300 characters), so such text overlaps by the usual 200. The same schema-26 pass repairs it.
-- Schema 26 also indexes six foreign-key child columns. Each deleted message used to scan `messages` and
-  `provider_runs`. `every_foreign_key_column_leads_an_index` pins this.
-- A promotion marker left by the previous build no longer locks out the next build (`marker_paths`). A newer build's
-  marker is still refused.
-- Search keeps the selected branch when it has a match, instead of opening, and so selecting, a newer match's branch.
-  It also folds Greek final sigma consistently.
-- `search_memory_hybrid` logs a semantic failure instead of dropping it, and each failed step in
-  `memory_semantic_query.rs` logs its cause (SQLite's code and fixed text only, never a path).
-- Schema-version pins in tests now use `CURRENT_SCHEMA_VERSION`.
+  #319.
 
 Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git history:
 
+- **Semantic counters and migration causes (2026-12-20, PR #315, schema 28):** the chunk triggers keep the progress
+  counters by adding and subtracting instead of recounting for every chunk; `memory_semantic_tests/counters.rs` pins the
+  counts and the cost. The validators return `CheckFailed`, which has no `From` for `StorageError`, so a bare `?` cannot
+  drop its cause.
+- **Lexical triggers (2026-12-18, PR #313, schema 27):** they delete by rowid through `memory_lexical_rows` instead of
+  reading the whole index; `memory_lexical_tests/rowids.rs` pins the step count. When semantic search fails, the memory
+  tools return `keywordOnly: true`.
+- **Chunks and indexes (2026-12-18, PR #309, schema 26):** `chunks_for_text` no longer stores repeats after a whitespace
+  run, loses the text after one, or starts a chunk at every character of text without whitespace; schema 26 repairs
+  stored chunks. It also indexes every foreign key (`every_foreign_key_column_leads_an_index`). A marker left by the
+  previous build no longer locks out the next one. Search keeps the selected branch when it has a match. Tests use
+  `CURRENT_SCHEMA_VERSION`, not a number.
 - **Speech failure causes (2026-12-17, PR #307):** speech-model failures carry a path-free cause into Recent
   diagnostics, once per capture (`microphone/failure.rs`, `native_log.rs`). A panic no longer ends the release-gate or
   recognition worker. A voice turn whose send throws ends the session with "not sent" and unlocks the composer.
@@ -195,18 +159,18 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,
   `assemblyEligible`, and `distributionReviewed` are false. No bundle assembly, profile, signing, or release exists.
 
-## Validation (2026-12-23)
+## Validation (2026-12-24)
 
-- Rust: `cargo test` passes 1095 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1114 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 67 `warning:` lines (style lints, none new).
-- Over 500 lines: 11 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
+- Over 500 lines: 10 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
   (562), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
-  touch it. Close to the cap after PR #320: `migration_rollback_tests.rs` (499), `storage/backup.rs` (495),
-  `migration_rollback.rs` (486) and `storage/recovery.rs` (473).
-- Frontend: `npm test` passes 613 tests (PR #320 touches no frontend file).
+  touch it. Close to the cap: `migration_rollback_tests.rs` (500), `restore_fault_tests.rs` (483),
+  `portable_backup.rs` (481), `migration_rollback.rs` (475), `storage/recovery.rs` (472) and `storage/backup.rs` (468).
+- Frontend: `npm test` passes 613 tests (no frontend file changed since PR #307).
   `page-state-runs.test.ts` is 515 lines; split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).

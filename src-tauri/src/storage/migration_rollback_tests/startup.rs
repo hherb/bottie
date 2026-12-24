@@ -59,10 +59,10 @@ fn a_store_the_app_may_not_read_logs_what_sqlite_said() {
 }
 
 #[test]
-fn a_step_after_the_preflight_logs_its_name() {
-    for (table, line) in [
-        ("provider_runs", "interrupted run recovery: internal"),
-        ("conversation_retention_policies", "retention: internal"),
+fn a_step_after_the_preflight_logs_its_name_and_sqlites_cause() {
+    for (table, step) in [
+        ("provider_runs", "interrupted run recovery"),
+        ("conversation_retention_policies", "retention"),
     ] {
         let path = test_database_path();
         drop(ConversationStore::initialize(path.clone()).expect("storage should initialize"));
@@ -72,6 +72,12 @@ fn a_step_after_the_preflight_logs_its_name() {
             })
             .expect("table should drop");
 
-        assert_eq!(failed_app_start(&path), ("internal", vec![line.into()]));
+        assert_eq!(
+            failed_app_start(&path),
+            (
+                "internal",
+                vec![format!("{step}: internal: Error code 1: SQL logic error")]
+            )
+        );
     }
 }

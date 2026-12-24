@@ -2,14 +2,13 @@
 
 This roadmap favors complete vertical slices over building every backend subsystem in isolation. Each milestone should leave the desktop application usable and preserve the Rust/WebView security boundary.
 
-## Current focus (2026-12-23)
+## Current focus (2026-12-24)
 
-- PRs up to #318 are merged (storage audit slice: schemas 26 to 28, and every staged-migration exit logs its cause,
-  also into `storage-failures.log`). In review: PR #320 (#319: staged-migration lock-out, recovery points, races).
+- PRs up to #320 are merged (storage audit slice: schemas 26 to 28, staged-migration fixes, causes in
+  `storage-failures.log`). In review: PR #324 (#321 restore staging, #323 backup over a stale WAL, the rest of #319).
 - Next: the native-tools and workers slices of the `FIX_BOTTIE.md` follow-up audit and the semantic-indexer causes in
-  #226, the dropped log causes left in #319, and the storage issues from PR #320's review (#321 restore staging,
-  #322 migration lock, #323 backup over a stale WAL). #317 (a store that fails to start closes Bottie with no message)
-  needs the running app.
+  #226, then #325 to #327 (restore follow-ups). #317 (a store that fails to start closes Bottie with no message) needs
+  the running app, and #322 (migration lock) should be decided with it.
 - `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: the
   remaining follow-up audit slices listed in `FIX_BOTTIE.md`.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime

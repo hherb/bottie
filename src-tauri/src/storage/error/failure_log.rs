@@ -1,5 +1,5 @@
-//! The failure log: one timestamped `step: cause` line for each failed step of opening, updating or
-//! cleaning up the store, on stderr and in `storage-failures.log` (#316).
+//! The failure log: one timestamped `step: cause` line for each failed step of opening, updating,
+//! restoring or cleaning up the store, on stderr and in `storage-failures.log` (#316).
 
 use std::{
     fs::{self, File, OpenOptions},
@@ -25,7 +25,7 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Logs one failed step of opening, updating or cleaning up the store, as "step: cause".
+/// Logs one failed step of opening, updating, restoring or cleaning up the store, as "step: cause".
 ///
 /// The user only ever sees a generic message, so this line is what tells a full disk from a
 /// damaged file. It goes to stderr and, once `log_failures_beside` has named it, to the failure
@@ -43,6 +43,17 @@ pub(in crate::storage) fn log_step(step: &str, cause: impl std::fmt::Display) {
     let _ = writeln!(std::io::stderr(), "[bottie] conversation store: {line}");
     #[cfg(test)]
     LOGGED_STEPS.with_borrow_mut(|steps| steps.push(line));
+}
+
+/// Logs a failed file operation of `step` with its path-free cause; returns whether it failed.
+pub(in crate::storage) fn log_failed(
+    step: &str,
+    operation: &str,
+    result: std::io::Result<()>,
+) -> bool {
+    result
+        .inspect_err(|error| log_step(step, format!("{operation}: {}", error.kind())))
+        .is_err()
 }
 
 /// Writes the lines the failure log could not take yet. On a full disk the line that says so

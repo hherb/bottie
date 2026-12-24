@@ -323,10 +323,13 @@ fn checked_folder_removal_reports_a_folder_it_could_not_remove() {
     let removed = backup::remove_dir_checked(&root);
 
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("folder should unlock");
-    assert!(!removed, "a leftover root must not read as removed (#279)");
-    assert!(backup::remove_dir_checked(&root));
     assert!(
-        backup::remove_dir_checked(&root),
+        removed.is_err(),
+        "a leftover root must not read as removed (#279)"
+    );
+    assert!(backup::remove_dir_checked(&root).is_ok());
+    assert!(
+        backup::remove_dir_checked(&root).is_ok(),
         "a folder already gone counts as removed"
     );
 }
@@ -347,6 +350,32 @@ fn checked_database_removal_reports_a_sidecar_it_could_not_remove() {
     assert!(!live.exists(), "the rest of the bundle is still removed");
     fs::remove_dir(&wal).expect("folder should be removed");
     assert!(backup::remove_database_files_checked(&live).is_ok());
+}
+
+/// SQLite would replay the earlier backup's leftover WAL or rollback journal into the new backup (#323).
+#[test]
+fn a_backup_beside_a_stale_sidecar_removes_it_or_fails_and_keeps_the_earlier_file() {
+    let (live, earlier) = live_store_and_backup();
+    for suffix in ["-shm", "-journal", "-wal"] {
+        let before = fs::read(&earlier).expect("earlier backup should read");
+        let stale = std::path::PathBuf::from(format!("{}{suffix}", earlier.display()));
+        // A folder in its place cannot be removed as a file, like a file another program holds open.
+        fs::create_dir(&stale).expect("folder should be created");
+
+        let error = live
+            .backup_to(&earlier)
+            .expect_err("a backup beside a stale sidecar must not count as saved");
+
+        assert!(error.message.contains("-journal file"), "{error:?}");
+        assert_eq!(
+            fs::read(&earlier).expect("earlier backup should read"),
+            before
+        );
+        fs::remove_dir(&stale).expect("folder should be removed");
+        fs::write(&stale, b"stale").expect("stale file should be written");
+        live.backup_to(&earlier).expect("the retry should save");
+        assert!(!stale.exists(), "{suffix} would replay into the new backup");
+    }
 }
 
 #[cfg(unix)]

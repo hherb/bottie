@@ -75,7 +75,7 @@ pub(super) struct CheckFailed(String);
 
 impl CheckFailed {
     /// A check whose SQLite call failed: names the check and SQLite's code and fixed text.
-    fn sqlite(check: &'static str) -> impl Fn(rusqlite::Error) -> Self {
+    pub(super) fn sqlite(check: &'static str) -> impl Fn(rusqlite::Error) -> Self {
         move |error| Self(format!("{check}: {}", sqlite_cause(&error)))
     }
 
@@ -85,7 +85,7 @@ impl CheckFailed {
     }
 
     /// A check that ran and found the database is not what it must be.
-    fn mismatch(check: impl Into<String>) -> Self {
+    pub(super) fn mismatch(check: impl Into<String>) -> Self {
         Self(check.into())
     }
 }
@@ -272,7 +272,7 @@ pub(super) fn schema_is_empty(connection: &Connection) -> Result<bool, CheckFail
 }
 
 /// Returns whether one required source table exists.
-fn table_exists(connection: &Connection, table: &str) -> Result<bool, CheckFailed> {
+pub(super) fn table_exists(connection: &Connection, table: &str) -> Result<bool, CheckFailed> {
     connection
         .query_row(
             "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1)",

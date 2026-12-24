@@ -52,7 +52,7 @@ pub(super) fn register_sqlite_vec() -> Result<(), StorageError> {
     if result == rusqlite::ffi::SQLITE_OK {
         Ok(())
     } else {
-        Err(StorageError::internal())
+        Err(StorageError::internal().because(rusqlite::ffi::Error::new(result)))
     }
 }
 
@@ -63,7 +63,7 @@ pub(super) fn validate_semantic_contract(
     if semantic_contract_matches(connection)? {
         Ok(())
     } else {
-        Err(StorageError::internal())
+        Err(StorageError::internal().because("differs from this build's"))
     }
 }
 

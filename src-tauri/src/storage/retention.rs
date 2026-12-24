@@ -43,7 +43,7 @@ impl ConversationRetentionPeriod {
             Some("thirty_days") => Ok(Self::ThirtyDays),
             Some("ninety_days") => Ok(Self::NinetyDays),
             Some("one_year") => Ok(Self::OneYear),
-            Some(_) => Err(StorageError::internal()),
+            Some(_) => Err(StorageError::internal().because("unknown retention period")),
         }
     }
 

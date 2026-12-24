@@ -8,17 +8,29 @@ mod failure_log;
 pub(super) use failure_log::LOGGED_STEPS;
 #[cfg(not(test))]
 pub(super) use failure_log::log_failures_beside;
-pub(super) use failure_log::{log_step, retry_unwritten_lines};
+pub(super) use failure_log::{log_failed, log_step, retry_unwritten_lines};
 
 /// Stable storage failure returned across the native command boundary.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StorageError {
     /// Stable machine-readable failure category.
     pub(crate) code: &'static str,
     /// Human-readable failure safe to show in the interface.
     pub(crate) message: String,
+    /// Path-free cause for the failure log (`during`). It is never sent to the interface (#319).
+    #[serde(skip)]
+    cause: Option<String>,
 }
+
+/// Two errors are equal when the user sees the same failure; the cause is only for the log.
+impl PartialEq for StorageError {
+    fn eq(&self, other: &Self) -> bool {
+        (self.code, &self.message) == (other.code, &other.message)
+    }
+}
+
+impl Eq for StorageError {}
 
 impl StorageError {
     /// Creates an invalid-input failure.
@@ -26,6 +38,7 @@ impl StorageError {
         Self {
             code: "invalid_request",
             message: message.into(),
+            cause: None,
         }
     }
 
@@ -34,6 +47,7 @@ impl StorageError {
         Self {
             code: "not_found",
             message: message.into(),
+            cause: None,
         }
     }
 
@@ -42,6 +56,7 @@ impl StorageError {
         Self {
             code: "internal",
             message: "Bottie could not access its local conversation store.".into(),
+            cause: None,
         }
     }
 
@@ -51,6 +66,7 @@ impl StorageError {
             code: "migration_failed",
             message: "Bottie could not safely update its local conversation store. Any existing conversations were kept."
                 .into(),
+            cause: None,
         }
     }
 
@@ -72,6 +88,7 @@ impl StorageError {
             message: "Bottie could not safely update its local conversation store, and could not put your previous data back. \
                       A copy from before the update is in the migration-backups folder of Bottie's data folder; do not delete it."
                 .into(),
+            cause: None,
         }
     }
 
@@ -85,13 +102,31 @@ impl StorageError {
             message: "Bottie found an unfinished update of its local conversation store and could not safely finish or undo it. \
                       Nothing was changed; do not delete anything in Bottie's data folder."
                 .into(),
+            cause: None,
         }
     }
 
-    /// Logs which start step returned this error, by its code, and passes the error on (#316).
+    /// Attaches the cause that `during` logs. It must never contain a path: pass an error code,
+    /// `sqlite_cause`, an `io::ErrorKind`, a `CheckFailed` or a fixed string.
+    pub(super) fn because(self, cause: impl std::fmt::Display) -> Self {
+        Self {
+            cause: Some(cause.to_string()),
+            ..self
+        }
+    }
+
+    /// This error for the failure log: its code, and its cause when it has one.
+    pub(super) fn log_text(&self) -> String {
+        match &self.cause {
+            Some(cause) => format!("{}: {cause}", self.code),
+            None => self.code.to_owned(),
+        }
+    }
+
+    /// Logs which step returned this error, with its code and cause, and passes the error on (#316).
     pub(super) fn during(step: &'static str) -> impl Fn(Self) -> Self {
         move |error| {
-            log_step(step, error.code);
+            log_step(step, error.log_text());
             error
         }
     }
@@ -101,6 +136,7 @@ impl StorageError {
         Self {
             code: "newer_schema",
             message: "This local conversation store needs a newer Bottie version.".into(),
+            cause: None,
         }
     }
 
@@ -109,6 +145,7 @@ impl StorageError {
         Self {
             code: "recovery_required",
             message: "Bottie paused local conversation access until its data is recovered.".into(),
+            cause: None,
         }
     }
 
@@ -117,6 +154,7 @@ impl StorageError {
         Self {
             code: "internal",
             message: "Bottie could not save the conversation export.".into(),
+            cause: None,
         }
     }
 
@@ -125,6 +163,7 @@ impl StorageError {
         Self {
             code: "invalid_request",
             message: "Bottie could not read that attachment.".into(),
+            cause: None,
         }
     }
 
@@ -133,6 +172,7 @@ impl StorageError {
         Self {
             code: "internal",
             message: "Bottie could not safely retain the generated image.".into(),
+            cause: None,
         }
     }
 
@@ -141,6 +181,7 @@ impl StorageError {
         Self {
             code: "internal",
             message: "Bottie could not save the local data backup.".into(),
+            cause: None,
         }
     }
 
@@ -150,6 +191,7 @@ impl StorageError {
         Self {
             code: "internal",
             message: format!("Bottie could not save the local data backup ({cause})."),
+            cause: Some(cause.to_string()),
         }
     }
 
@@ -157,9 +199,10 @@ impl StorageError {
     /// "Error code 13: database or disk is full"). SQLite's free-text message is
     /// dropped because it can name a file path (#258).
     pub(crate) fn backup_sqlite(error: rusqlite::Error) -> Self {
-        error
-            .sqlite_error()
-            .map_or_else(Self::backup, Self::backup_because)
+        error.sqlite_error().map_or_else(
+            || Self::backup().because(sqlite_cause(&error)),
+            Self::backup_because,
+        )
     }
 
     /// Creates a path-redacted automatic-backup rotation failure.
@@ -167,6 +210,7 @@ impl StorageError {
         Self {
             code: "internal",
             message: "Bottie could not update its automatic local backups.".into(),
+            cause: None,
         }
     }
 
@@ -178,6 +222,7 @@ impl StorageError {
             message: format!(
                 "Bottie could not update its automatic local backups ({step}: {cause})."
             ),
+            cause: None,
         }
     }
 
@@ -186,6 +231,7 @@ impl StorageError {
         Self {
             code: "invalid_request",
             message: "Choose a valid Bottie backup.".into(),
+            cause: None,
         }
     }
 
@@ -194,6 +240,7 @@ impl StorageError {
         Self {
             code: "invalid_request",
             message: "Wait for the active response to finish before restoring local data.".into(),
+            cause: None,
         }
     }
 
@@ -204,6 +251,7 @@ impl StorageError {
             message:
                 "Bottie is still busy preparing local data in the background. Try again shortly."
                     .into(),
+            cause: None,
         }
     }
 
@@ -213,6 +261,7 @@ impl StorageError {
             code: "internal",
             message: "Memory indexing is not running. Restart Bottie, then try reindexing again."
                 .into(),
+            cause: None,
         }
     }
 
@@ -221,6 +270,7 @@ impl StorageError {
         Self {
             code: "internal",
             message: "Bottie could not restore the local data backup. The pre-restore safety copy was kept.".into(),
+            cause: None,
         }
     }
 
@@ -231,6 +281,7 @@ impl StorageError {
             message: "Bottie could not restore the local data backup, and could not put your previous data back. \
                       It is kept in the pre-restore safety copy; restore that file before using Bottie further."
                 .into(),
+            cause: None,
         }
     }
 
@@ -239,6 +290,7 @@ impl StorageError {
         Self {
             code: "internal",
             message: "Bottie could not restore the local data backup. The damaged data was left as it was.".into(),
+            cause: None,
         }
     }
 
@@ -249,6 +301,7 @@ impl StorageError {
             message: "Bottie's restore stopped unexpectedly. Your local data is either unchanged or fully restored; \
                       check your conversations before restoring again."
                 .into(),
+            cause: None,
         }
     }
 
@@ -260,6 +313,7 @@ impl StorageError {
             message: "Bottie could not restore the local data backup, and could not put the damaged data files back. \
                       They are kept in the damaged-data folder; do not delete it. Restore a backup again before using Bottie further."
                 .into(),
+            cause: None,
         }
     }
 
@@ -271,6 +325,7 @@ impl StorageError {
             message: "Bottie could not restore the local data backup. The damaged data was put back, but some files \
                       from the failed restore could not be removed. Restore a backup again before using Bottie further."
                 .into(),
+            cause: None,
         }
     }
 
@@ -282,6 +337,7 @@ impl StorageError {
             message: format!(
                 "Bottie could not start the restore ({cause}). Your current data was not changed."
             ),
+            cause: None,
         }
     }
 
@@ -290,6 +346,7 @@ impl StorageError {
         Self {
             code: "internal",
             message: "Bottie could not create the pre-restore safety copy. Your current data was not changed.".into(),
+            cause: None,
         }
     }
 
@@ -299,6 +356,7 @@ impl StorageError {
             code: "internal",
             message: "Bottie could not preserve the damaged local data. Nothing was replaced."
                 .into(),
+            cause: None,
         }
     }
 
@@ -307,19 +365,20 @@ impl StorageError {
         Self {
             code: "invalid_request",
             message: "No verified backup is available.".into(),
+            cause: None,
         }
     }
 }
 
 impl From<rusqlite::Error> for StorageError {
-    fn from(_: rusqlite::Error) -> Self {
-        Self::internal()
+    fn from(error: rusqlite::Error) -> Self {
+        Self::internal().because(sqlite_cause(&error))
     }
 }
 
 impl From<std::io::Error> for StorageError {
-    fn from(_: std::io::Error) -> Self {
-        Self::internal()
+    fn from(error: std::io::Error) -> Self {
+        Self::internal().because(error.kind())
     }
 }
 
@@ -346,6 +405,24 @@ pub(super) fn sqlite_cause(error: &rusqlite::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cause_reaches_the_log_text_but_not_the_interface_or_a_comparison() {
+        let error = StorageError::from(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
+            None,
+        ));
+
+        assert_eq!(
+            error.log_text(),
+            "internal: Error code 13: database or disk is full"
+        );
+        assert_eq!(error, StorageError::internal());
+        assert_eq!(
+            serde_json::to_value(&error).expect("error should serialize"),
+            serde_json::to_value(StorageError::internal()).expect("error should serialize")
+        );
+    }
 
     #[test]
     fn sqlite_cause_keeps_the_code_text_and_drops_a_message_that_names_a_path() {

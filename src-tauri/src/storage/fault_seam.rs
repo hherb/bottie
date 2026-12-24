@@ -17,14 +17,22 @@ pub(super) enum Fault {
     /// Renaming a replacement database into the live path, in a recovery (`recover_through_replacement`) or a
     /// staged migration (`replace_database`).
     InstallReplacement,
+    /// Renaming the backup's attachments into the live folder, in a restore or a recovery.
+    InstallAttachments,
+    /// The same for the backup's generated images, which are installed after the attachments.
+    InstallGeneratedAssets,
     /// Moving a store's WAL aside with it in a staged migration (`replace_database`).
     MoveAside,
-    /// Moving the damaged files back from the damaged-data folder (`rollback_preserved_bundle`), or a store's
-    /// WAL back after a failed install in a staged migration (`replace_database`).
+    /// Moving the damaged files back from the damaged-data folder (`rollback_preserved_bundle`), the
+    /// previous files after a failed restore (`rollback_attachment_install`), or a store's WAL after a failed
+    /// install in a staged migration (`replace_database`).
     PutBack,
     /// A checked removal (`remove_file_checked`, `remove_dir_checked`) reporting that its target stayed, as when
     /// a failed recovery cannot remove what it installed. The removal itself still runs.
     RemoveChecked,
+    /// Panics while a restore's copy of an older backup is being updated, right after that update wrote its
+    /// promotion marker, standing in for a killed process (`RestoreStaging::copy_and_update`, #321).
+    KillStagingMigration,
     /// Panics right after SQLite's restore changed the live database, standing in for a process killed mid-restore
     /// (#283). Only meaningful without the command layer's unwind guard, as in the storage tests.
     KillAfterLiveRestore,
@@ -51,6 +59,17 @@ pub(super) fn injected(fault: Fault) -> bool {
     return ARMED.with(|armed| armed.borrow().contains(&fault));
     #[cfg(not(test))]
     false
+}
+
+/// Runs a file operation, unless a test armed `fault`: then it fails without running.
+pub(super) fn unless_injected(
+    fault: Fault,
+    operation: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    if injected(fault) {
+        return Err(std::io::Error::other("injected failure"));
+    }
+    operation()
 }
 
 /// Runs `body` with `faults` armed on this thread, then disarms them, also when `body` panics.
