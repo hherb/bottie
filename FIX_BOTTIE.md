@@ -327,8 +327,8 @@ and #314 (staged-migration failures PR #313 left unlogged), both fixed in PR #31
 fallback failures still unlogged; the log reaches only stderr), fixed in PR #318; #317 (a store that fails to start
 closes Bottie with no message) and #319 (staged-migration follow-ups), found while fixing #316; #321 (restore staging
 shares the live store's migration marker), #322 (migration lock) and #323 (backup over a stale WAL), found while fixing
-#319. #319, #321 and #323 are fixed in PRs #320 and #324; #325, #326 and #327 came from reviewing #324. More dropped
-causes in the semantic indexer (#226).
+#319. #319, #321 and #323 are fixed in PRs #320 and #324; #325, #326 and #327 came from reviewing #324 and are fixed in
+PR #328, with the dropped causes in the semantic indexer (#226).
 Found clean: branching, retention, lifecycle cascades, `memory_lexical/filters/open/tool/file_tool`.
 
 Not audited yet:
