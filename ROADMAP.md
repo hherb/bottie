@@ -4,8 +4,8 @@ This roadmap favors complete vertical slices over building every backend subsyst
 
 ## Current focus (2026-12-24)
 
-- PRs up to #320 are merged (storage audit slice: schemas 26 to 28, staged-migration fixes, causes in
-  `storage-failures.log`). In review: PR #324 (#321 restore staging, #323 backup over a stale WAL, the rest of #319).
+- PRs up to #324 are merged (storage audit slice: schemas 26 to 28, staged-migration and restore fixes, causes in
+  `storage-failures.log`). In progress: #325 to #327 (restore follow-ups) and the semantic-indexer causes in #226.
 - Next: the native-tools and workers slices of the `FIX_BOTTIE.md` follow-up audit and the semantic-indexer causes in
   #226, then #325 to #327 (restore follow-ups). #317 (a store that fails to start closes Bottie with no message) needs
   the running app, and #322 (migration lock) should be decided with it.

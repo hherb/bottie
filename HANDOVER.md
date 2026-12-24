@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-24 (branch `fix/issues-321-323-319-restore-staging`).
+Last verified: 2026-12-24 (branch `fix/issues-325-326-327-restore-followups`).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-24, PRs up to #320 are merged. In review: PR #324 (#321, #323 and the rest
-   of #319, branch `fix/issues-321-323-319-restore-staging`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-24, PRs up to #324 are merged. In progress: #325, #326, #327 and the
+   semantic-indexer causes in #226 (branch `fix/issues-325-326-327-restore-followups`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -49,7 +49,7 @@ Last verified: 2026-12-24 (branch `fix/issues-321-323-319-restore-staging`).
 
 ## Audit fixes done
 
-2026-12-24 (#321, #323, rest of #319, PR #324): no schema change.
+2026-12-24 (#321, #323, rest of #319, PR #324, merged): no schema change.
 
 - #321: a restore or guided recovery updates its copy of the backup in one private `.bottie-restore-staging-<uuid>`
   folder (`restore_staging.rs`), with its own marker, lock and recovery points. Before, a recovery killed during that
