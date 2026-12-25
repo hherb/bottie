@@ -87,6 +87,14 @@ fn a_recovery_that_cannot_copy_or_unpack_the_backup_says_nothing_changed() {
 /// The backup passed its checks a moment before, so a restore and a recovery must both blame Bottie's copy of it.
 #[test]
 fn a_staged_copy_that_cannot_be_read_back_is_not_called_invalid() {
+    // Only a restore checks its copy again after the update: a recovery checks the replacement it builds from it.
+    let error = failed_before_the_safety_copy(&backup_with_a_file(), &[Fault::CheckStagedCopy]);
+    assert_eq!(error.message, NOT_READ_BACK);
+    assert_eq!(
+        error.log_text(),
+        "internal: staged copy: invalid_request: injected failure"
+    );
+
     let fault = [Fault::ReadStagedCopy];
     let error = failed_before_the_safety_copy(&backup_with_a_file(), &fault);
     assert_eq!(error.message, NOT_READ_BACK);

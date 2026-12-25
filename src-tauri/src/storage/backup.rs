@@ -173,7 +173,12 @@ impl ConversationStore {
         let attachment_staging = &restore_staging.attachments();
         let generated_asset_staging = &restore_staging.generated_assets();
         // The backup passed this check, so whatever its copy fails here, the copy is at fault.
-        check_restore_source(staging)
+        let checked = if injected(Fault::CheckStagedCopy) {
+            Err(CheckFailed::mismatch("injected failure"))
+        } else {
+            check_restore_source(staging)
+        };
+        checked
             .map_err(|failed| staged_copy_failed(StorageError::invalid_backup().because(failed)))?;
         let has_portable_payload = restore_staging.unpack()?;
         let safety_copy_skipped = self.backup_to(safety_copy).map_err(|error| {
