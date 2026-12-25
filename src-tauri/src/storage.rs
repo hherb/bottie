@@ -29,6 +29,7 @@ mod conversation_attachments;
 mod conversation_loading;
 mod database_files;
 mod docx;
+mod earlier_backup;
 mod error;
 mod export;
 pub(crate) mod extraction;
