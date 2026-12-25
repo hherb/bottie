@@ -308,9 +308,12 @@ containment evidence. Draft PR #153 passed that exact proof on `b646a96`, includ
 system-trust certificate and path-free evidence upload. These are development measurements, not distribution-signed,
 notarized, installed-production, or release evidence.
 
-Wasmtime and `wasmtime-wasi` are exactly pinned to 45.0.3 for this slice. That patch contains the fix for Wasmtime's
-June 2026 read-only-directory bypass advisory. Re-audit the current supported Wasmtime release and RustSec/GitHub
-advisories before any distributed build rather than treating this feasibility pin as permanent.
+The helper's Wasmtime and `wasmtime-wasi` are exactly pinned to 48.0.7. That release contains the fixes for the June 2026
+read-only-directory bypass and for the aarch64 `br_table` sandbox escape (GHSA-mghf-wjfp-p5xm). The second never applied
+to Bottie: the helper compiles for Pulley, not for aarch64, and loads only the pinned CPython module. The CPython build
+still runs under Wasmtime 45.0.3 on x86-64 Linux, which that advisory does not affect; changing it would change the
+runtime's build provenance. Re-audit the current supported Wasmtime release and RustSec/GitHub advisories before any
+distributed build rather than treating these pins as permanent.
 
 Sources:
 
@@ -318,7 +321,9 @@ Sources:
 - [CPython 3.14.7 source release](https://www.python.org/downloads/release/python-3147/)
 - [WASI SDK 24](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-24)
 - [Pinned unofficial CPython/WASI build](https://github.com/brettcannon/cpython-wasi-build/releases/tag/v3.14.7)
-- [Wasmtime 45.0.3](https://github.com/bytecodealliance/wasmtime/releases/tag/v45.0.3)
+- [Wasmtime 48.0.7 (helper)](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.7)
+- [Wasmtime 45.0.3 (CPython build runner)](https://github.com/bytecodealliance/wasmtime/releases/tag/v45.0.3)
+- [Wasmtime aarch64 `br_table` advisory](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-mghf-wjfp-p5xm)
 - [Wasmtime read-only filesystem advisory](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-4ch3-9j33-3pmj)
 - [Wasmtime Pulley design and usage](https://github.com/bytecodealliance/wasmtime/blob/main/docs/examples-pulley.md)
 

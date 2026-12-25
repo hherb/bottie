@@ -301,7 +301,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-Used by: cargo:ahash@0.8.12, cargo:ambient-authority@0.0.2, cargo:arbitrary@1.4.2, cargo:async-channel@2.5.0, cargo:async-executor@1.14.0, cargo:async-io@2.6.0, cargo:async-lock@3.4.2, cargo:async-process@2.5.0, cargo:async-recursion@1.1.1, cargo:async-signal@0.2.14, cargo:async-task@4.7.1, cargo:atomic-waker@1.1.2, cargo:autocfg@1.5.1, cargo:base64@0.13.1, cargo:base64@0.21.7, cargo:base64@0.22.1, cargo:base64@0.23.1, cargo:bitflags@1.3.2, cargo:bitflags@2.13.1, cargo:blocking@1.6.2, cargo:bumpalo@3.20.3, cargo:camino@1.2.5, cargo:cap-fs-ext@3.4.6, cargo:cap-net-ext@3.4.6, cargo:cap-primitives@3.4.6, cargo:cap-std@3.4.6, cargo:cap-time-ext@3.4.6, cargo:cc@1.4.3, cargo:cc@1.4.4, cargo:cexpr@0.6.0, cargo:cfg-if@1.0.4, cargo:cmake@0.1.58, cargo:cocoa-foundation@0.1.2, cargo:concurrent-queue@2.5.0, cargo:core-foundation-sys@0.8.7, cargo:core-foundation@0.10.1, cargo:core-foundation@0.9.4, cargo:core-graphics-types@0.1.3, cargo:core-graphics-types@0.2.0, cargo:core-graphics@0.25.0, cargo:coreaudio-rs@0.14.2, cargo:crossbeam-channel@0.5.16, cargo:crossbeam-deque@0.8.7, cargo:crossbeam-epoch@0.9.20, cargo:crossbeam-utils@0.8.22, cargo:displaydoc@0.2.7, cargo:either@1.18.0, cargo:equivalent@1.0.2, cargo:errno@0.3.14, cargo:event-listener-strategy@0.5.4, cargo:event-listener@5.4.2, cargo:fastrand@2.5.0, cargo:filetime@0.2.29, cargo:find-msvc-tools@0.1.11, cargo:flate2@1.1.9, cargo:fnv@1.0.7, cargo:form_urlencoded@1.2.2, cargo:fs-set-times@0.20.3, cargo:futures-lite@2.6.1, cargo:gimli@0.33.0, cargo:glob@0.3.4, cargo:hashbrown@0.12.3, cargo:hashbrown@0.16.1, cargo:hashbrown@0.17.1, cargo:heck@0.4.1, cargo:heck@0.5.0, cargo:html5ever@0.38.0, cargo:httparse@1.10.1, cargo:hyper-rustls@0.27.9, cargo:id-arena@2.3.0, cargo:idna@1.1.0, cargo:idna_adapter@1.2.2, cargo:indexmap@1.9.3, cargo:indexmap@2.14.0, cargo:indexmap@2.14.1, cargo:io-extras@0.18.4, cargo:io-lifetimes@2.0.4, cargo:itertools@0.13.0, cargo:itertools@0.14.0, cargo:jobserver@0.1.35, cargo:keyboard-types@0.7.0, cargo:lazy_static@1.5.0, cargo:leb128@0.2.7, cargo:leb128fmt@0.1.0, cargo:linux-raw-sys@0.12.1, cargo:lock_api@0.4.14, cargo:log@0.4.33, cargo:log@0.4.34, cargo:markup5ever@0.38.0, cargo:matrixmultiply@0.3.11, cargo:mime@0.3.17, cargo:muda@0.19.3, cargo:ndarray@0.17.2, cargo:num-bigint@0.4.8, cargo:num-complex@0.4.6, cargo:num-integer@0.1.47, cargo:num-iter@0.1.46, cargo:num-rational@0.4.2, cargo:num-traits@0.2.19, cargo:num@0.4.3, cargo:object@0.39.1, cargo:once_cell@1.21.4, cargo:openssl-probe@0.2.1, cargo:ordered-stream@0.2.0, cargo:parking@2.2.1, cargo:parking_lot@0.12.5, cargo:parking_lot_core@0.9.12, cargo:percent-encoding@2.3.2, cargo:piper@0.2.5, cargo:pkg-config@0.3.34, cargo:png@0.17.16, cargo:png@0.18.1, cargo:polling@3.11.0, cargo:postcard@1.1.3, cargo:rawpointer@0.2.1, cargo:rayon-cond@0.4.0, cargo:rayon-core@1.13.0, cargo:rayon@1.12.0, cargo:regex-automata@0.4.18, cargo:regex-syntax@0.8.11, cargo:regex@1.13.1, cargo:rustc_version@0.4.1, cargo:rustix-linux-procfs@0.1.1, cargo:rustix@1.1.4, cargo:rustls-native-certs@0.8.4, cargo:rustls@0.23.43, cargo:scopeguard@1.2.0, cargo:secret-service@5.1.0, cargo:security-framework-sys@2.17.0, cargo:security-framework@3.7.0, cargo:serde_with@3.22.0, cargo:serde_with_macros@3.22.0, cargo:servo_arc@0.4.3, cargo:signal-hook-registry@1.4.8, cargo:smallvec@1.15.2, cargo:smallvec@1.16.0, cargo:socket2@0.6.5, cargo:stable_deref_trait@1.2.1, cargo:string_cache@0.9.0, cargo:string_cache_codegen@0.6.1, cargo:syn@1.0.109, cargo:system-deps@6.2.2, cargo:tar@0.4.46, cargo:tempfile@3.27.0, cargo:tendril@0.5.1, cargo:toml_datetime@0.6.3, cargo:unicode-bidi@0.3.18, cargo:unicode-normalization-alignments@0.1.12, cargo:unicode-normalization@0.1.25, cargo:unicode-properties@0.1.4, cargo:unicode-segmentation@1.13.3, cargo:unicode-width@0.2.2, cargo:unicode-xid@0.2.6, cargo:url@2.5.8, cargo:uuid@1.24.1, cargo:vcpkg@0.2.15, cargo:version_check@0.9.5, cargo:wasm-encoder@0.248.0, cargo:wasmparser@0.248.0, cargo:wasmprinter@0.248.0, cargo:web_atoms@0.2.6, cargo:weezl@0.2.1, cargo:window-vibrancy@0.6.0, cargo:wit-parser@0.248.0, cargo:wry@0.55.1, cargo:xattr@1.6.1
+Used by: cargo:ahash@0.8.12, cargo:ambient-authority@0.0.2, cargo:arbitrary@1.4.2, cargo:async-channel@2.5.0, cargo:async-executor@1.14.0, cargo:async-io@2.6.0, cargo:async-lock@3.4.2, cargo:async-process@2.5.0, cargo:async-recursion@1.1.1, cargo:async-signal@0.2.14, cargo:async-task@4.7.1, cargo:atomic-waker@1.1.2, cargo:autocfg@1.5.1, cargo:base64@0.13.1, cargo:base64@0.21.7, cargo:base64@0.22.1, cargo:base64@0.23.1, cargo:bitflags@1.3.2, cargo:bitflags@2.13.1, cargo:blocking@1.6.2, cargo:bumpalo@3.20.3, cargo:camino@1.2.5, cargo:cap-primitives@4.0.3, cargo:cc@1.4.3, cargo:cc@1.4.4, cargo:cexpr@0.6.0, cargo:cfg-if@1.0.4, cargo:cmake@0.1.58, cargo:cocoa-foundation@0.1.2, cargo:concurrent-queue@2.5.0, cargo:core-foundation-sys@0.8.7, cargo:core-foundation@0.10.1, cargo:core-foundation@0.9.4, cargo:core-graphics-types@0.1.3, cargo:core-graphics-types@0.2.0, cargo:core-graphics@0.25.0, cargo:coreaudio-rs@0.14.2, cargo:crossbeam-channel@0.5.16, cargo:crossbeam-deque@0.8.7, cargo:crossbeam-epoch@0.9.20, cargo:crossbeam-utils@0.8.22, cargo:displaydoc@0.2.7, cargo:either@1.18.0, cargo:equivalent@1.0.2, cargo:errno@0.3.14, cargo:event-listener-strategy@0.5.4, cargo:event-listener@5.4.2, cargo:fastrand@2.5.0, cargo:filetime@0.2.29, cargo:find-msvc-tools@0.1.11, cargo:flate2@1.1.9, cargo:fnv@1.0.7, cargo:form_urlencoded@1.2.2, cargo:fs-set-times@0.20.3, cargo:futures-lite@2.6.1, cargo:gimli@0.33.0, cargo:glob@0.3.4, cargo:hashbrown@0.12.3, cargo:hashbrown@0.16.1, cargo:hashbrown@0.17.1, cargo:heck@0.4.1, cargo:heck@0.5.0, cargo:html5ever@0.38.0, cargo:httparse@1.10.1, cargo:hyper-rustls@0.27.9, cargo:id-arena@2.3.0, cargo:idna@1.1.0, cargo:idna_adapter@1.2.2, cargo:indexmap@1.9.3, cargo:indexmap@2.14.0, cargo:indexmap@2.14.1, cargo:io-extras@0.19.1, cargo:io-lifetimes@2.0.4, cargo:io-lifetimes@3.0.2, cargo:itertools@0.13.0, cargo:itertools@0.14.0, cargo:jobserver@0.1.35, cargo:keyboard-types@0.7.0, cargo:lazy_static@1.5.0, cargo:leb128@0.2.7, cargo:leb128fmt@0.1.0, cargo:linux-raw-sys@0.12.1, cargo:lock_api@0.4.14, cargo:log@0.4.33, cargo:log@0.4.34, cargo:markup5ever@0.38.0, cargo:matrixmultiply@0.3.11, cargo:mime@0.3.17, cargo:muda@0.19.3, cargo:ndarray@0.17.2, cargo:num-bigint@0.4.8, cargo:num-complex@0.4.6, cargo:num-integer@0.1.47, cargo:num-iter@0.1.46, cargo:num-rational@0.4.2, cargo:num-traits@0.2.19, cargo:num@0.4.3, cargo:object@0.39.1, cargo:once_cell@1.21.4, cargo:openssl-probe@0.2.1, cargo:ordered-stream@0.2.0, cargo:parking@2.2.1, cargo:parking_lot@0.12.5, cargo:parking_lot_core@0.9.12, cargo:percent-encoding@2.3.2, cargo:piper@0.2.5, cargo:pkg-config@0.3.34, cargo:png@0.17.16, cargo:png@0.18.1, cargo:polling@3.11.0, cargo:postcard@1.1.3, cargo:rawpointer@0.2.1, cargo:rayon-cond@0.4.0, cargo:rayon-core@1.13.0, cargo:rayon@1.12.0, cargo:regex-automata@0.4.18, cargo:regex-syntax@0.8.11, cargo:regex@1.13.1, cargo:rustc_version@0.4.1, cargo:rustix-linux-procfs@0.1.1, cargo:rustix@1.1.4, cargo:rustls-native-certs@0.8.4, cargo:rustls@0.23.47, cargo:scopeguard@1.2.0, cargo:secret-service@5.1.0, cargo:security-framework-sys@2.17.0, cargo:security-framework@3.7.0, cargo:serde_with@3.22.0, cargo:serde_with_macros@3.22.0, cargo:servo_arc@0.4.3, cargo:signal-hook-registry@1.4.8, cargo:smallvec@1.15.2, cargo:smallvec@1.16.0, cargo:socket2@0.6.5, cargo:stable_deref_trait@1.2.1, cargo:string_cache@0.9.0, cargo:string_cache_codegen@0.6.1, cargo:syn@1.0.109, cargo:system-deps@6.2.2, cargo:tar@0.4.46, cargo:tempfile@3.27.0, cargo:tendril@0.5.1, cargo:toml_datetime@0.6.3, cargo:unicode-bidi@0.3.18, cargo:unicode-normalization-alignments@0.1.12, cargo:unicode-normalization@0.1.25, cargo:unicode-properties@0.1.4, cargo:unicode-segmentation@1.13.3, cargo:unicode-width@0.2.2, cargo:url@2.5.8, cargo:uuid@1.24.1, cargo:vcpkg@0.2.15, cargo:version_check@0.9.5, cargo:wasm-encoder@0.254.2, cargo:wasm-metadata@0.254.2, cargo:wasmparser@0.254.2, cargo:wasmprinter@0.254.2, cargo:web_atoms@0.2.6, cargo:weezl@0.2.1, cargo:window-vibrancy@0.6.0, cargo:wit-component@0.254.2, cargo:wit-parser@0.254.2, cargo:wry@0.55.1, cargo:xattr@1.6.1
 
                               Apache License
                         Version 2.0, January 2004
@@ -543,7 +543,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ================================================================================
 
-Used by: cargo:allocator-api2@0.2.21, cargo:ambient-authority@0.0.2, cargo:anyhow@1.0.104, cargo:async-channel@2.5.0, cargo:async-executor@1.14.0, cargo:async-io@2.6.0, cargo:async-lock@3.4.2, cargo:async-process@2.5.0, cargo:async-recursion@1.1.1, cargo:async-signal@0.2.14, cargo:async-task@4.7.1, cargo:async-trait@0.1.92, cargo:atomic-waker@1.1.2, cargo:blocking@1.6.2, cargo:camino@1.2.5, cargo:cap-fs-ext@3.4.6, cargo:cap-net-ext@3.4.6, cargo:cap-primitives@3.4.6, cargo:cap-std@3.4.6, cargo:cap-time-ext@3.4.6, cargo:cargo-platform@0.1.9, cargo:cargo_metadata@0.19.2, cargo:concurrent-queue@2.5.0, cargo:dary_heap@0.3.9, cargo:displaydoc@0.2.7, cargo:dtoa@1.0.11, cargo:dyn-clone@1.0.20, cargo:endi@1.1.1, cargo:erased-serde@0.4.10, cargo:event-listener-strategy@0.5.4, cargo:event-listener@5.4.2, cargo:fastrand@2.5.0, cargo:fs-set-times@0.20.3, cargo:futures-lite@2.6.1, cargo:io-extras@0.18.4, cargo:io-lifetimes@2.0.4, cargo:itoa@1.0.18, cargo:leb128fmt@0.1.0, cargo:linux-raw-sys@0.12.1, cargo:minimal-lexical@0.2.1, cargo:monostate-impl@0.1.18, cargo:monostate@0.1.18, cargo:once_cell@1.21.4, cargo:ordered-stream@0.2.0, cargo:parking@2.2.1, cargo:paste@1.0.15, cargo:pastey@0.2.3, cargo:pin-project-lite@0.2.17, cargo:piper@0.2.5, cargo:polling@3.11.0, cargo:portable-atomic@1.15.0, cargo:prettyplease@0.2.37, cargo:proc-macro-crate@1.3.1, cargo:proc-macro-crate@2.0.2, cargo:proc-macro-crate@3.5.0, cargo:proc-macro2@1.0.107, cargo:quote@1.0.47, cargo:rustc-hash@2.1.3, cargo:rustix-linux-procfs@0.1.1, cargo:rustix@1.1.4, cargo:rustversion@1.0.23, cargo:semver@1.0.28, cargo:serde-untagged@0.1.9, cargo:serde@1.0.229, cargo:serde_core@1.0.229, cargo:serde_derive@1.0.229, cargo:serde_derive_internals@0.29.1, cargo:serde_json@1.0.151, cargo:serde_repr@0.1.21, cargo:servo_arc@0.4.3, cargo:syn@1.0.109, cargo:syn@2.0.119, cargo:syn@3.0.3, cargo:syn@3.0.4, cargo:system-deps@6.2.2, cargo:thiserror-impl@1.0.69, cargo:thiserror-impl@2.0.20, cargo:thiserror@1.0.69, cargo:thiserror@2.0.20, cargo:typed-path@0.12.3, cargo:typeid@1.0.3, cargo:unicode-ident@1.0.24, cargo:utf8-zero@0.8.1, cargo:wasm-encoder@0.248.0, cargo:wasmparser@0.248.0, cargo:wasmprinter@0.248.0, cargo:wit-parser@0.248.0, cargo:x11-dl@2.21.0, cargo:x11@2.21.0, cargo:zmij@1.0.23, cargo:zvariant_utils@4.2.0
+Used by: cargo:allocator-api2@0.2.21, cargo:ambient-authority@0.0.2, cargo:anyhow@1.0.104, cargo:async-channel@2.5.0, cargo:async-executor@1.14.0, cargo:async-io@2.6.0, cargo:async-lock@3.4.2, cargo:async-process@2.5.0, cargo:async-recursion@1.1.1, cargo:async-signal@0.2.14, cargo:async-task@4.7.1, cargo:async-trait@0.1.92, cargo:atomic-waker@1.1.2, cargo:blocking@1.6.2, cargo:camino@1.2.5, cargo:cap-primitives@4.0.3, cargo:cargo-platform@0.1.9, cargo:cargo_metadata@0.19.2, cargo:concurrent-queue@2.5.0, cargo:dary_heap@0.3.9, cargo:displaydoc@0.2.7, cargo:dtoa@1.0.11, cargo:dyn-clone@1.0.20, cargo:endi@1.1.1, cargo:erased-serde@0.4.10, cargo:event-listener-strategy@0.5.4, cargo:event-listener@5.4.2, cargo:fastrand@2.5.0, cargo:fs-set-times@0.20.3, cargo:futures-lite@2.6.1, cargo:io-extras@0.19.1, cargo:io-lifetimes@2.0.4, cargo:io-lifetimes@3.0.2, cargo:itoa@1.0.18, cargo:leb128fmt@0.1.0, cargo:linux-raw-sys@0.12.1, cargo:minimal-lexical@0.2.1, cargo:monostate-impl@0.1.18, cargo:monostate@0.1.18, cargo:once_cell@1.21.4, cargo:ordered-stream@0.2.0, cargo:parking@2.2.1, cargo:paste@1.0.15, cargo:pastey@0.2.3, cargo:pin-project-lite@0.2.17, cargo:piper@0.2.5, cargo:polling@3.11.0, cargo:portable-atomic@1.15.0, cargo:prettyplease@0.2.37, cargo:proc-macro-crate@1.3.1, cargo:proc-macro-crate@2.0.2, cargo:proc-macro-crate@3.5.0, cargo:proc-macro2@1.0.107, cargo:quote@1.0.47, cargo:rustc-hash@2.1.3, cargo:rustix-linux-procfs@0.1.1, cargo:rustix@1.1.4, cargo:rustversion@1.0.23, cargo:semver@1.0.28, cargo:serde-untagged@0.1.9, cargo:serde@1.0.229, cargo:serde_core@1.0.229, cargo:serde_derive@1.0.229, cargo:serde_derive_internals@0.29.1, cargo:serde_json@1.0.151, cargo:serde_repr@0.1.21, cargo:servo_arc@0.4.3, cargo:syn@1.0.109, cargo:syn@2.0.119, cargo:syn@3.0.3, cargo:syn@3.0.4, cargo:system-deps@6.2.2, cargo:thiserror-impl@1.0.69, cargo:thiserror-impl@2.0.20, cargo:thiserror@1.0.69, cargo:thiserror@2.0.20, cargo:typed-path@0.13.0, cargo:typeid@1.0.3, cargo:unicode-ident@1.0.24, cargo:utf8-zero@0.8.1, cargo:wasm-encoder@0.254.2, cargo:wasm-metadata@0.254.2, cargo:wasmparser@0.254.2, cargo:wasmprinter@0.254.2, cargo:wit-component@0.254.2, cargo:wit-parser@0.254.2, cargo:x11-dl@2.21.0, cargo:x11@2.21.0, cargo:zmij@1.0.23, cargo:zvariant_utils@4.2.0
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -571,7 +571,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-Used by: cargo:allocator-api2@0.2.21, cargo:anyhow@1.0.104, cargo:async-trait@0.1.92, cargo:dary_heap@0.3.9, cargo:dtoa@1.0.11, cargo:dyn-clone@1.0.20, cargo:erased-serde@0.4.10, cargo:itoa@1.0.18, cargo:libc@0.2.189, cargo:mach2@0.4.3, cargo:mach2@0.6.0, cargo:monostate-impl@0.1.18, cargo:monostate@0.1.18, cargo:osakit@0.3.1, cargo:paste@1.0.15, cargo:pastey@0.2.3, cargo:prettyplease@0.2.37, cargo:proc-macro2@1.0.107, cargo:quote@1.0.47, cargo:rustc-hash@2.1.3, cargo:rustversion@1.0.23, cargo:ryu@1.0.23, cargo:semver@1.0.28, cargo:serde-untagged@0.1.9, cargo:serde@1.0.229, cargo:serde_core@1.0.229, cargo:serde_derive@1.0.229, cargo:serde_derive_internals@0.29.1, cargo:serde_json@1.0.151, cargo:serde_repr@0.1.21, cargo:syn@2.0.119, cargo:syn@3.0.3, cargo:syn@3.0.4, cargo:thiserror-impl@1.0.69, cargo:thiserror-impl@2.0.20, cargo:thiserror@1.0.69, cargo:thiserror@2.0.20, cargo:typed-path@0.12.3, cargo:typeid@1.0.3, cargo:unicode-ident@1.0.24, cargo:utf8-zero@0.8.1
+Used by: cargo:allocator-api2@0.2.21, cargo:anyhow@1.0.104, cargo:async-trait@0.1.92, cargo:dary_heap@0.3.9, cargo:dtoa@1.0.11, cargo:dyn-clone@1.0.20, cargo:erased-serde@0.4.10, cargo:itoa@1.0.18, cargo:libc@0.2.189, cargo:mach2@0.6.0, cargo:monostate-impl@0.1.18, cargo:monostate@0.1.18, cargo:osakit@0.3.1, cargo:paste@1.0.15, cargo:pastey@0.2.3, cargo:prettyplease@0.2.37, cargo:proc-macro2@1.0.107, cargo:quote@1.0.47, cargo:rustc-hash@2.1.3, cargo:rustversion@1.0.23, cargo:ryu@1.0.23, cargo:semver@1.0.28, cargo:serde-untagged@0.1.9, cargo:serde@1.0.229, cargo:serde_core@1.0.229, cargo:serde_derive@1.0.229, cargo:serde_derive_internals@0.29.1, cargo:serde_json@1.0.151, cargo:serde_repr@0.1.21, cargo:syn@2.0.119, cargo:syn@3.0.3, cargo:syn@3.0.4, cargo:thiserror-impl@1.0.69, cargo:thiserror-impl@2.0.20, cargo:thiserror@1.0.69, cargo:thiserror@2.0.20, cargo:typed-path@0.13.0, cargo:typeid@1.0.3, cargo:unicode-ident@1.0.24, cargo:utf8-zero@0.8.1
 
                               Apache License
                         Version 2.0, January 2004
@@ -986,7 +986,7 @@ SOFTWARE.
 
 ================================================================================
 
-Used by: cargo:ambient-authority@0.0.2, cargo:cap-fs-ext@3.4.6, cargo:cap-net-ext@3.4.6, cargo:cap-primitives@3.4.6, cargo:cap-std@3.4.6, cargo:cap-time-ext@3.4.6, cargo:cranelift-bforest@0.132.3, cargo:cranelift-codegen-meta@0.132.3, cargo:cranelift-codegen-shared@0.132.3, cargo:cranelift-codegen@0.132.3, cargo:cranelift-control@0.132.3, cargo:cranelift-entity@0.132.3, cargo:cranelift-frontend@0.132.3, cargo:cranelift-native@0.132.3, cargo:fs-set-times@0.20.3, cargo:io-extras@0.18.4, cargo:io-lifetimes@2.0.4, cargo:linux-raw-sys@0.12.1, cargo:regalloc2@0.15.2, cargo:rustix-linux-procfs@0.1.1, cargo:rustix@1.1.4, cargo:target-lexicon@0.12.16, cargo:target-lexicon@0.13.5, cargo:wasm-encoder@0.248.0, cargo:wasmparser@0.248.0, cargo:wasmprinter@0.248.0, cargo:wasmtime-environ@45.0.3, cargo:wasmtime-internal-cranelift@45.0.3, cargo:wasmtime-internal-fiber@45.0.3, cargo:wasmtime-internal-unwinder@45.0.3, cargo:wasmtime-wasi@45.0.3, cargo:wasmtime@45.0.3, cargo:wiggle-generate@45.0.3, cargo:wiggle-macro@45.0.3, cargo:wiggle@45.0.3, cargo:winx@0.36.4, cargo:wit-parser@0.248.0
+Used by: cargo:ambient-authority@0.0.2, cargo:cap-primitives@4.0.3, cargo:cranelift-bforest@0.135.7, cargo:cranelift-codegen-meta@0.135.7, cargo:cranelift-codegen-shared@0.135.12, cargo:cranelift-codegen@0.135.7, cargo:cranelift-control@0.135.12, cargo:cranelift-entity@0.135.7, cargo:cranelift-frontend@0.135.7, cargo:cranelift-native@0.135.7, cargo:fs-set-times@0.20.3, cargo:io-extras@0.19.1, cargo:io-lifetimes@2.0.4, cargo:io-lifetimes@3.0.2, cargo:linux-raw-sys@0.12.1, cargo:regalloc2@0.15.2, cargo:rustix-linux-procfs@0.1.1, cargo:rustix@1.1.4, cargo:target-lexicon@0.12.16, cargo:target-lexicon@0.13.5, cargo:wasm-encoder@0.254.2, cargo:wasm-metadata@0.254.2, cargo:wasmparser@0.254.2, cargo:wasmprinter@0.254.2, cargo:wasmtime-environ@48.0.7, cargo:wasmtime-internal-cranelift@48.0.7, cargo:wasmtime-internal-fiber@48.0.7, cargo:wasmtime-internal-unwinder@48.0.7, cargo:wasmtime-wasi@48.0.7, cargo:wasmtime@48.0.7, cargo:wiggle-generate@48.0.7, cargo:wiggle-macro@48.0.7, cargo:wiggle@48.0.7, cargo:winx@0.36.4, cargo:wit-component@0.254.2, cargo:wit-parser@0.254.2
 
 
                                  Apache License
@@ -3026,75 +3026,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-Used by: cargo:cap-fs-ext@3.4.6
-
-Short version for non-lawyers:
-
-`cap-fs-ext` is triple-licensed under Apache 2.0 with the LLVM Exception,
-Apache 2.0, and MIT terms.
-
-
-Longer version:
-
-Copyrights in the `cap-fs-ext` project are retained by their contributors.
-No copyright assignment is required to contribute to the `cap-fs-ext`
-project.
-
-Some files include code derived from Rust's `libstd`; see the comments in
-the code for details.
-
-Except as otherwise noted (below and/or in individual files), `cap-fs-ext`
-is licensed under:
-
- - the Apache License, Version 2.0, with the LLVM Exception
-   <LICENSE-Apache-2.0_WITH_LLVM-exception> or
-   <http://llvm.org/foundation/relicensing/LICENSE.txt>
- - the Apache License, Version 2.0
-   <LICENSE-APACHE> or
-   <http://www.apache.org/licenses/LICENSE-2.0>,
- - or the MIT license
-   <LICENSE-MIT> or
-   <http://opensource.org/licenses/MIT>,
-
-at your option.
-
-================================================================================
-
-Used by: cargo:cap-net-ext@3.4.6
-
-Short version for non-lawyers:
-
-`cap-net-ext` is triple-licensed under Apache 2.0 with the LLVM Exception,
-Apache 2.0, and MIT terms.
-
-
-Longer version:
-
-Copyrights in the `cap-net-ext` project are retained by their contributors.
-No copyright assignment is required to contribute to the `cap-net-ext`
-project.
-
-Some files include code derived from Rust's `libstd`; see the comments in
-the code for details.
-
-Except as otherwise noted (below and/or in individual files), `cap-net-ext`
-is licensed under:
-
- - the Apache License, Version 2.0, with the LLVM Exception
-   <LICENSE-Apache-2.0_WITH_LLVM-exception> or
-   <http://llvm.org/foundation/relicensing/LICENSE.txt>
- - the Apache License, Version 2.0
-   <LICENSE-APACHE> or
-   <http://www.apache.org/licenses/LICENSE-2.0>,
- - or the MIT license
-   <LICENSE-MIT> or
-   <http://opensource.org/licenses/MIT>,
-
-at your option.
-
-================================================================================
-
-Used by: cargo:cap-primitives@3.4.6
+Used by: cargo:cap-primitives@4.0.3
 
 Short version for non-lawyers:
 
@@ -3112,74 +3044,6 @@ Some files include code derived from Rust's `libstd`; see the comments in
 the code for details.
 
 Except as otherwise noted (below and/or in individual files), `cap-primitives`
-is licensed under:
-
- - the Apache License, Version 2.0, with the LLVM Exception
-   <LICENSE-Apache-2.0_WITH_LLVM-exception> or
-   <http://llvm.org/foundation/relicensing/LICENSE.txt>
- - the Apache License, Version 2.0
-   <LICENSE-APACHE> or
-   <http://www.apache.org/licenses/LICENSE-2.0>,
- - or the MIT license
-   <LICENSE-MIT> or
-   <http://opensource.org/licenses/MIT>,
-
-at your option.
-
-================================================================================
-
-Used by: cargo:cap-std@3.4.6
-
-Short version for non-lawyers:
-
-`cap-std` is triple-licensed under Apache 2.0 with the LLVM Exception,
-Apache 2.0, and MIT terms.
-
-
-Longer version:
-
-Copyrights in the `cap-std` project are retained by their contributors.
-No copyright assignment is required to contribute to the `cap-std`
-project.
-
-Some files include code derived from Rust's `libstd`; see the comments in
-the code for details.
-
-Except as otherwise noted (below and/or in individual files), `cap-std`
-is licensed under:
-
- - the Apache License, Version 2.0, with the LLVM Exception
-   <LICENSE-Apache-2.0_WITH_LLVM-exception> or
-   <http://llvm.org/foundation/relicensing/LICENSE.txt>
- - the Apache License, Version 2.0
-   <LICENSE-APACHE> or
-   <http://www.apache.org/licenses/LICENSE-2.0>,
- - or the MIT license
-   <LICENSE-MIT> or
-   <http://opensource.org/licenses/MIT>,
-
-at your option.
-
-================================================================================
-
-Used by: cargo:cap-time-ext@3.4.6
-
-Short version for non-lawyers:
-
-`cap-time-ext` is triple-licensed under Apache 2.0 with the LLVM Exception,
-Apache 2.0, and MIT terms.
-
-
-Longer version:
-
-Copyrights in the `cap-time-ext` project are retained by their contributors.
-No copyright assignment is required to contribute to the `cap-time-ext`
-project.
-
-Some files include code derived from Rust's `libstd`; see the comments in
-the code for details.
-
-Except as otherwise noted (below and/or in individual files), `cap-time-ext`
 is licensed under:
 
  - the Apache License, Version 2.0, with the LLVM Exception
@@ -3752,6 +3616,20 @@ SOFTWARE.
 
 ================================================================================
 
+Used by: cargo:cfg_aliases@0.2.2
+
+MIT License
+
+Copyright (c) 2020 Katharos Technology
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+================================================================================
+
 Used by: cargo:cfg-expr@0.15.8
 
 Copyright (c) 2019 Embark Studios
@@ -3782,7 +3660,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-Used by: cargo:chacha20@0.10.1, cargo:chacha20@0.10.2
+Used by: cargo:chacha20@0.10.1, cargo:chacha20@0.10.2, cargo:zeroize_derive@1.5.0
 
 Copyright (c) 2019-2026 The RustCrypto Project Developers
 
@@ -4116,7 +3994,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-Used by: cargo:clang-sys@1.9.1, cargo:embed_plist@1.2.2, cargo:encode_unicode@1.0.0, cargo:encoding_rs@0.8.35, cargo:hf-hub@0.5.0, cargo:ort-sys@2.0.0-rc.13, cargo:ort@2.0.0-rc.13, cargo:static_assertions@1.1.0, cargo:tinyvec@1.12.0, cargo:ureq-proto@0.6.1, cargo:utf8_iter@1.0.4, cargo:zeroize@1.9.0
+Used by: cargo:clang-sys@1.9.1, cargo:embed_plist@1.2.2, cargo:encode_unicode@1.0.0, cargo:encoding_rs@0.8.35, cargo:hf-hub@0.5.0, cargo:ort-sys@2.0.0-rc.13, cargo:ort@2.0.0-rc.13, cargo:static_assertions@1.1.0, cargo:tinyvec@1.12.0, cargo:ureq-proto@0.6.1, cargo:utf8_iter@1.0.4, cargo:zeroize@1.9.0, cargo:zeroize_derive@1.5.0
 
 
                                  Apache License
@@ -4665,7 +4543,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-Used by: cargo:cookie@0.18.2
+Used by: cargo:cookie@0.18.4
 
                               Apache License
                         Version 2.0, January 2004
@@ -4872,7 +4750,7 @@ limitations under the License.
 
 ================================================================================
 
-Used by: cargo:cookie@0.18.2
+Used by: cargo:cookie@0.18.4
 
 Copyright (c) 2017 Sergio Benitez
 Copyright (c) 2014 Alex Crichton
@@ -5209,33 +5087,10 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-Used by: cargo:cranelift-assembler-x64-meta@0.132.3
+Used by: cargo:cranelift-assembler-x64-meta@0.135.12
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/cranelift-assembler-x64-meta/0.132.3
-
----- LLVM Exceptions to the Apache 2.0 License ----
-
-   As an exception, if, as a result of your compiling your source code, portions
-   of this Software are embedded into an Object form of such source code, you
-   may redistribute such embedded portions in such Object form without complying
-   with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
-
-   In addition, if you combine or link compiled forms of this Software with
-   software that is licensed under the GPLv2 ("Combined Software") and if a
-   court of competent jurisdiction determines that the patent provision (Section
-   3), the indemnity provision (Section 9) or other Section of the License
-   conflicts with the conditions of the GPLv2, you may retroactively and
-   prospectively choose to deem waived or otherwise exclude such Section(s) of
-   the License, but only in their entirety and only with respect to the Combined
-   Software.
-
-================================================================================
-
-Used by: cargo:cranelift-assembler-x64-meta@0.132.3
-
-Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/cranelift-assembler-x64-meta/0.132.3
+Authoritative package source: https://crates.io/crates/cranelift-assembler-x64-meta/0.135.12
 
 Apache License
 Version 2.0, January 2004
@@ -5313,10 +5168,33 @@ limitations under the License.
 
 ================================================================================
 
-Used by: cargo:cranelift-assembler-x64@0.132.3
+Used by: cargo:cranelift-assembler-x64-meta@0.135.12
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/cranelift-assembler-x64/0.132.3
+Authoritative package source: https://crates.io/crates/cranelift-assembler-x64-meta/0.135.12
+
+---- LLVM Exceptions to the Apache 2.0 License ----
+
+   As an exception, if, as a result of your compiling your source code, portions
+   of this Software are embedded into an Object form of such source code, you
+   may redistribute such embedded portions in such Object form without complying
+   with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+   In addition, if you combine or link compiled forms of this Software with
+   software that is licensed under the GPLv2 ("Combined Software") and if a
+   court of competent jurisdiction determines that the patent provision (Section
+   3), the indemnity provision (Section 9) or other Section of the License
+   conflicts with the conditions of the GPLv2, you may retroactively and
+   prospectively choose to deem waived or otherwise exclude such Section(s) of
+   the License, but only in their entirety and only with respect to the Combined
+   Software.
+
+================================================================================
+
+Used by: cargo:cranelift-assembler-x64@0.135.12
+
+Declared licence: Apache-2.0 WITH LLVM-exception
+Authoritative package source: https://crates.io/crates/cranelift-assembler-x64/0.135.12
 
 Apache License
 Version 2.0, January 2004
@@ -5394,10 +5272,10 @@ limitations under the License.
 
 ================================================================================
 
-Used by: cargo:cranelift-assembler-x64@0.132.3
+Used by: cargo:cranelift-assembler-x64@0.135.12
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/cranelift-assembler-x64/0.132.3
+Authoritative package source: https://crates.io/crates/cranelift-assembler-x64/0.135.12
 
 ---- LLVM Exceptions to the Apache 2.0 License ----
 
@@ -5417,10 +5295,10 @@ Authoritative package source: https://crates.io/crates/cranelift-assembler-x64/0
 
 ================================================================================
 
-Used by: cargo:cranelift-bitset@0.132.3
+Used by: cargo:cranelift-bitset@0.135.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/cranelift-bitset/0.132.3
+Authoritative package source: https://crates.io/crates/cranelift-bitset/0.135.7
 
 Apache License
 Version 2.0, January 2004
@@ -5498,10 +5376,10 @@ limitations under the License.
 
 ================================================================================
 
-Used by: cargo:cranelift-bitset@0.132.3
+Used by: cargo:cranelift-bitset@0.135.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/cranelift-bitset/0.132.3
+Authoritative package source: https://crates.io/crates/cranelift-bitset/0.135.7
 
 ---- LLVM Exceptions to the Apache 2.0 License ----
 
@@ -5521,33 +5399,10 @@ Authoritative package source: https://crates.io/crates/cranelift-bitset/0.132.3
 
 ================================================================================
 
-Used by: cargo:cranelift-isle@0.132.3
+Used by: cargo:cranelift-isle@0.135.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/cranelift-isle/0.132.3
-
----- LLVM Exceptions to the Apache 2.0 License ----
-
-   As an exception, if, as a result of your compiling your source code, portions
-   of this Software are embedded into an Object form of such source code, you
-   may redistribute such embedded portions in such Object form without complying
-   with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
-
-   In addition, if you combine or link compiled forms of this Software with
-   software that is licensed under the GPLv2 ("Combined Software") and if a
-   court of competent jurisdiction determines that the patent provision (Section
-   3), the indemnity provision (Section 9) or other Section of the License
-   conflicts with the conditions of the GPLv2, you may retroactively and
-   prospectively choose to deem waived or otherwise exclude such Section(s) of
-   the License, but only in their entirety and only with respect to the Combined
-   Software.
-
-================================================================================
-
-Used by: cargo:cranelift-isle@0.132.3
-
-Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/cranelift-isle/0.132.3
+Authoritative package source: https://crates.io/crates/cranelift-isle/0.135.7
 
 Apache License
 Version 2.0, January 2004
@@ -5625,10 +5480,56 @@ limitations under the License.
 
 ================================================================================
 
-Used by: cargo:cranelift-srcgen@0.132.3
+Used by: cargo:cranelift-isle@0.135.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/cranelift-srcgen/0.132.3
+Authoritative package source: https://crates.io/crates/cranelift-isle/0.135.7
+
+---- LLVM Exceptions to the Apache 2.0 License ----
+
+   As an exception, if, as a result of your compiling your source code, portions
+   of this Software are embedded into an Object form of such source code, you
+   may redistribute such embedded portions in such Object form without complying
+   with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+   In addition, if you combine or link compiled forms of this Software with
+   software that is licensed under the GPLv2 ("Combined Software") and if a
+   court of competent jurisdiction determines that the patent provision (Section
+   3), the indemnity provision (Section 9) or other Section of the License
+   conflicts with the conditions of the GPLv2, you may retroactively and
+   prospectively choose to deem waived or otherwise exclude such Section(s) of
+   the License, but only in their entirety and only with respect to the Combined
+   Software.
+
+================================================================================
+
+Used by: cargo:cranelift-srcgen@0.135.12
+
+Declared licence: Apache-2.0 WITH LLVM-exception
+Authoritative package source: https://crates.io/crates/cranelift-srcgen/0.135.12
+
+---- LLVM Exceptions to the Apache 2.0 License ----
+
+   As an exception, if, as a result of your compiling your source code, portions
+   of this Software are embedded into an Object form of such source code, you
+   may redistribute such embedded portions in such Object form without complying
+   with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+   In addition, if you combine or link compiled forms of this Software with
+   software that is licensed under the GPLv2 ("Combined Software") and if a
+   court of competent jurisdiction determines that the patent provision (Section
+   3), the indemnity provision (Section 9) or other Section of the License
+   conflicts with the conditions of the GPLv2, you may retroactively and
+   prospectively choose to deem waived or otherwise exclude such Section(s) of
+   the License, but only in their entirety and only with respect to the Combined
+   Software.
+
+================================================================================
+
+Used by: cargo:cranelift-srcgen@0.135.12
+
+Declared licence: Apache-2.0 WITH LLVM-exception
+Authoritative package source: https://crates.io/crates/cranelift-srcgen/0.135.12
 
 Apache License
 Version 2.0, January 2004
@@ -5703,29 +5604,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
-================================================================================
-
-Used by: cargo:cranelift-srcgen@0.132.3
-
-Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/cranelift-srcgen/0.132.3
-
----- LLVM Exceptions to the Apache 2.0 License ----
-
-   As an exception, if, as a result of your compiling your source code, portions
-   of this Software are embedded into an Object form of such source code, you
-   may redistribute such embedded portions in such Object form without complying
-   with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
-
-   In addition, if you combine or link compiled forms of this Software with
-   software that is licensed under the GPLv2 ("Combined Software") and if a
-   court of competent jurisdiction determines that the patent provision (Section
-   3), the indemnity provision (Section 9) or other Section of the License
-   conflicts with the conditions of the GPLv2, you may retroactively and
-   prospectively choose to deem waived or otherwise exclude such Section(s) of
-   the License, but only in their entirety and only with respect to the Combined
-   Software.
 
 ================================================================================
 
@@ -9762,7 +9640,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-Used by: cargo:gimli@0.33.0, cargo:heck@0.4.1, cargo:heck@0.5.0, cargo:leb128@0.2.7, cargo:unicode-bidi@0.3.18, cargo:unicode-normalization-alignments@0.1.12, cargo:unicode-normalization@0.1.25, cargo:unicode-properties@0.1.4, cargo:unicode-segmentation@1.13.3, cargo:unicode-width@0.2.2, cargo:unicode-xid@0.2.6
+Used by: cargo:gimli@0.33.0, cargo:heck@0.4.1, cargo:heck@0.5.0, cargo:leb128@0.2.7, cargo:unicode-bidi@0.3.18, cargo:unicode-normalization-alignments@0.1.12, cargo:unicode-normalization@0.1.25, cargo:unicode-properties@0.1.4, cargo:unicode-segmentation@1.13.3, cargo:unicode-width@0.2.2
 
 Copyright (c) 2015 The Rust Project Developers
 
@@ -10279,7 +10157,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-Used by: cargo:hyper-rustls@0.27.9, cargo:rustls-native-certs@0.8.4, cargo:rustls@0.23.43
+Used by: cargo:hyper-rustls@0.27.9, cargo:rustls-native-certs@0.8.4, cargo:rustls@0.23.47
 
 Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
 
@@ -10309,7 +10187,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-Used by: cargo:hyper-rustls@0.27.9, cargo:rustls-native-certs@0.8.4, cargo:rustls@0.23.43
+Used by: cargo:hyper-rustls@0.27.9, cargo:rustls-native-certs@0.8.4, cargo:rustls@0.23.47
 
 ISC License (ISC)
 Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>
@@ -10892,7 +10770,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-Used by: cargo:io-extras@0.18.4
+Used by: cargo:io-extras@0.19.1
 
 Short version for non-lawyers:
 
@@ -10926,7 +10804,7 @@ at your option.
 
 ================================================================================
 
-Used by: cargo:io-lifetimes@2.0.4
+Used by: cargo:io-lifetimes@2.0.4, cargo:io-lifetimes@3.0.2
 
 Short version for non-lawyers:
 
@@ -11967,7 +11845,7 @@ SOFTWARE.
 
 ================================================================================
 
-Used by: cargo:mach2@0.4.3, cargo:mach2@0.6.0
+Used by: cargo:mach2@0.6.0
 
 Copyright (c) 2019 Nick Fitzgerald, 2021 Yuki Okushi
 All rights reserved.
@@ -11995,7 +11873,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-Used by: cargo:mach2@0.4.3, cargo:mach2@0.6.0
+Used by: cargo:mach2@0.6.0
 
 Copyright (c) 2019 Nick Fitzgerald, 2021 Yuki Okushi
 
@@ -13231,6 +13109,32 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+================================================================================
+
+Used by: cargo:nix@0.32.0
+
+The MIT License (MIT)
+
+Copyright (c) 2015 Carl Lerche + nix-rust Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 ================================================================================
 
@@ -16079,33 +15983,10 @@ limitations under the License.
 
 ================================================================================
 
-Used by: cargo:pulley-interpreter@45.0.3
+Used by: cargo:pulley-interpreter@48.0.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/pulley-interpreter/45.0.3
-
----- LLVM Exceptions to the Apache 2.0 License ----
-
-   As an exception, if, as a result of your compiling your source code, portions
-   of this Software are embedded into an Object form of such source code, you
-   may redistribute such embedded portions in such Object form without complying
-   with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
-
-   In addition, if you combine or link compiled forms of this Software with
-   software that is licensed under the GPLv2 ("Combined Software") and if a
-   court of competent jurisdiction determines that the patent provision (Section
-   3), the indemnity provision (Section 9) or other Section of the License
-   conflicts with the conditions of the GPLv2, you may retroactively and
-   prospectively choose to deem waived or otherwise exclude such Section(s) of
-   the License, but only in their entirety and only with respect to the Combined
-   Software.
-
-================================================================================
-
-Used by: cargo:pulley-interpreter@45.0.3
-
-Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/pulley-interpreter/45.0.3
+Authoritative package source: https://crates.io/crates/pulley-interpreter/48.0.7
 
 Apache License
 Version 2.0, January 2004
@@ -16183,10 +16064,56 @@ limitations under the License.
 
 ================================================================================
 
-Used by: cargo:pulley-macros@45.0.3
+Used by: cargo:pulley-interpreter@48.0.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/pulley-macros/45.0.3
+Authoritative package source: https://crates.io/crates/pulley-interpreter/48.0.7
+
+---- LLVM Exceptions to the Apache 2.0 License ----
+
+   As an exception, if, as a result of your compiling your source code, portions
+   of this Software are embedded into an Object form of such source code, you
+   may redistribute such embedded portions in such Object form without complying
+   with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+   In addition, if you combine or link compiled forms of this Software with
+   software that is licensed under the GPLv2 ("Combined Software") and if a
+   court of competent jurisdiction determines that the patent provision (Section
+   3), the indemnity provision (Section 9) or other Section of the License
+   conflicts with the conditions of the GPLv2, you may retroactively and
+   prospectively choose to deem waived or otherwise exclude such Section(s) of
+   the License, but only in their entirety and only with respect to the Combined
+   Software.
+
+================================================================================
+
+Used by: cargo:pulley-macros@48.0.7
+
+Declared licence: Apache-2.0 WITH LLVM-exception
+Authoritative package source: https://crates.io/crates/pulley-macros/48.0.7
+
+---- LLVM Exceptions to the Apache 2.0 License ----
+
+   As an exception, if, as a result of your compiling your source code, portions
+   of this Software are embedded into an Object form of such source code, you
+   may redistribute such embedded portions in such Object form without complying
+   with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+   In addition, if you combine or link compiled forms of this Software with
+   software that is licensed under the GPLv2 ("Combined Software") and if a
+   court of competent jurisdiction determines that the patent provision (Section
+   3), the indemnity provision (Section 9) or other Section of the License
+   conflicts with the conditions of the GPLv2, you may retroactively and
+   prospectively choose to deem waived or otherwise exclude such Section(s) of
+   the License, but only in their entirety and only with respect to the Combined
+   Software.
+
+================================================================================
+
+Used by: cargo:pulley-macros@48.0.7
+
+Declared licence: Apache-2.0 WITH LLVM-exception
+Authoritative package source: https://crates.io/crates/pulley-macros/48.0.7
 
 Apache License
 Version 2.0, January 2004
@@ -16261,29 +16188,6 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
-
-================================================================================
-
-Used by: cargo:pulley-macros@45.0.3
-
-Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/pulley-macros/45.0.3
-
----- LLVM Exceptions to the Apache 2.0 License ----
-
-   As an exception, if, as a result of your compiling your source code, portions
-   of this Software are embedded into an Object form of such source code, you
-   may redistribute such embedded portions in such Object form without complying
-   with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
-
-   In addition, if you combine or link compiled forms of this Software with
-   software that is licensed under the GPLv2 ("Combined Software") and if a
-   court of competent jurisdiction determines that the patent provision (Section
-   3), the indemnity provision (Section 9) or other Section of the License
-   conflicts with the conditions of the GPLv2, you may retroactively and
-   prospectively choose to deem waived or otherwise exclude such Section(s) of
-   the License, but only in their entirety and only with respect to the Combined
-   Software.
 
 ================================================================================
 
@@ -21564,7 +21468,7 @@ authorization of the copyright holder.
 
 ================================================================================
 
-Used by: cargo:unicode-normalization-alignments@0.1.12, cargo:unicode-normalization@0.1.25, cargo:unicode-properties@0.1.4, cargo:unicode-segmentation@1.13.3, cargo:unicode-width@0.2.2, cargo:unicode-xid@0.2.6
+Used by: cargo:unicode-normalization-alignments@0.1.12, cargo:unicode-normalization@0.1.25, cargo:unicode-properties@0.1.4, cargo:unicode-segmentation@1.13.3, cargo:unicode-width@0.2.2
 
 Licensed under the Apache License, Version 2.0
 <LICENSE-APACHE or
@@ -21864,10 +21768,10 @@ THE SOFTWARE.
 
 ================================================================================
 
-Used by: cargo:wasmtime-internal-component-macro@45.0.3
+Used by: cargo:wasmtime-internal-component-macro@48.0.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/wasmtime-internal-component-macro/45.0.3
+Authoritative package source: https://crates.io/crates/wasmtime-internal-component-macro/48.0.7
 
 ---- LLVM Exceptions to the Apache 2.0 License ----
 
@@ -21887,10 +21791,10 @@ Authoritative package source: https://crates.io/crates/wasmtime-internal-compone
 
 ================================================================================
 
-Used by: cargo:wasmtime-internal-component-macro@45.0.3
+Used by: cargo:wasmtime-internal-component-macro@48.0.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/wasmtime-internal-component-macro/45.0.3
+Authoritative package source: https://crates.io/crates/wasmtime-internal-component-macro/48.0.7
 
 Apache License
 Version 2.0, January 2004
@@ -21968,10 +21872,33 @@ limitations under the License.
 
 ================================================================================
 
-Used by: cargo:wasmtime-internal-component-util@45.0.3
+Used by: cargo:wasmtime-internal-component-util@48.0.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/wasmtime-internal-component-util/45.0.3
+Authoritative package source: https://crates.io/crates/wasmtime-internal-component-util/48.0.7
+
+---- LLVM Exceptions to the Apache 2.0 License ----
+
+   As an exception, if, as a result of your compiling your source code, portions
+   of this Software are embedded into an Object form of such source code, you
+   may redistribute such embedded portions in such Object form without complying
+   with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+   In addition, if you combine or link compiled forms of this Software with
+   software that is licensed under the GPLv2 ("Combined Software") and if a
+   court of competent jurisdiction determines that the patent provision (Section
+   3), the indemnity provision (Section 9) or other Section of the License
+   conflicts with the conditions of the GPLv2, you may retroactively and
+   prospectively choose to deem waived or otherwise exclude such Section(s) of
+   the License, but only in their entirety and only with respect to the Combined
+   Software.
+
+================================================================================
+
+Used by: cargo:wasmtime-internal-component-util@48.0.7
+
+Declared licence: Apache-2.0 WITH LLVM-exception
+Authoritative package source: https://crates.io/crates/wasmtime-internal-component-util/48.0.7
 
 Apache License
 Version 2.0, January 2004
@@ -22049,10 +21976,10 @@ limitations under the License.
 
 ================================================================================
 
-Used by: cargo:wasmtime-internal-component-util@45.0.3
+Used by: cargo:wasmtime-internal-core@48.0.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/wasmtime-internal-component-util/45.0.3
+Authoritative package source: https://crates.io/crates/wasmtime-internal-core/48.0.7
 
 ---- LLVM Exceptions to the Apache 2.0 License ----
 
@@ -22072,10 +21999,10 @@ Authoritative package source: https://crates.io/crates/wasmtime-internal-compone
 
 ================================================================================
 
-Used by: cargo:wasmtime-internal-core@45.0.3
+Used by: cargo:wasmtime-internal-core@48.0.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/wasmtime-internal-core/45.0.3
+Authoritative package source: https://crates.io/crates/wasmtime-internal-core/48.0.7
 
 Apache License
 Version 2.0, January 2004
@@ -22153,10 +22080,10 @@ limitations under the License.
 
 ================================================================================
 
-Used by: cargo:wasmtime-internal-core@45.0.3
+Used by: cargo:wasmtime-internal-jit-icache-coherence@48.0.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/wasmtime-internal-core/45.0.3
+Authoritative package source: https://crates.io/crates/wasmtime-internal-jit-icache-coherence/48.0.7
 
 ---- LLVM Exceptions to the Apache 2.0 License ----
 
@@ -22176,10 +22103,10 @@ Authoritative package source: https://crates.io/crates/wasmtime-internal-core/45
 
 ================================================================================
 
-Used by: cargo:wasmtime-internal-jit-icache-coherence@45.0.3
+Used by: cargo:wasmtime-internal-jit-icache-coherence@48.0.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/wasmtime-internal-jit-icache-coherence/45.0.3
+Authoritative package source: https://crates.io/crates/wasmtime-internal-jit-icache-coherence/48.0.7
 
 Apache License
 Version 2.0, January 2004
@@ -22257,33 +22184,10 @@ limitations under the License.
 
 ================================================================================
 
-Used by: cargo:wasmtime-internal-jit-icache-coherence@45.0.3
+Used by: cargo:wasmtime-internal-versioned-export-macros@48.0.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/wasmtime-internal-jit-icache-coherence/45.0.3
-
----- LLVM Exceptions to the Apache 2.0 License ----
-
-   As an exception, if, as a result of your compiling your source code, portions
-   of this Software are embedded into an Object form of such source code, you
-   may redistribute such embedded portions in such Object form without complying
-   with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
-
-   In addition, if you combine or link compiled forms of this Software with
-   software that is licensed under the GPLv2 ("Combined Software") and if a
-   court of competent jurisdiction determines that the patent provision (Section
-   3), the indemnity provision (Section 9) or other Section of the License
-   conflicts with the conditions of the GPLv2, you may retroactively and
-   prospectively choose to deem waived or otherwise exclude such Section(s) of
-   the License, but only in their entirety and only with respect to the Combined
-   Software.
-
-================================================================================
-
-Used by: cargo:wasmtime-internal-versioned-export-macros@45.0.3
-
-Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/wasmtime-internal-versioned-export-macros/45.0.3
+Authoritative package source: https://crates.io/crates/wasmtime-internal-versioned-export-macros/48.0.7
 
 Apache License
 Version 2.0, January 2004
@@ -22361,10 +22265,10 @@ limitations under the License.
 
 ================================================================================
 
-Used by: cargo:wasmtime-internal-versioned-export-macros@45.0.3
+Used by: cargo:wasmtime-internal-versioned-export-macros@48.0.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/wasmtime-internal-versioned-export-macros/45.0.3
+Authoritative package source: https://crates.io/crates/wasmtime-internal-versioned-export-macros/48.0.7
 
 ---- LLVM Exceptions to the Apache 2.0 License ----
 
@@ -22384,10 +22288,10 @@ Authoritative package source: https://crates.io/crates/wasmtime-internal-version
 
 ================================================================================
 
-Used by: cargo:wasmtime-internal-wit-bindgen@45.0.3
+Used by: cargo:wasmtime-internal-wit-bindgen@48.0.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/wasmtime-internal-wit-bindgen/45.0.3
+Authoritative package source: https://crates.io/crates/wasmtime-internal-wit-bindgen/48.0.7
 
 ---- LLVM Exceptions to the Apache 2.0 License ----
 
@@ -22407,10 +22311,10 @@ Authoritative package source: https://crates.io/crates/wasmtime-internal-wit-bin
 
 ================================================================================
 
-Used by: cargo:wasmtime-internal-wit-bindgen@45.0.3
+Used by: cargo:wasmtime-internal-wit-bindgen@48.0.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/wasmtime-internal-wit-bindgen/45.0.3
+Authoritative package source: https://crates.io/crates/wasmtime-internal-wit-bindgen/48.0.7
 
 Apache License
 Version 2.0, January 2004
@@ -22488,10 +22392,10 @@ limitations under the License.
 
 ================================================================================
 
-Used by: cargo:wasmtime-wasi-io@45.0.3
+Used by: cargo:wasmtime-wasi-io@48.0.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/wasmtime-wasi-io/45.0.3
+Authoritative package source: https://crates.io/crates/wasmtime-wasi-io/48.0.7
 
 ---- LLVM Exceptions to the Apache 2.0 License ----
 
@@ -22511,10 +22415,10 @@ Authoritative package source: https://crates.io/crates/wasmtime-wasi-io/45.0.3
 
 ================================================================================
 
-Used by: cargo:wasmtime-wasi-io@45.0.3
+Used by: cargo:wasmtime-wasi-io@48.0.7
 
 Declared licence: Apache-2.0 WITH LLVM-exception
-Authoritative package source: https://crates.io/crates/wasmtime-wasi-io/45.0.3
+Authoritative package source: https://crates.io/crates/wasmtime-wasi-io/48.0.7
 
 Apache License
 Version 2.0, January 2004
@@ -23667,36 +23571,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-Used by: cargo:zip@4.6.1
-
-The MIT License (MIT)
-
-Copyright (c) 2014 Mathijs van de Nes
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-Some files in the "tests/data" subdirectory of this repository are under other
-licences; see files named LICENSE.*.txt for details.
-
-================================================================================
-
-Used by: cargo:zip@8.6.0
+Used by: cargo:zip@9.10.1
 
 The MIT License (MIT)
 
@@ -24737,265 +24612,6 @@ THE SOFTWARE.
 
 ================================================================================
 
-Used by: npm:argparse@3.0.0
-
-A. HISTORY OF THE SOFTWARE
-==========================
-
-Python was created in the early 1990s by Guido van Rossum at Stichting
-Mathematisch Centrum (CWI, see http://www.cwi.nl) in the Netherlands
-as a successor of a language called ABC.  Guido remains Python's
-principal author, although it includes many contributions from others.
-
-In 1995, Guido continued his work on Python at the Corporation for
-National Research Initiatives (CNRI, see http://www.cnri.reston.va.us)
-in Reston, Virginia where he released several versions of the
-software.
-
-In May 2000, Guido and the Python core development team moved to
-BeOpen.com to form the BeOpen PythonLabs team.  In October of the same
-year, the PythonLabs team moved to Digital Creations, which became
-Zope Corporation.  In 2001, the Python Software Foundation (PSF, see
-https://www.python.org/psf/) was formed, a non-profit organization
-created specifically to own Python-related Intellectual Property.
-Zope Corporation was a sponsoring member of the PSF.
-
-All Python releases are Open Source (see http://www.opensource.org for
-the Open Source Definition).  Historically, most, but not all, Python
-releases have also been GPL-compatible; the table below summarizes
-the various releases.
-
-    Release         Derived     Year        Owner       GPL-
-                    from                                compatible? (1)
-
-    0.9.0 thru 1.2              1991-1995   CWI         yes
-    1.3 thru 1.5.2  1.2         1995-1999   CNRI        yes
-    1.6             1.5.2       2000        CNRI        no
-    2.0             1.6         2000        BeOpen.com  no
-    1.6.1           1.6         2001        CNRI        yes (2)
-    2.1             2.0+1.6.1   2001        PSF         no
-    2.0.1           2.0+1.6.1   2001        PSF         yes
-    2.1.1           2.1+2.0.1   2001        PSF         yes
-    2.1.2           2.1.1       2002        PSF         yes
-    2.1.3           2.1.2       2002        PSF         yes
-    2.2 and above   2.1.1       2001-now    PSF         yes
-
-Footnotes:
-
-(1) GPL-compatible doesn't mean that we're distributing Python under
-    the GPL.  All Python licenses, unlike the GPL, let you distribute
-    a modified version without making your changes open source.  The
-    GPL-compatible licenses make it possible to combine Python with
-    other software that is released under the GPL; the others don't.
-
-(2) According to Richard Stallman, 1.6.1 is not GPL-compatible,
-    because its license has a choice of law clause.  According to
-    CNRI, however, Stallman's lawyer has told CNRI's lawyer that 1.6.1
-    is "not incompatible" with the GPL.
-
-Thanks to the many outside volunteers who have worked under Guido's
-direction to make these releases possible.
-
-
-B. TERMS AND CONDITIONS FOR ACCESSING OR OTHERWISE USING PYTHON
-===============================================================
-
-PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2
---------------------------------------------
-
-1. This LICENSE AGREEMENT is between the Python Software Foundation
-("PSF"), and the Individual or Organization ("Licensee") accessing and
-otherwise using this software ("Python") in source or binary form and
-its associated documentation.
-
-2. Subject to the terms and conditions of this License Agreement, PSF hereby
-grants Licensee a nonexclusive, royalty-free, world-wide license to reproduce,
-analyze, test, perform and/or display publicly, prepare derivative works,
-distribute, and otherwise use Python alone or in any derivative version,
-provided, however, that PSF's License Agreement and PSF's notice of copyright,
-i.e., "Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010,
-2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020 Python Software Foundation;
-All Rights Reserved" are retained in Python alone or in any derivative version
-prepared by Licensee.
-
-3. In the event Licensee prepares a derivative work that is based on
-or incorporates Python or any part thereof, and wants to make
-the derivative work available to others as provided herein, then
-Licensee hereby agrees to include in any such work a brief summary of
-the changes made to Python.
-
-4. PSF is making Python available to Licensee on an "AS IS"
-basis.  PSF MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR
-IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, PSF MAKES NO AND
-DISCLAIMS ANY REPRESENTATION OR WARRANTY OF MERCHANTABILITY OR FITNESS
-FOR ANY PARTICULAR PURPOSE OR THAT THE USE OF PYTHON WILL NOT
-INFRINGE ANY THIRD PARTY RIGHTS.
-
-5. PSF SHALL NOT BE LIABLE TO LICENSEE OR ANY OTHER USERS OF PYTHON
-FOR ANY INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES OR LOSS AS
-A RESULT OF MODIFYING, DISTRIBUTING, OR OTHERWISE USING PYTHON,
-OR ANY DERIVATIVE THEREOF, EVEN IF ADVISED OF THE POSSIBILITY THEREOF.
-
-6. This License Agreement will automatically terminate upon a material
-breach of its terms and conditions.
-
-7. Nothing in this License Agreement shall be deemed to create any
-relationship of agency, partnership, or joint venture between PSF and
-Licensee.  This License Agreement does not grant permission to use PSF
-trademarks or trade name in a trademark sense to endorse or promote
-products or services of Licensee, or any third party.
-
-8. By copying, installing or otherwise using Python, Licensee
-agrees to be bound by the terms and conditions of this License
-Agreement.
-
-
-BEOPEN.COM LICENSE AGREEMENT FOR PYTHON 2.0
--------------------------------------------
-
-BEOPEN PYTHON OPEN SOURCE LICENSE AGREEMENT VERSION 1
-
-1. This LICENSE AGREEMENT is between BeOpen.com ("BeOpen"), having an
-office at 160 Saratoga Avenue, Santa Clara, CA 95051, and the
-Individual or Organization ("Licensee") accessing and otherwise using
-this software in source or binary form and its associated
-documentation ("the Software").
-
-2. Subject to the terms and conditions of this BeOpen Python License
-Agreement, BeOpen hereby grants Licensee a non-exclusive,
-royalty-free, world-wide license to reproduce, analyze, test, perform
-and/or display publicly, prepare derivative works, distribute, and
-otherwise use the Software alone or in any derivative version,
-provided, however, that the BeOpen Python License is retained in the
-Software, alone or in any derivative version prepared by Licensee.
-
-3. BeOpen is making the Software available to Licensee on an "AS IS"
-basis.  BEOPEN MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR
-IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, BEOPEN MAKES NO AND
-DISCLAIMS ANY REPRESENTATION OR WARRANTY OF MERCHANTABILITY OR FITNESS
-FOR ANY PARTICULAR PURPOSE OR THAT THE USE OF THE SOFTWARE WILL NOT
-INFRINGE ANY THIRD PARTY RIGHTS.
-
-4. BEOPEN SHALL NOT BE LIABLE TO LICENSEE OR ANY OTHER USERS OF THE
-SOFTWARE FOR ANY INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES OR LOSS
-AS A RESULT OF USING, MODIFYING OR DISTRIBUTING THE SOFTWARE, OR ANY
-DERIVATIVE THEREOF, EVEN IF ADVISED OF THE POSSIBILITY THEREOF.
-
-5. This License Agreement will automatically terminate upon a material
-breach of its terms and conditions.
-
-6. This License Agreement shall be governed by and interpreted in all
-respects by the law of the State of California, excluding conflict of
-law provisions.  Nothing in this License Agreement shall be deemed to
-create any relationship of agency, partnership, or joint venture
-between BeOpen and Licensee.  This License Agreement does not grant
-permission to use BeOpen trademarks or trade names in a trademark
-sense to endorse or promote products or services of Licensee, or any
-third party.  As an exception, the "BeOpen Python" logos available at
-http://www.pythonlabs.com/logos.html may be used according to the
-permissions granted on that web page.
-
-7. By copying, installing or otherwise using the software, Licensee
-agrees to be bound by the terms and conditions of this License
-Agreement.
-
-
-CNRI LICENSE AGREEMENT FOR PYTHON 1.6.1
----------------------------------------
-
-1. This LICENSE AGREEMENT is between the Corporation for National
-Research Initiatives, having an office at 1895 Preston White Drive,
-Reston, VA 20191 ("CNRI"), and the Individual or Organization
-("Licensee") accessing and otherwise using Python 1.6.1 software in
-source or binary form and its associated documentation.
-
-2. Subject to the terms and conditions of this License Agreement, CNRI
-hereby grants Licensee a nonexclusive, royalty-free, world-wide
-license to reproduce, analyze, test, perform and/or display publicly,
-prepare derivative works, distribute, and otherwise use Python 1.6.1
-alone or in any derivative version, provided, however, that CNRI's
-License Agreement and CNRI's notice of copyright, i.e., "Copyright (c)
-1995-2001 Corporation for National Research Initiatives; All Rights
-Reserved" are retained in Python 1.6.1 alone or in any derivative
-version prepared by Licensee.  Alternately, in lieu of CNRI's License
-Agreement, Licensee may substitute the following text (omitting the
-quotes): "Python 1.6.1 is made available subject to the terms and
-conditions in CNRI's License Agreement.  This Agreement together with
-Python 1.6.1 may be located on the Internet using the following
-unique, persistent identifier (known as a handle): 1895.22/1013.  This
-Agreement may also be obtained from a proxy server on the Internet
-using the following URL: http://hdl.handle.net/1895.22/1013".
-
-3. In the event Licensee prepares a derivative work that is based on
-or incorporates Python 1.6.1 or any part thereof, and wants to make
-the derivative work available to others as provided herein, then
-Licensee hereby agrees to include in any such work a brief summary of
-the changes made to Python 1.6.1.
-
-4. CNRI is making Python 1.6.1 available to Licensee on an "AS IS"
-basis.  CNRI MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR
-IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, CNRI MAKES NO AND
-DISCLAIMS ANY REPRESENTATION OR WARRANTY OF MERCHANTABILITY OR FITNESS
-FOR ANY PARTICULAR PURPOSE OR THAT THE USE OF PYTHON 1.6.1 WILL NOT
-INFRINGE ANY THIRD PARTY RIGHTS.
-
-5. CNRI SHALL NOT BE LIABLE TO LICENSEE OR ANY OTHER USERS OF PYTHON
-1.6.1 FOR ANY INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES OR LOSS AS
-A RESULT OF MODIFYING, DISTRIBUTING, OR OTHERWISE USING PYTHON 1.6.1,
-OR ANY DERIVATIVE THEREOF, EVEN IF ADVISED OF THE POSSIBILITY THEREOF.
-
-6. This License Agreement will automatically terminate upon a material
-breach of its terms and conditions.
-
-7. This License Agreement shall be governed by the federal
-intellectual property law of the United States, including without
-limitation the federal copyright law, and, to the extent such
-U.S. federal law does not apply, by the law of the Commonwealth of
-Virginia, excluding Virginia's conflict of law provisions.
-Notwithstanding the foregoing, with regard to derivative works based
-on Python 1.6.1 that incorporate non-separable material that was
-previously distributed under the GNU General Public License (GPL), the
-law of the Commonwealth of Virginia shall govern this License
-Agreement only as to issues arising under or with respect to
-Paragraphs 4, 5, and 7 of this License Agreement.  Nothing in this
-License Agreement shall be deemed to create any relationship of
-agency, partnership, or joint venture between CNRI and Licensee.  This
-License Agreement does not grant permission to use CNRI trademarks or
-trade name in a trademark sense to endorse or promote products or
-services of Licensee, or any third party.
-
-8. By clicking on the "ACCEPT" button where indicated, or by copying,
-installing or otherwise using Python 1.6.1, Licensee agrees to be
-bound by the terms and conditions of this License Agreement.
-
-        ACCEPT
-
-
-CWI LICENSE AGREEMENT FOR PYTHON 0.9.0 THROUGH 1.2
---------------------------------------------------
-
-Copyright (c) 1991 - 1995, Stichting Mathematisch Centrum Amsterdam,
-The Netherlands.  All rights reserved.
-
-Permission to use, copy, modify, and distribute this software and its
-documentation for any purpose and without fee is hereby granted,
-provided that the above copyright notice appear in all copies and that
-both that copyright notice and this permission notice appear in
-supporting documentation, and that the name of Stichting Mathematisch
-Centrum or CWI not be used in advertising or publicity pertaining to
-distribution of the software without specific, written prior
-permission.
-
-STICHTING MATHEMATISCH CENTRUM DISCLAIMS ALL WARRANTIES WITH REGARD TO
-THIS SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
-FITNESS, IN NO EVENT SHALL STICHTING MATHEMATISCH CENTRUM BE LIABLE
-FOR ANY SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
-ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
-OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-
-================================================================================
-
 Used by: npm:aria-query@5.3.1, npm:axobject-query@4.1.0
 
 Apache License
@@ -25412,7 +25028,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-Used by: npm:entities@8.0.0
+Used by: npm:entities@8.1.0
 
 Copyright (c) Felix Böhm
 All rights reserved.
@@ -25766,7 +25382,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-Used by: npm:linkify-it@6.1.0
+Used by: npm:linkify-it@6.1.2
 
 Copyright (c) 2015 Vitaly Puzrin.
 
@@ -25831,7 +25447,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-Used by: npm:markdown-it@15.0.0
+Used by: npm:markdown-it@15.2.1
 
 Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin.
 

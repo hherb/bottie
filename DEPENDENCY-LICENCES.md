@@ -1,6 +1,6 @@
 # Bottie dependency and licence review
 
-Reviewed: 2026-08-24
+Reviewed: 2026-08-24 (figures refreshed 2026-12-26; one entry awaits review, see below)
 
 This is a technical inventory, not legal advice. It records the exact locked package metadata and non-package runtime
 assets selected by the current Bottie source tree so release work has an explicit, reproducible starting point.
@@ -29,10 +29,11 @@ The generated record contains, for every resolved entry:
 - the authoritative crates.io package page or exact integrity-pinned npm registry archive; and
 - input hashes, reviewed application assets, and the security-sensitive direct feature choices.
 
-The Rust report is the union of the four reviewed graphs: 531 unique crates, including 30 direct packages, 503 entries
-in a normal runtime graph, and 28 build-only entries. The macOS arm64 and x64 graphs each contain 399 crates, Windows
-x64 contains 402, and Linux x64 contains 480. `Cargo.lock` contains 649 package records as a conservative superset for
-architectures outside those four release targets. The npm lock contains 157 exact package paths: 14 direct packages,
+The Rust report is the union of the four reviewed graphs of the app and the Python runner: 663 unique crates, including
+45 direct packages, 622 entries in a normal runtime graph, and 41 build-only entries. The macOS arm64 graph contains 514
+crates, macOS x64 515, Windows x64 514, and Linux x64 578. The two `Cargo.lock` files contain 706 (app) and 188 (Python
+runner) package records as a conservative superset for architectures outside those four release targets. The npm lock
+contains 157 exact package paths: 14 direct packages,
 eight production-install entries, and 149 development-install entries. npm's `dev` marker describes installation
 scope, not whether a bundler copies code into the final frontend, so all 157 remain in the conservative notice review.
 
@@ -50,22 +51,28 @@ excludes `website/` and the unrelated repository-root `assets/` workspace so eac
   before release.
 - **Unknown** means the locked metadata contains no declared licence. Unknown entries fail the release gate.
 
-Across 566 Rust packages, 157 npm paths, and seven reviewed non-package asset groups, the result is:
+Across 663 Rust packages, 157 npm paths, and eight reviewed non-package asset groups, the result is:
 
 | Classification  | Entries | Result                                                                 |
 | --------------- | ------: | ---------------------------------------------------------------------- |
-| Compatible      |      12 | No further technical gap identified by this inventory                  |
-| Notice-required |     682 | Represented in the generated release notice/licence bundle             |
-| Review-required |       0 | Every exact declaration and non-package runtime asset has a disposition |
+| Compatible      |      16 | No further technical gap identified by this inventory                  |
+| Notice-required |     811 | Represented in the generated release notice/licence bundle             |
+| Review-required |       1 | `argparse 3.0.5` (PSF-2.0): blocks a release candidate until reviewed   |
 | Unknown         |       0 | No missing declaration in any reviewed resolved graph or npm lock path |
 
 No GPL, AGPL, LGPL, or SSPL declaration appears in the reviewed graphs. The five MPL-2.0 runtime-graph crates are
 `cssparser 0.36.0`, `cssparser-macros 0.6.1`, `dtoa-short 0.3.5`, `option-ext 0.2.0`, and `selectors 0.36.1`.
-`argparse 3.0.0` is the one Python-2.0 npm production-install entry. The exact package sources and licence texts are
-included in `THIRD-PARTY-NOTICES.txt`; MPL source-form availability remains the repository's public source tree rather
-than a separately modified or vendored copy.
+The exact package sources and licence texts are included in `THIRD-PARTY-NOTICES.txt`; MPL source-form availability
+remains the repository's public source tree rather than a separately modified or vendored copy.
 
-`third-party/package-licence-texts.json` retains 712 exact locked package identities and 428 deduplicated text bodies.
+`argparse 3.0.5` awaits a human review. It arrived with `markdown-it 15.2.1`, whose security fixes need `argparse` 3.0.3
+or later, and it declares PSF-2.0 where the reviewed `argparse 3.0.0` declared Python-2.0. Its licence file is the Python
+Software Foundation part of the text reviewed before, without the history and the older licences. Only `markdown-it`'s
+command-line tool imports it, so Bottie's frontend does not contain it. Until the review is recorded in
+`REVIEWED_NOTICE_PACKAGES` (`scripts/dependency-inventory.mjs`) and the notices are collected again, its text is missing
+from `THIRD-PARTY-NOTICES.txt`.
+
+`third-party/package-licence-texts.json` retains 806 exact locked package identities and 486 deduplicated text bodies.
 The generator prefers each published package's own top-level licence, copying, copyright, and notice files. When a
 workspace or platform-binary package intentionally omits the shared file, it records the authoritative package source
 and uses the matching canonical text from immutable SPDX License List 3.28.0. ONNX Runtime's exact versioned licence
@@ -83,6 +90,8 @@ and complete upstream third-party notice file are appended without localization 
   the downloaded model while limiting recognition to two native inference threads.
 - `image`: defaults off; only the reviewed JPEG and PNG decoders are compiled.
 - `zip`: defaults off; `deflate-flate2` limits DOCX and portable export archive support to DEFLATE.
+- `tauri-plugin-updater`: defaults off; `rustls-tls` only. Its `zip` feature would add an old, vulnerable `zip` 4 for
+  update archives that Bottie does not publish (it publishes `.app.tar.gz`, `.deb` and `.msi`).
 - `lopdf`: defaults off, excluding its optional encryption and time features.
 - `keyring`: `v1` plus crate defaults use target-native credential stores through the compatibility API.
 - `objc2-local-authentication`: `LAContext` and `block2`, gated to macOS, retain the native biometric boundary.

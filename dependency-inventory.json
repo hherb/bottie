@@ -14,19 +14,19 @@
     ],
     "rustLockPackages": {
       "bottie-app": 706,
-      "python-runner": 207
+      "python-runner": 188
     },
     "npmLockPackages": 157,
     "limitation": "Rust entries are the union of the locked Bottie application and development Python runner graphs for macOS arm64/x64, Windows x64, and Linux x64. Each Cargo.lock remains a conservative superset for other architectures."
   },
   "inputs": {
-    "package.json": "028d5d97cd4df56f4a4aada2eafdec2f33c4fae3c6af0d833dd5cb1a4b015146",
-    "package-lock.json": "1432b9255bd205324b4c2138806b2aad4f8b7a075752472bd2360ab148d995b7",
-    "src-tauri/Cargo.toml": "88c9aaf13c879926ca45e8ffe50183f73dd13cf907a2443647bbff5239f2fe28",
-    "src-tauri/Cargo.lock": "a83d4d43ea045760519067d75e5b6d732ede695689a53e048a0e8153d9820334",
+    "package.json": "b1a57a6a8829102426782a69b2319f8d41a72c8a3aa0ed72d1665acc180f7f01",
+    "package-lock.json": "b0f9fa8baf31665215c474ecb8b16ead1bcbb29f9d3ab8a9dbcf4c2a2361c516",
+    "src-tauri/Cargo.toml": "5dbe78af7c037f85845cdc3e62070a30537725c336c4faba643a8f4850db3e4d",
+    "src-tauri/Cargo.lock": "fb70e46f0deb70547bcdc18ccd9de52f7111672ddbe76144258b4aab2988b83a",
     "src-tauri/tauri.conf.json": "b09263d48196ed23471c93e379bcfb744ffa2ad0d62641b244e369b2c5056755",
     "src-tauri/tauri.updater.conf.json": "c1d7d16c801bc2b87747d5b0a71f8fae927122e4897453eea23e51e98b191e33",
-    "src-tauri/src/semantic_indexer.rs": "ab74502385cbdbdcea04bb609a96aa783f1c3e507c0c7b7cd9216c49ed911dfe",
+    "src-tauri/src/semantic_indexer.rs": "6c9a68ce20dd3dfeb971faaae16095fb66440273063871cdadd282fd9e183c91",
     "src-tauri/src/updater.rs": "d5eaae60314be6be41c7da88544d90d4a537bc23f6ed8c8d0a9c0c76aa5bddd5",
     "src-tauri/src/updater_evidence.rs": "9c740591d18175d221b67579022b16a820f068ae3cdadd6030c9be318790a7cc",
     "scripts/dependency-inventory.mjs": "44d90a0ee4c9c5f8c44a03546404a9501c1081ab89007adb53bb3c879304437d",
@@ -63,12 +63,12 @@
     ".github/actions/onnx-runtime/install.py": "7738adc17215e6f461f19bc1ddafa9c7d9392776c631588769c45cb390efcf09",
     "LICENSE": "6f78c7d9d21c1432be2769ec843d045e00a87cf94c90c0cf325b932628772884",
     "MODEL-NOTICE.txt": "d4e49f201ce441098703da8d449a00462bbdcd946a12c1d75f89231a9da2130e",
-    "THIRD-PARTY-NOTICES.txt": "c4e3c0e648c1eaa3b3a42a91e75e88d6797dc002bb271afb0eb27ee16fbba78c",
+    "THIRD-PARTY-NOTICES.txt": "20037aa0d2a31fef87a100fae83f27dc98947433c7827c5afaafd7a873b2a2eb",
     "runtime-assets.json": "0291434140c8736936c45362eb4825fe3edad04724f744d763b7b3abb64077b9",
     "third-party/onnxruntime-1.28.0/LICENSE": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
     "third-party/onnxruntime-1.28.0/ThirdPartyNotices.txt": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2",
     "third-party/whisper.cpp-model/LICENSE": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
-    "third-party/package-licence-texts.json": "755932f55c53f5e33da2b76790760bdb38a9368475b210ae650778fb4b33c19b",
+    "third-party/package-licence-texts.json": "fb1d843a4a4d86ff9c272523b895468b63ff66e1993825561477b9c3880fcdc5",
     "third-party/spdx-3.28.0/exceptions/LLVM-exception.txt": "e34c58338bd89d43e709e226610d8f32b3e3c47f4ad9a99a8dc1d4ac7842488e",
     "third-party/spdx-3.28.0/licenses/Apache-2.0.txt": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
     "third-party/spdx-3.28.0/licenses/BSD-2-Clause.txt": "017b5ee48f680e82cba79141c7895a1f02b856df2512225f5c427fe36765ef0b",
@@ -87,8 +87,8 @@
     "macos-python-xpc/Service.entitlements": "46db84bf46218f3cc65bc5e5daaf5c900028b537c64718bb5738b6392d2e31fc",
     "macos-python-xpc/Service.swift": "ffd7b3f0b751ecf65bdf85d9da4a228aaad7503ef24f665172dc4790e163b378",
     "macos-python-xpc/Shared.swift": "a056a893ca53b39992c65f7cfaaea6eb3213c2d5e8cd623a433c6eab65414ae4",
-    "python-runner/Cargo.toml": "0f10051a4f05d55a4b71012689be499ea36c6b0e40d809d2d852f458efa5a238",
-    "python-runner/Cargo.lock": "667a9c43014d7cd0c0aa100d64dd7115616dd0255f00c1bb0cfa9e5d7e368db8",
+    "python-runner/Cargo.toml": "2ce2359b19e94571f41f2bc36bd6063db07c2a2906995cba191492f4eb1b4903",
+    "python-runner/Cargo.lock": "127890b05ea83a0055b08cbd8f691e71c91cff97b1daee1abab38cdec03b2ec4",
     "python-runner/runtime-manifest.json": "4ba948694f71ea852e73aaa7bd55fa2dd369cbf4e1a110b7809ba018e5ab7c25",
     "scripts/macos-python-xpc.mjs": "ea364ed736dbb432d4f133ef00094c06db172ef2a15de0d89447ebcd03bd791b",
     "scripts/macos-packaged-python-smoke.mjs": "c384640b18da54e0c9de4894b460f7c03b2d13e4aaa13cdda623dc49be3bcdae",
@@ -108,7 +108,7 @@
     "src-tauri/tauri.python-development.windows.conf.json": "af81981490eb1db5bc1c33d747518349c610267d0b5200100696e96324c84790",
     "src-tauri/tauri.python-protected.macos.conf.json": "89b8beadf22f77f9fb9190cd67b7aa5dfd4dcfe5af90f5afdbb64653cc4bb2b1",
     "scripts/python-runtime-bundle.mjs": "5589afda8a66dbbaaf2e6f97e2d492b949ab3620dd655975e8f27414ea6438f1",
-    "scripts/dependency-inventory-config.mjs": "927e8c451b33e550e3206a93c93bd5631fd6bea192fee19a4152130652b5bb8c",
+    "scripts/dependency-inventory-config.mjs": "1e3863aba15adad74f3efcf440cf3404be44e2a04a4173a46b6709c95a68ed2d",
     ".github/workflows/python-runtime-provenance.yml": "ba03ebcdd024fe54c1b5c8ef09f6ad824b0b86ce7b88b01debb308f0ebae6e62",
     ".github/workflows/python-protected-platforms.yml": "c4ecb197c126fab49aa01820ad5fa890af5346855356d4d488edb502f0b68dd7",
     "third-party/cpython-3.14.7/LICENSE": "b0e25a78cffb43f4d92de8b61ccfa1f1f98ecbc22330b54b5251e7b6ba010231",
@@ -180,7 +180,7 @@
     },
     {
       "package": "wasmtime",
-      "manifestSelection": "default-features=false; anyhow,cranelift,pulley,runtime,std; exact 45.0.3",
+      "manifestSelection": "default-features=false; anyhow,cranelift,pulley,runtime,std; exact 48.0.7",
       "consequence": "The development-only Python helper selects Pulley plus Cranelift without Wasmtime's component-model or cache features."
     }
   ],
@@ -266,10 +266,10 @@
     }
   ],
   "summary": {
-    "compatible": 15,
-    "notice-required": 813,
+    "compatible": 16,
+    "notice-required": 811,
     "unknown": 0,
-    "review-required": 0
+    "review-required": 1
   },
   "rust": [
     {
@@ -1381,50 +1381,8 @@
       "source": "https://crates.io/crates/camino/1.2.5"
     },
     {
-      "name": "cap-fs-ext",
-      "version": "3.4.6",
-      "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "classification": "notice-required",
-      "direct": false,
-      "scope": "runtime-graph",
-      "targets": [
-        "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
-        "x86_64-pc-windows-msvc",
-        "x86_64-unknown-linux-gnu"
-      ],
-      "components": [
-        "python-runner"
-      ],
-      "features": [
-        "cap-std",
-        "default",
-        "std"
-      ],
-      "source": "https://crates.io/crates/cap-fs-ext/3.4.6"
-    },
-    {
-      "name": "cap-net-ext",
-      "version": "3.4.6",
-      "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "classification": "notice-required",
-      "direct": false,
-      "scope": "runtime-graph",
-      "targets": [
-        "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
-        "x86_64-pc-windows-msvc",
-        "x86_64-unknown-linux-gnu"
-      ],
-      "components": [
-        "python-runner"
-      ],
-      "features": [],
-      "source": "https://crates.io/crates/cap-net-ext/3.4.6"
-    },
-    {
       "name": "cap-primitives",
-      "version": "3.4.6",
+      "version": "4.0.3",
       "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
       "classification": "notice-required",
       "direct": false,
@@ -1439,47 +1397,7 @@
         "python-runner"
       ],
       "features": [],
-      "source": "https://crates.io/crates/cap-primitives/3.4.6"
-    },
-    {
-      "name": "cap-std",
-      "version": "3.4.6",
-      "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "classification": "notice-required",
-      "direct": false,
-      "scope": "runtime-graph",
-      "targets": [
-        "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
-        "x86_64-pc-windows-msvc",
-        "x86_64-unknown-linux-gnu"
-      ],
-      "components": [
-        "python-runner"
-      ],
-      "features": [
-        "default"
-      ],
-      "source": "https://crates.io/crates/cap-std/3.4.6"
-    },
-    {
-      "name": "cap-time-ext",
-      "version": "3.4.6",
-      "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "classification": "notice-required",
-      "direct": false,
-      "scope": "runtime-graph",
-      "targets": [
-        "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
-        "x86_64-pc-windows-msvc",
-        "x86_64-unknown-linux-gnu"
-      ],
-      "components": [
-        "python-runner"
-      ],
-      "features": [],
-      "source": "https://crates.io/crates/cap-time-ext/3.4.6"
+      "source": "https://crates.io/crates/cap-primitives/4.0.3"
     },
     {
       "name": "cargo_metadata",
@@ -1680,6 +1598,23 @@
       ],
       "features": [],
       "source": "https://crates.io/crates/cfb/0.7.3"
+    },
+    {
+      "name": "cfg_aliases",
+      "version": "0.2.2",
+      "licence": "MIT",
+      "classification": "notice-required",
+      "direct": false,
+      "scope": "build-only",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin"
+      ],
+      "components": [
+        "bottie-app"
+      ],
+      "features": [],
+      "source": "https://crates.io/crates/cfg_aliases/0.2.2"
     },
     {
       "name": "cfg-expr",
@@ -2006,8 +1941,30 @@
       "source": "https://crates.io/crates/const-oid/0.10.2"
     },
     {
+      "name": "constant_time_eq",
+      "version": "0.6.2",
+      "licence": "CC0-1.0 OR MIT-0 OR Apache-2.0",
+      "classification": "compatible",
+      "direct": false,
+      "scope": "runtime-graph",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "components": [
+        "bottie-app"
+      ],
+      "features": [
+        "default",
+        "std"
+      ],
+      "source": "https://crates.io/crates/constant_time_eq/0.6.2"
+    },
+    {
       "name": "cookie",
-      "version": "0.18.2",
+      "version": "0.18.4",
       "licence": "MIT OR Apache-2.0",
       "classification": "notice-required",
       "direct": false,
@@ -2022,7 +1979,7 @@
         "bottie-app"
       ],
       "features": [],
-      "source": "https://crates.io/crates/cookie/0.18.2"
+      "source": "https://crates.io/crates/cookie/0.18.4"
     },
     {
       "name": "core-foundation",
@@ -2076,8 +2033,7 @@
         "x86_64-apple-darwin"
       ],
       "components": [
-        "bottie-app",
-        "python-runner"
+        "bottie-app"
       ],
       "features": [
         "default",
@@ -2263,7 +2219,7 @@
     },
     {
       "name": "cranelift-assembler-x64",
-      "version": "0.132.3",
+      "version": "0.135.12",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -2278,11 +2234,11 @@
         "python-runner"
       ],
       "features": [],
-      "source": "https://crates.io/crates/cranelift-assembler-x64/0.132.3"
+      "source": "https://crates.io/crates/cranelift-assembler-x64/0.135.12"
     },
     {
       "name": "cranelift-assembler-x64-meta",
-      "version": "0.132.3",
+      "version": "0.135.12",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -2297,11 +2253,11 @@
         "python-runner"
       ],
       "features": [],
-      "source": "https://crates.io/crates/cranelift-assembler-x64-meta/0.132.3"
+      "source": "https://crates.io/crates/cranelift-assembler-x64-meta/0.135.12"
     },
     {
       "name": "cranelift-bforest",
-      "version": "0.132.3",
+      "version": "0.135.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -2316,11 +2272,11 @@
         "python-runner"
       ],
       "features": [],
-      "source": "https://crates.io/crates/cranelift-bforest/0.132.3"
+      "source": "https://crates.io/crates/cranelift-bforest/0.135.7"
     },
     {
       "name": "cranelift-bitset",
-      "version": "0.132.3",
+      "version": "0.135.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -2337,11 +2293,11 @@
       "features": [
         "enable-serde"
       ],
-      "source": "https://crates.io/crates/cranelift-bitset/0.132.3"
+      "source": "https://crates.io/crates/cranelift-bitset/0.135.7"
     },
     {
       "name": "cranelift-codegen",
-      "version": "0.132.3",
+      "version": "0.135.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -2356,18 +2312,24 @@
         "python-runner"
       ],
       "features": [
+        "enable-serde",
         "gimli",
         "host-arch",
+        "incremental-cache",
+        "postcard",
         "pulley",
+        "serde",
+        "serde_derive",
+        "sha2",
         "std",
         "timing",
         "unwind"
       ],
-      "source": "https://crates.io/crates/cranelift-codegen/0.132.3"
+      "source": "https://crates.io/crates/cranelift-codegen/0.135.7"
     },
     {
       "name": "cranelift-codegen-meta",
-      "version": "0.132.3",
+      "version": "0.135.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -2384,11 +2346,11 @@
       "features": [
         "pulley"
       ],
-      "source": "https://crates.io/crates/cranelift-codegen-meta/0.132.3"
+      "source": "https://crates.io/crates/cranelift-codegen-meta/0.135.7"
     },
     {
       "name": "cranelift-codegen-shared",
-      "version": "0.132.3",
+      "version": "0.135.12",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -2403,11 +2365,11 @@
         "python-runner"
       ],
       "features": [],
-      "source": "https://crates.io/crates/cranelift-codegen-shared/0.132.3"
+      "source": "https://crates.io/crates/cranelift-codegen-shared/0.135.12"
     },
     {
       "name": "cranelift-control",
-      "version": "0.132.3",
+      "version": "0.135.12",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -2424,11 +2386,11 @@
       "features": [
         "fuzz"
       ],
-      "source": "https://crates.io/crates/cranelift-control/0.132.3"
+      "source": "https://crates.io/crates/cranelift-control/0.135.12"
     },
     {
       "name": "cranelift-entity",
-      "version": "0.132.3",
+      "version": "0.135.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -2447,11 +2409,11 @@
         "serde",
         "serde_derive"
       ],
-      "source": "https://crates.io/crates/cranelift-entity/0.132.3"
+      "source": "https://crates.io/crates/cranelift-entity/0.135.7"
     },
     {
       "name": "cranelift-frontend",
-      "version": "0.132.3",
+      "version": "0.135.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -2469,11 +2431,11 @@
         "default",
         "std"
       ],
-      "source": "https://crates.io/crates/cranelift-frontend/0.132.3"
+      "source": "https://crates.io/crates/cranelift-frontend/0.135.7"
     },
     {
       "name": "cranelift-isle",
-      "version": "0.132.3",
+      "version": "0.135.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -2490,11 +2452,11 @@
       "features": [
         "default"
       ],
-      "source": "https://crates.io/crates/cranelift-isle/0.132.3"
+      "source": "https://crates.io/crates/cranelift-isle/0.135.7"
     },
     {
       "name": "cranelift-native",
-      "version": "0.132.3",
+      "version": "0.135.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -2512,11 +2474,11 @@
         "default",
         "std"
       ],
-      "source": "https://crates.io/crates/cranelift-native/0.132.3"
+      "source": "https://crates.io/crates/cranelift-native/0.135.7"
     },
     {
       "name": "cranelift-srcgen",
-      "version": "0.132.3",
+      "version": "0.135.12",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -2531,7 +2493,7 @@
         "python-runner"
       ],
       "features": [],
-      "source": "https://crates.io/crates/cranelift-srcgen/0.132.3"
+      "source": "https://crates.io/crates/cranelift-srcgen/0.135.12"
     },
     {
       "name": "crc32fast",
@@ -3865,8 +3827,7 @@
       "scope": "runtime-graph",
       "targets": [
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
-        "x86_64-unknown-linux-gnu"
+        "x86_64-apple-darwin"
       ],
       "components": [
         "bottie-app"
@@ -4808,7 +4769,8 @@
         "python-runner"
       ],
       "features": [
-        "default-hasher"
+        "default-hasher",
+        "serde"
       ],
       "source": "https://crates.io/crates/hashbrown/0.17.1"
     },
@@ -5168,12 +5130,10 @@
       "targets": [
         "aarch64-apple-darwin",
         "x86_64-apple-darwin",
-        "x86_64-pc-windows-msvc",
         "x86_64-unknown-linux-gnu"
       ],
       "components": [
-        "bottie-app",
-        "python-runner"
+        "bottie-app"
       ],
       "features": [
         "fallback"
@@ -5627,7 +5587,7 @@
     },
     {
       "name": "io-extras",
-      "version": "0.18.4",
+      "version": "0.19.1",
       "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
       "classification": "notice-required",
       "direct": false,
@@ -5644,7 +5604,7 @@
       "features": [
         "default"
       ],
-      "source": "https://crates.io/crates/io-extras/0.18.4"
+      "source": "https://crates.io/crates/io-extras/0.19.1"
     },
     {
       "name": "io-lifetimes",
@@ -5662,10 +5622,29 @@
       "components": [
         "python-runner"
       ],
+      "features": [],
+      "source": "https://crates.io/crates/io-lifetimes/2.0.4"
+    },
+    {
+      "name": "io-lifetimes",
+      "version": "3.0.2",
+      "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "classification": "notice-required",
+      "direct": false,
+      "scope": "runtime-graph",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "components": [
+        "python-runner"
+      ],
       "features": [
         "default"
       ],
-      "source": "https://crates.io/crates/io-lifetimes/2.0.4"
+      "source": "https://crates.io/crates/io-lifetimes/3.0.2"
     },
     {
       "name": "ipnet",
@@ -6004,6 +5983,7 @@
       ],
       "features": [
         "default",
+        "extra_traits",
         "std"
       ],
       "source": "https://crates.io/crates/libc/0.2.189"
@@ -6247,25 +6227,6 @@
     },
     {
       "name": "mach2",
-      "version": "0.4.3",
-      "licence": "BSD-2-Clause OR MIT OR Apache-2.0",
-      "classification": "notice-required",
-      "direct": false,
-      "scope": "runtime-graph",
-      "targets": [
-        "aarch64-apple-darwin",
-        "x86_64-apple-darwin"
-      ],
-      "components": [
-        "python-runner"
-      ],
-      "features": [
-        "default"
-      ],
-      "source": "https://crates.io/crates/mach2/0.4.3"
-    },
-    {
-      "name": "mach2",
       "version": "0.6.0",
       "licence": "BSD-2-Clause OR MIT OR Apache-2.0",
       "classification": "notice-required",
@@ -6276,7 +6237,8 @@
         "x86_64-apple-darwin"
       ],
       "components": [
-        "bottie-app"
+        "bottie-app",
+        "python-runner"
       ],
       "features": [
         "default"
@@ -6722,6 +6684,25 @@
       ],
       "features": [],
       "source": "https://crates.io/crates/new_debug_unreachable/1.0.6"
+    },
+    {
+      "name": "nix",
+      "version": "0.32.0",
+      "licence": "MIT",
+      "classification": "notice-required",
+      "direct": false,
+      "scope": "runtime-graph",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin"
+      ],
+      "components": [
+        "bottie-app"
+      ],
+      "features": [
+        "fs"
+      ],
+      "source": "https://crates.io/crates/nix/0.32.0"
     },
     {
       "name": "nom",
@@ -8483,7 +8464,7 @@
     },
     {
       "name": "pulley-interpreter",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -8504,11 +8485,11 @@
         "interp",
         "std"
       ],
-      "source": "https://crates.io/crates/pulley-interpreter/45.0.3"
+      "source": "https://crates.io/crates/pulley-interpreter/48.0.7"
     },
     {
       "name": "pulley-macros",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -8523,7 +8504,7 @@
         "python-runner"
       ],
       "features": [],
-      "source": "https://crates.io/crates/pulley-macros/45.0.3"
+      "source": "https://crates.io/crates/pulley-macros/48.0.7"
     },
     {
       "name": "pxfm",
@@ -8841,6 +8822,8 @@
       "features": [
         "checker",
         "default",
+        "enable-serde",
+        "serde",
         "std"
       ],
       "source": "https://crates.io/crates/regalloc2/0.15.2"
@@ -9138,6 +9121,8 @@
       "direct": false,
       "scope": "runtime-graph",
       "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
         "x86_64-unknown-linux-gnu"
       ],
       "components": [
@@ -9151,7 +9136,7 @@
     },
     {
       "name": "rustls",
-      "version": "0.23.43",
+      "version": "0.23.47",
       "licence": "Apache-2.0 OR ISC OR MIT",
       "classification": "notice-required",
       "direct": true,
@@ -9174,7 +9159,7 @@
         "std",
         "tls12"
       ],
-      "source": "https://crates.io/crates/rustls/0.23.43"
+      "source": "https://crates.io/crates/rustls/0.23.47"
     },
     {
       "name": "rustls-native-certs",
@@ -10557,8 +10542,7 @@
       "scope": "runtime-graph",
       "targets": [
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
-        "x86_64-unknown-linux-gnu"
+        "x86_64-apple-darwin"
       ],
       "components": [
         "bottie-app"
@@ -10782,9 +10766,7 @@
         "bottie-app"
       ],
       "features": [
-        "default",
-        "rustls-tls",
-        "zip"
+        "rustls-tls"
       ],
       "source": "https://crates.io/crates/tauri-plugin-updater/2.10.1"
     },
@@ -11712,7 +11694,7 @@
     },
     {
       "name": "typed-path",
-      "version": "0.12.3",
+      "version": "0.13.0",
       "licence": "MIT OR Apache-2.0",
       "classification": "notice-required",
       "direct": false,
@@ -11726,11 +11708,8 @@
       "components": [
         "bottie-app"
       ],
-      "features": [
-        "default",
-        "std"
-      ],
-      "source": "https://crates.io/crates/typed-path/0.12.3"
+      "features": [],
+      "source": "https://crates.io/crates/typed-path/0.13.0"
     },
     {
       "name": "typeid",
@@ -12044,27 +12023,6 @@
       "source": "https://crates.io/crates/unicode-width/0.2.2"
     },
     {
-      "name": "unicode-xid",
-      "version": "0.2.6",
-      "licence": "MIT OR Apache-2.0",
-      "classification": "notice-required",
-      "direct": false,
-      "scope": "runtime-graph",
-      "targets": [
-        "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
-        "x86_64-pc-windows-msvc",
-        "x86_64-unknown-linux-gnu"
-      ],
-      "components": [
-        "python-runner"
-      ],
-      "features": [
-        "default"
-      ],
-      "source": "https://crates.io/crates/unicode-xid/0.2.6"
-    },
-    {
       "name": "unit-prefix",
       "version": "0.5.2",
       "licence": "MIT",
@@ -12361,7 +12319,7 @@
     },
     {
       "name": "wasm-encoder",
-      "version": "0.248.0",
+      "version": "0.254.2",
       "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
       "classification": "notice-required",
       "direct": false,
@@ -12378,13 +12336,33 @@
       "features": [
         "component-model",
         "default",
-        "std"
+        "std",
+        "wasmparser"
       ],
-      "source": "https://crates.io/crates/wasm-encoder/0.248.0"
+      "source": "https://crates.io/crates/wasm-encoder/0.254.2"
+    },
+    {
+      "name": "wasm-metadata",
+      "version": "0.254.2",
+      "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "classification": "notice-required",
+      "direct": false,
+      "scope": "runtime-graph",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "components": [
+        "python-runner"
+      ],
+      "features": [],
+      "source": "https://crates.io/crates/wasm-metadata/0.254.2"
     },
     {
       "name": "wasmparser",
-      "version": "0.248.0",
+      "version": "0.254.2",
       "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
       "classification": "notice-required",
       "direct": false,
@@ -12401,16 +12379,17 @@
       "features": [
         "component-model",
         "features",
+        "hash-collections",
         "serde",
         "simd",
         "std",
         "validate"
       ],
-      "source": "https://crates.io/crates/wasmparser/0.248.0"
+      "source": "https://crates.io/crates/wasmparser/0.254.2"
     },
     {
       "name": "wasmprinter",
-      "version": "0.248.0",
+      "version": "0.254.2",
       "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
       "classification": "notice-required",
       "direct": false,
@@ -12429,11 +12408,11 @@
         "default",
         "validate"
       ],
-      "source": "https://crates.io/crates/wasmprinter/0.248.0"
+      "source": "https://crates.io/crates/wasmprinter/0.254.2"
     },
     {
       "name": "wasmtime",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": true,
@@ -12458,11 +12437,11 @@
         "std",
         "wasmtime-jit-icache-coherence"
       ],
-      "source": "https://crates.io/crates/wasmtime/45.0.3"
+      "source": "https://crates.io/crates/wasmtime/48.0.7"
     },
     {
       "name": "wasmtime-environ",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -12480,13 +12459,19 @@
         "anyhow",
         "compile",
         "component-model",
-        "std"
+        "gc",
+        "gc-copying",
+        "gc-drc",
+        "gc-null",
+        "stack-switching",
+        "std",
+        "threads"
       ],
-      "source": "https://crates.io/crates/wasmtime-environ/45.0.3"
+      "source": "https://crates.io/crates/wasmtime-environ/48.0.7"
     },
     {
       "name": "wasmtime-internal-component-macro",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -12503,11 +12488,11 @@
       "features": [
         "async"
       ],
-      "source": "https://crates.io/crates/wasmtime-internal-component-macro/45.0.3"
+      "source": "https://crates.io/crates/wasmtime-internal-component-macro/48.0.7"
     },
     {
       "name": "wasmtime-internal-component-util",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -12522,11 +12507,11 @@
         "python-runner"
       ],
       "features": [],
-      "source": "https://crates.io/crates/wasmtime-internal-component-util/45.0.3"
+      "source": "https://crates.io/crates/wasmtime-internal-component-util/48.0.7"
     },
     {
       "name": "wasmtime-internal-core",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -12545,11 +12530,11 @@
         "serde",
         "std"
       ],
-      "source": "https://crates.io/crates/wasmtime-internal-core/45.0.3"
+      "source": "https://crates.io/crates/wasmtime-internal-core/48.0.7"
     },
     {
       "name": "wasmtime-internal-cranelift",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -12564,14 +12549,13 @@
         "python-runner"
       ],
       "features": [
-        "component-model",
         "pulley"
       ],
-      "source": "https://crates.io/crates/wasmtime-internal-cranelift/45.0.3"
+      "source": "https://crates.io/crates/wasmtime-internal-cranelift/48.0.7"
     },
     {
       "name": "wasmtime-internal-fiber",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -12588,11 +12572,11 @@
       "features": [
         "std"
       ],
-      "source": "https://crates.io/crates/wasmtime-internal-fiber/45.0.3"
+      "source": "https://crates.io/crates/wasmtime-internal-fiber/48.0.7"
     },
     {
       "name": "wasmtime-internal-jit-icache-coherence",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -12607,11 +12591,11 @@
         "python-runner"
       ],
       "features": [],
-      "source": "https://crates.io/crates/wasmtime-internal-jit-icache-coherence/45.0.3"
+      "source": "https://crates.io/crates/wasmtime-internal-jit-icache-coherence/48.0.7"
     },
     {
       "name": "wasmtime-internal-unwinder",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -12629,11 +12613,11 @@
         "cranelift",
         "default"
       ],
-      "source": "https://crates.io/crates/wasmtime-internal-unwinder/45.0.3"
+      "source": "https://crates.io/crates/wasmtime-internal-unwinder/48.0.7"
     },
     {
       "name": "wasmtime-internal-versioned-export-macros",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -12648,11 +12632,11 @@
         "python-runner"
       ],
       "features": [],
-      "source": "https://crates.io/crates/wasmtime-internal-versioned-export-macros/45.0.3"
+      "source": "https://crates.io/crates/wasmtime-internal-versioned-export-macros/48.0.7"
     },
     {
       "name": "wasmtime-internal-wit-bindgen",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -12669,11 +12653,11 @@
       "features": [
         "async"
       ],
-      "source": "https://crates.io/crates/wasmtime-internal-wit-bindgen/45.0.3"
+      "source": "https://crates.io/crates/wasmtime-internal-wit-bindgen/48.0.7"
     },
     {
       "name": "wasmtime-wasi",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": true,
@@ -12691,11 +12675,11 @@
         "p1",
         "p2"
       ],
-      "source": "https://crates.io/crates/wasmtime-wasi/45.0.3"
+      "source": "https://crates.io/crates/wasmtime-wasi/48.0.7"
     },
     {
       "name": "wasmtime-wasi-io",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -12712,7 +12696,7 @@
       "features": [
         "std"
       ],
-      "source": "https://crates.io/crates/wasmtime-wasi-io/45.0.3"
+      "source": "https://crates.io/crates/wasmtime-wasi-io/48.0.7"
     },
     {
       "name": "wast",
@@ -12957,7 +12941,7 @@
     },
     {
       "name": "wiggle",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -12974,11 +12958,11 @@
       "features": [
         "wasmtime"
       ],
-      "source": "https://crates.io/crates/wiggle/45.0.3"
+      "source": "https://crates.io/crates/wiggle/48.0.7"
     },
     {
       "name": "wiggle-generate",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -12993,11 +12977,11 @@
         "python-runner"
       ],
       "features": [],
-      "source": "https://crates.io/crates/wiggle-generate/45.0.3"
+      "source": "https://crates.io/crates/wiggle-generate/48.0.7"
     },
     {
       "name": "wiggle-macro",
-      "version": "45.0.3",
+      "version": "48.0.7",
       "licence": "Apache-2.0 WITH LLVM-exception",
       "classification": "notice-required",
       "direct": false,
@@ -13012,7 +12996,7 @@
         "python-runner"
       ],
       "features": [],
-      "source": "https://crates.io/crates/wiggle-macro/45.0.3"
+      "source": "https://crates.io/crates/wiggle-macro/48.0.7"
     },
     {
       "name": "winapi",
@@ -13303,8 +13287,7 @@
         "x86_64-pc-windows-msvc"
       ],
       "components": [
-        "bottie-app",
-        "python-runner"
+        "bottie-app"
       ],
       "features": [
         "default",
@@ -13373,8 +13356,7 @@
         "x86_64-pc-windows-msvc"
       ],
       "components": [
-        "bottie-app",
-        "python-runner"
+        "bottie-app"
       ],
       "features": [],
       "source": "https://crates.io/crates/windows-implement/0.60.2"
@@ -13406,8 +13388,7 @@
         "x86_64-pc-windows-msvc"
       ],
       "components": [
-        "bottie-app",
-        "python-runner"
+        "bottie-app"
       ],
       "features": [],
       "source": "https://crates.io/crates/windows-interface/0.59.3"
@@ -13546,8 +13527,7 @@
         "x86_64-pc-windows-msvc"
       ],
       "components": [
-        "bottie-app",
-        "python-runner"
+        "bottie-app"
       ],
       "features": [
         "std"
@@ -13602,8 +13582,7 @@
         "x86_64-pc-windows-msvc"
       ],
       "components": [
-        "bottie-app",
-        "python-runner"
+        "bottie-app"
       ],
       "features": [
         "std"
@@ -13625,30 +13604,20 @@
         "python-runner"
       ],
       "features": [
-        "Wdk",
-        "Wdk_Foundation",
-        "Wdk_Storage",
-        "Wdk_Storage_FileSystem",
         "Win32",
         "Win32_Foundation",
         "Win32_Graphics",
         "Win32_Graphics_Dwm",
         "Win32_Graphics_Gdi",
-        "Win32_Networking",
-        "Win32_Networking_WinSock",
-        "Win32_Security",
         "Win32_Storage",
         "Win32_Storage_FileSystem",
         "Win32_System",
-        "Win32_System_Console",
         "Win32_System_IO",
         "Win32_System_Ioctl",
-        "Win32_System_Kernel",
         "Win32_System_LibraryLoader",
         "Win32_System_Performance",
         "Win32_System_SystemInformation",
         "Win32_System_SystemServices",
-        "Win32_System_WindowsProgramming",
         "Win32_UI",
         "Win32_UI_WindowsAndMessaging",
         "default"
@@ -13711,6 +13680,7 @@
         "Win32_Networking",
         "Win32_Networking_WinSock",
         "Win32_Security",
+        "Win32_Security_Authorization",
         "Win32_Security_Credentials",
         "Win32_Security_Cryptography",
         "Win32_Storage",
@@ -13721,9 +13691,11 @@
         "Win32_System_Diagnostics",
         "Win32_System_Diagnostics_Debug",
         "Win32_System_IO",
+        "Win32_System_Ioctl",
         "Win32_System_Kernel",
         "Win32_System_LibraryLoader",
         "Win32_System_Memory",
+        "Win32_System_Performance",
         "Win32_System_Pipes",
         "Win32_System_SystemInformation",
         "Win32_System_SystemServices",
@@ -13904,8 +13876,27 @@
       "source": "https://crates.io/crates/winx/0.36.4"
     },
     {
+      "name": "wit-component",
+      "version": "0.254.2",
+      "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+      "classification": "notice-required",
+      "direct": false,
+      "scope": "runtime-graph",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "components": [
+        "python-runner"
+      ],
+      "features": [],
+      "source": "https://crates.io/crates/wit-component/0.254.2"
+    },
+    {
       "name": "wit-parser",
-      "version": "0.248.0",
+      "version": "0.254.2",
       "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
       "classification": "notice-required",
       "direct": false,
@@ -13926,7 +13917,7 @@
         "serde_json",
         "std"
       ],
-      "source": "https://crates.io/crates/wit-parser/0.248.0"
+      "source": "https://crates.io/crates/wit-parser/0.254.2"
     },
     {
       "name": "witx",
@@ -14038,8 +14029,7 @@
       "scope": "runtime-graph",
       "targets": [
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
-        "x86_64-unknown-linux-gnu"
+        "x86_64-apple-darwin"
       ],
       "components": [
         "bottie-app"
@@ -14272,9 +14262,30 @@
       ],
       "features": [
         "alloc",
-        "default"
+        "default",
+        "derive",
+        "zeroize_derive"
       ],
       "source": "https://crates.io/crates/zeroize/1.9.0"
+    },
+    {
+      "name": "zeroize_derive",
+      "version": "1.5.0",
+      "licence": "Apache-2.0 OR MIT",
+      "classification": "notice-required",
+      "direct": false,
+      "scope": "runtime-graph",
+      "targets": [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ],
+      "components": [
+        "bottie-app"
+      ],
+      "features": [],
+      "source": "https://crates.io/crates/zeroize_derive/1.5.0"
     },
     {
       "name": "zerotrie",
@@ -14383,23 +14394,7 @@
     },
     {
       "name": "zip",
-      "version": "4.6.1",
-      "licence": "MIT",
-      "classification": "notice-required",
-      "direct": false,
-      "scope": "runtime-graph",
-      "targets": [
-        "x86_64-pc-windows-msvc"
-      ],
-      "components": [
-        "bottie-app"
-      ],
-      "features": [],
-      "source": "https://crates.io/crates/zip/4.6.1"
-    },
-    {
-      "name": "zip",
-      "version": "8.6.0",
+      "version": "9.10.1",
       "licence": "MIT",
       "classification": "notice-required",
       "direct": true,
@@ -14417,7 +14412,7 @@
         "_deflate-any",
         "deflate-flate2"
       ],
-      "source": "https://crates.io/crates/zip/8.6.0"
+      "source": "https://crates.io/crates/zip/9.10.1"
     },
     {
       "name": "zmij",
@@ -15765,16 +15760,16 @@
     },
     {
       "name": "argparse",
-      "version": "3.0.0",
-      "licence": "Python-2.0",
-      "classification": "notice-required",
+      "version": "3.0.5",
+      "licence": "PSF-2.0",
+      "classification": "review-required",
       "direct": false,
       "scope": "production-install",
       "optional": false,
       "peer": false,
       "path": "node_modules/argparse",
-      "source": "https://registry.npmjs.org/argparse/-/argparse-3.0.0.tgz",
-      "integrity": "sha512-BOp5NMrHqKxmq/OLr+clzzrRxgOKSLkcjmkWuChp7Irqwn4s74WjOBPIgWfA/HMcBnVkZ5XEuf9uUqzlpfCQ6A=="
+      "source": "https://registry.npmjs.org/argparse/-/argparse-3.0.5.tgz",
+      "integrity": "sha512-U1dXhyJkpza1NJXMyVfCTWtELao3TFxb8BW060AdsHFNCOtfRxPCCB9vQTthvAJJv7WdSX1wFBc6r4/y/zeiyw=="
     },
     {
       "name": "aria-query",
@@ -15921,7 +15916,7 @@
     },
     {
       "name": "entities",
-      "version": "8.0.0",
+      "version": "8.1.0",
       "licence": "BSD-2-Clause",
       "classification": "notice-required",
       "direct": false,
@@ -15929,8 +15924,8 @@
       "optional": false,
       "peer": false,
       "path": "node_modules/entities",
-      "source": "https://registry.npmjs.org/entities/-/entities-8.0.0.tgz",
-      "integrity": "sha512-zwfzJecQ/Uej6tusMqwAqU/6KL2XaB2VZ2Jg54Je6ahNBGNH6Ek6g3jjNCF0fG9EWQKGZNddNjU5F1ZQn/sBnA=="
+      "source": "https://registry.npmjs.org/entities/-/entities-8.1.0.tgz",
+      "integrity": "sha512-kxL7msIffSuh9aaFAMD7rxAIuTRMAHMeBtgHW2yUdWw732ZNh4MehkF2gdjvtdmikkaIP9bFDDJOPlsvm7avrA=="
     },
     {
       "name": "es-module-lexer",
@@ -16064,7 +16059,7 @@
     },
     {
       "name": "linkify-it",
-      "version": "6.1.0",
+      "version": "6.1.2",
       "licence": "MIT",
       "classification": "notice-required",
       "direct": false,
@@ -16072,8 +16067,8 @@
       "optional": false,
       "peer": false,
       "path": "node_modules/linkify-it",
-      "source": "https://registry.npmjs.org/linkify-it/-/linkify-it-6.1.0.tgz",
-      "integrity": "sha512-wJ/TwpSDTLepCrQoYWYIExIKg5Zchex2Nn5yk2mFnB+6PtdkHtyLx742md9csRjjOnGkKIS/RrbY7l8D6gT9Vw=="
+      "source": "https://registry.npmjs.org/linkify-it/-/linkify-it-6.1.2.tgz",
+      "integrity": "sha512-cSnsAHdN6l53Dnq8OWZhivjOtShE/c39QDt891RYmA8KLN9Wt8szHE63V8Z7b2tTADnFnp5/i/Y07DHRzEUnTQ=="
     },
     {
       "name": "locate-character",
@@ -16103,7 +16098,7 @@
     },
     {
       "name": "markdown-it",
-      "version": "15.0.0",
+      "version": "15.2.1",
       "licence": "MIT",
       "classification": "notice-required",
       "direct": true,
@@ -16111,8 +16106,8 @@
       "optional": false,
       "peer": false,
       "path": "node_modules/markdown-it",
-      "source": "https://registry.npmjs.org/markdown-it/-/markdown-it-15.0.0.tgz",
-      "integrity": "sha512-Lf8ajvVNdRpzSNB4VegxNy7gjs8gU35l4b4+ET49LrQC5PKYwLZ72u60LeJ9gv3qiaesuYjJWCyVeQmv/QWKQw=="
+      "source": "https://registry.npmjs.org/markdown-it/-/markdown-it-15.2.1.tgz",
+      "integrity": "sha512-PCYTS+RkUhupN3irJZ6xM2abuE0cBdG+Ppyxf+UTOd6t5m4zCS+iBcy2tkOSPmSxcpYRR7VvdIKP1HIf23GbrQ=="
     },
     {
       "name": "mdurl",
