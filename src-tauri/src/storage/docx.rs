@@ -106,8 +106,9 @@ fn open_bounded_archive(path: &Path) -> Result<ZipArchive<File>, &'static str> {
         if uncompressed_bytes > MAX_DOCX_ARCHIVE_UNCOMPRESSED_BYTES {
             return Err(ERROR_DOCX_ARCHIVE_LIMIT_EXCEEDED);
         }
-        content_types_count += usize::from(entry.name() == CONTENT_TYPES_ENTRY);
-        document_count += usize::from(entry.name() == DOCUMENT_ENTRY);
+        let name = entry.name().map_err(zip_error_code)?;
+        content_types_count += usize::from(name == CONTENT_TYPES_ENTRY);
+        document_count += usize::from(name == DOCUMENT_ENTRY);
     }
     if content_types_count != 1 || document_count != 1 {
         return Err(ERROR_DOCX_INVALID);
