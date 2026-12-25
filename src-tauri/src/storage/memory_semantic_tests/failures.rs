@@ -98,19 +98,38 @@ fn a_batch_that_cannot_be_saved_marks_the_index_failed() {
     );
 }
 
+/// On a full disk the `failed` state cannot be stored either, and the stored row still says "indexing". The settings
+/// view reads through another handle of the store than the worker, and must still stop showing work in progress (#330).
 #[test]
-fn a_failure_that_cannot_be_stored_keeps_the_first_cause() {
+fn a_failure_that_cannot_be_stored_is_reported_until_a_state_is_stored_again() {
     let store = store_with_chunks();
+    let settings_view = store.clone();
     refuse(
         &store,
         "UPDATE ON memory_semantic_metadata WHEN NEW.state = 'failed'",
     );
 
-    let (logged, state, _) = failed_batch(&store, &mut FixtureEmbedder::new(2));
+    let (logged, ..) = failed_batch(&store, &mut FixtureEmbedder::new(2));
 
     assert_eq!(
         logged,
         "internal: embedding_dimensions; state not saved: internal: Error code 1811: constraint failed"
     );
-    assert_eq!(state, SemanticIndexState::Indexing);
+    let shown = settings_view
+        .semantic_index_progress()
+        .expect("progress should load");
+    assert_eq!(
+        (shown.state, shown.error_code.as_deref()),
+        (SemanticIndexState::Failed, Some("embedding_dimensions"))
+    );
+
+    // The next batch works, so the stored state counts again.
+    store
+        .process_next_semantic_batch(&mut FixtureEmbedder::new(EMBEDDING_DIMENSIONS), 2)
+        .expect("the batch should be saved");
+    let shown = settings_view
+        .semantic_index_progress()
+        .expect("progress should load");
+    assert_ne!(shown.state, SemanticIndexState::Failed);
+    assert_eq!(shown.error_code, None);
 }

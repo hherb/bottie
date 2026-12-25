@@ -184,6 +184,7 @@ fn staged_migration(
     let candidate_store = ConversationStore {
         path: candidate.clone(),
         recovery_required: Arc::new(AtomicBool::new(false)),
+        unsaved_semantic_failure: Arc::default(),
     };
     let candidate_result = (|| {
         if fault == MigrationFault::BeforeCandidateMigration {

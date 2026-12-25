@@ -148,6 +148,9 @@ const MAX_CONVERSATION_TITLE_CHARACTERS: usize = 80;
 pub(crate) struct ConversationStore {
     path: PathBuf,
     recovery_required: Arc<AtomicBool>,
+    /// The code of a semantic-index failure whose `failed` state could not be stored, as on a full disk (#330).
+    /// Clones share it: the indexing worker sets it, and the settings view reads it through `AppState`'s store.
+    unsaved_semantic_failure: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl ConversationStore {

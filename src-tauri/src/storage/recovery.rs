@@ -93,6 +93,7 @@ impl ConversationStore {
             let store = Self {
                 path,
                 recovery_required: Arc::new(AtomicBool::new(false)),
+                unsaved_semantic_failure: Arc::default(),
             };
             // Saves the pause, so a recovery that fails part-way still starts in recovery next launch.
             store.require_recovery();

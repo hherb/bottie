@@ -26,6 +26,7 @@ impl ConversationStore {
         let store = Self {
             path,
             recovery_required: Arc::new(AtomicBool::new(false)),
+            unsaved_semantic_failure: Arc::default(),
         };
         let mut connection = store.open().map_err(during("store open"))?;
         store.migrate(&mut connection)?;

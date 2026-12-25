@@ -172,17 +172,36 @@ impl ConversationStore {
     /// Marks the index failed without deleting resumable vectors, and returns `cause` for Recent diagnostics.
     ///
     /// `cause` is path-free: a stable code, or "code: detail". Only the code is stored, because the settings view looks
-    /// its text up. When the state cannot be stored, that view keeps showing work in progress, so the result says so.
+    /// its text up. When the state cannot be stored, as on a full disk, the result says so, and the code is kept in
+    /// memory for `semantic_index_progress`: the stored row would keep showing work in progress (#330).
     pub(crate) fn record_semantic_failure(&self, cause: String) -> String {
         let code = cause.split(':').next();
         match self.update_semantic_state("failed", code) {
             Ok(()) => cause,
-            Err(error) => format!("{cause}; state not saved: {}", error.log_text()),
+            Err(error) => {
+                self.set_unsaved_semantic_failure(code.map(str::to_owned));
+                format!("{cause}; state not saved: {}", error.log_text())
+            }
         }
     }
 
-    /// Returns durable path-free semantic progress for the native worker.
+    /// Remembers the code of a failure whose state could not be stored, or with `None` forgets it, because a state
+    /// was stored since.
+    fn set_unsaved_semantic_failure(&self, code: Option<String>) {
+        *self
+            .unsaved_semantic_failure
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = code;
+    }
+
+    /// Returns path-free semantic progress for the native worker and the settings view: the stored row, or `failed`
+    /// with the code of a failure that could not be stored (`record_semantic_failure`).
     pub(crate) fn semantic_index_progress(&self) -> Result<SemanticIndexProgress, StorageError> {
+        let unsaved_failure = self
+            .unsaved_semantic_failure
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         let connection = self.open()?;
         connection
             .query_row(
@@ -201,11 +220,14 @@ impl ConversationStore {
             .map_err(StorageError::from)
             .and_then(|(state, completed, total, error_code)| {
                 Ok(SemanticIndexProgress {
-                    state: SemanticIndexState::from_database(&state)?,
+                    state: match unsaved_failure {
+                        Some(_) => SemanticIndexState::Failed,
+                        None => SemanticIndexState::from_database(&state)?,
+                    },
                     completed_chunks: usize::try_from(completed)
                         .map_err(|_| StorageError::internal())?,
                     total_chunks: usize::try_from(total).map_err(|_| StorageError::internal())?,
-                    error_code,
+                    error_code: unsaved_failure.or(error_code),
                 })
             })
     }
@@ -229,14 +251,15 @@ impl ConversationStore {
             [now_ms()?],
         )?;
         transaction.commit()?;
+        self.set_unsaved_semantic_failure(None);
         self.semantic_index_progress()
     }
 
     /// Embeds and atomically commits one bounded batch, returning no item when fully current.
     ///
     /// Any failure of the batch marks the index failed, and the error's log text names the cause (#226). If that
-    /// state cannot be stored, the log text says so and the index keeps its earlier state. A `batch_size` out of
-    /// range fails before any of this.
+    /// state cannot be stored, the log text says so, and the failure is reported from memory until a state is stored
+    /// again (#330). A `batch_size` out of range fails before any of this.
     pub(crate) fn process_next_semantic_batch(
         &self,
         embedder: &mut impl SemanticEmbedder,
@@ -399,6 +422,7 @@ impl ConversationStore {
              WHERE singleton = 1",
             params![state, error_code, now_ms()?],
         )?;
+        self.set_unsaved_semantic_failure(None);
         Ok(())
     }
 
@@ -412,6 +436,7 @@ impl ConversationStore {
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         update_progress_in_transaction(&transaction, state, error_code)?;
         transaction.commit()?;
+        self.set_unsaved_semantic_failure(None);
         Ok(())
     }
 }

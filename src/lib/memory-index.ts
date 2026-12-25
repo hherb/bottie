@@ -13,17 +13,19 @@ export type SemanticIndexProgress = {
   errorCode: string | null;
 };
 
+// Only the code is stored, and one code covers several causes: a storage or folder failure can be a full disk, a
+// lock or missing permission, so its label names both things to check (#330).
 const FAILURE_LABELS: Record<string, string> = {
   embedding_count: "embedding output invalid",
   embedding_dimensions: "embedding output invalid",
   embedding_runtime: "embedding runtime unavailable",
   embedding_values: "embedding output invalid",
-  index_storage: "index could not be read or saved; check disk space",
+  index_storage: "index could not be read or saved; check disk space and folder access",
   // `model_cache` is no longer produced but may remain in an older durable index row.
   model_cache: "local model unavailable",
-  model_cache_dir: "local model folder unavailable; check disk space",
+  model_cache_dir: "local model folder unavailable; check disk space and folder access",
   model_cache_read: "local model files unreadable",
-  model_cache_ref: "local model folder unavailable; check disk space",
+  model_cache_ref: "local model folder unavailable; check disk space and folder access",
   model_contract: "local model unavailable",
   model_download: "local model download failed",
   model_integrity: "local model failed verification",

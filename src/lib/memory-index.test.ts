@@ -40,13 +40,13 @@ describe("semantic memory index presentation", () => {
   });
 
   it.each([
-    ["model_cache_dir", "local model folder unavailable; check disk space"],
+    ["model_cache_dir", "local model folder unavailable; check disk space and folder access"],
     ["model_cache_read", "local model files unreadable"],
-    ["model_cache_ref", "local model folder unavailable; check disk space"],
+    ["model_cache_ref", "local model folder unavailable; check disk space and folder access"],
     ["model_contract", "local model unavailable"],
     ["model_download", "local model download failed"],
     ["model_integrity", "local model failed verification"],
-    ["index_storage", "index could not be read or saved; check disk space"],
+    ["index_storage", "index could not be read or saved; check disk space and folder access"],
   ])("labels the %s failure", (errorCode, label) => {
     expect(memoryIndexCopy({ ...ready, state: "failed", completedChunks: 12, errorCode })).toBe(
       `Paused · 12 of 84 chunks · ${label}`,
