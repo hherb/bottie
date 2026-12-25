@@ -33,7 +33,8 @@ use super::{CURRENT_SCHEMA_VERSION, ConversationStore, StorageError, now_ms};
 /// The step every failure of a manual restore is logged under (#319).
 pub(super) const RESTORE_STEP: &str = "restore";
 const PRE_RESTORE_FILE_PREFIX: &str = "bottie-pre-restore";
-/// Names an earlier backup's WAL or journal while a new backup takes its place (`install_backup`).
+/// Names an earlier backup's `-wal`, `-shm` and `-journal` files while a new backup takes its place
+/// (`install_backup`). No sweep matches it.
 const EARLIER_BACKUP_PREFIX: &str = ".bottie-earlier-backup";
 pub(super) const MANUAL_BACKUP_STAGING_PREFIX: &str = ".bottie-backup";
 pub(super) const REQUIRED_BACKUP_TABLES: &[&str] = &[
@@ -257,12 +258,15 @@ impl ConversationStore {
         Ok(safety_copy_skipped)
     }
 
-    /// Opens the live store so that each commit is on disk when it returns.
+    /// Opens the live store so that each commit is on disk by the time the commit returns.
     ///
     /// Bottie's usual `synchronous = NORMAL` syncs a commit only at the next checkpoint. After a power loss the old
     /// database could then come back without its files, which the restore had already deleted (#327).
     pub(super) fn open_for_restore(&self) -> Result<Connection, StorageError> {
         let live = self.open()?;
+        if injected(Fault::OpenForRestore) {
+            return Err(StorageError::internal().because("injected failure"));
+        }
         live.pragma_update(None, "synchronous", "FULL")?;
         // On macOS a plain fsync does not empty the drive's own cache. Other systems ignore this setting.
         live.pragma_update(None, "fullfsync", true)?;
@@ -310,9 +314,13 @@ fn install_backup(staging: &Path, destination: &Path) -> Result<(), StorageError
     })
     .and_then(|()| fs::rename(staging, destination).map_err(|error| error.kind().to_string()));
     if let Err(failure) = installed {
-        // The -shm stays aside: SQLite rebuilds it, so it must not keep the others from going back.
+        // The -shm is deleted, not put back: SQLite rebuilds it, so it must not keep the others from going back.
         let put_back = move_database(&aside, destination, &["-journal", "-wal"], Fault::PutBack);
-        let _ = remove_sidecar(&aside, "-shm");
+        log_failed(
+            "backup",
+            "remove an earlier -shm file",
+            remove_sidecar(&aside, "-shm"),
+        );
         return Err(StorageError::backup_because(match put_back {
             Ok(()) => failure,
             Err(error) => format!(

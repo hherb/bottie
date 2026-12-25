@@ -62,7 +62,7 @@ fn a_backup_that_cannot_move_a_sidecar_away_fails_and_keeps_the_earlier_one_whol
     let error = with_faults(&[Fault::MoveAside], || live.backup_to(&earlier))
         .expect_err("a backup beside a stale WAL must not count as saved");
 
-    assert!(error.message.contains("-journal file"), "{error:?}");
+    assert!(error.message.contains("moving an earlier"), "{error:?}");
     assert_eq!(
         fs::read(&earlier).expect("earlier backup should read"),
         before
@@ -121,13 +121,36 @@ fn an_earlier_sidecar_that_cannot_be_deleted_does_not_fail_the_backup() {
     assert!(!with_suffix(&earlier, "-wal").exists());
     let logged = LOGGED_STEPS.take();
     assert!(
-        logged[0].starts_with("backup: remove an earlier -wal, -shm or -journal file: "),
+        logged.first().is_some_and(
+            |line| line.starts_with("backup: remove an earlier -wal, -shm or -journal file: ")
+        ),
+        "{logged:?}"
+    );
+}
+
+/// SQLite rebuilds an -shm, so it does not go back with the others; one that then cannot be deleted stays beside
+/// the backup, and only the log says so.
+#[test]
+fn an_shm_that_cannot_be_deleted_after_a_failed_backup_is_logged() {
+    let (live, _) = live_store_and_backup();
+    let earlier = test_database_path();
+    fs::create_dir(&earlier).expect("folder should be created");
+    add_sidecars(&earlier);
+    LOGGED_STEPS.take();
+
+    with_faults(&[Fault::RemoveChecked], || live.backup_to(&earlier))
+        .expect_err("the backup should not take the folder's place");
+
+    let logged = LOGGED_STEPS.take();
+    assert!(
+        logged.contains(&"backup: remove an earlier -shm file: other error".to_owned()),
         "{logged:?}"
     );
 }
 
 /// The restore deletes the previous files once it has committed, so that commit must be on disk by then, not only
-/// handed to the operating system (#327). A power loss cannot be tested, so this pins the settings that prevent it.
+/// handed to the operating system (#327). A power loss cannot be tested, so this pins the settings that make the
+/// commit durable.
 #[test]
 fn the_connection_a_restore_writes_through_syncs_every_commit() {
     let (live, _) = live_store_and_backup();

@@ -136,8 +136,9 @@ impl ConversationStore {
     ///
     /// Use when the live store's contents are unknown: `open()` then refuses connections, so nothing
     /// (chat, background workers, automatic backups) can build on half-restored data (#274, #275).
-    /// The pause is also saved as a marker file, so a relaunch keeps it (#277). Writing that file can fail;
-    /// the in-memory pause holds either way, and the restore commands report the gap through `recovery_pause_saved`.
+    /// The pause is also saved as a marker file, so a relaunch keeps it (#277). Writing that file can fail, which is
+    /// logged; the in-memory pause holds either way, and the restore commands report the gap through
+    /// `recovery_pause_saved`.
     pub(crate) fn require_recovery(&self) {
         self.recovery_required.store(true, Ordering::Release);
         log_failed(

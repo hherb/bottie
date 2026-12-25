@@ -1,4 +1,5 @@
-//! The files of one SQLite database on disk, the main file and its sidecars: moving and removing them together.
+//! The files of one SQLite database on disk, the main file and its sidecars: moving and removing them together. Also
+//! `remove_dir_checked`, the same checked removal for a folder tree.
 
 use std::{
     fs,
@@ -9,11 +10,12 @@ use std::{
 use super::fault_seam::{Fault, injected, unless_injected};
 
 /// The files SQLite keeps beside a database. It replays a leftover journal or WAL into whatever database is there.
-/// The -shm holds no data, so it comes first: where one cannot be removed, the others are still there.
+/// The -shm holds no data, so it comes first: `install_backup` moves them aside in this order and stops at the first
+/// that will not move, so the journal and the WAL are then still in place.
 pub(super) const DATABASE_SIDECAR_SUFFIXES: [&str; 3] = ["-shm", "-journal", "-wal"];
 
-/// Renames each file of a database in `order` and stops at the first failure. A file that is not
-/// there is skipped. A test can make the WAL's rename fail by arming `wal_fault`.
+/// Renames each file of a database in `order` and stops at the first failure. A file that is not there is skipped. A
+/// test can make the WAL's rename fail by arming `wal_fault`.
 pub(super) fn move_database(
     from: &Path,
     to: &Path,

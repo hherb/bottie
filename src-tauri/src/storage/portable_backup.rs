@@ -228,8 +228,8 @@ pub(super) fn missing_content_count(
 }
 
 /// The backup-only tables could not be removed from a database. For the staged copy no safety copy exists yet, so this
-/// must not return `restore()`, which promises one (#325). A rollback of the live store also strips it, and
-/// replaces this error with its own.
+/// must not return `restore()`, which promises one (#325). `roll_back_live_database` strips the live store through
+/// the same code, and replaces this error with its own.
 fn strip_failed(error: rusqlite::Error) -> StorageError {
     let cause = sqlite_cause(&error);
     StorageError::restore_not_started(&cause).because(format!("strip payload: {cause}"))

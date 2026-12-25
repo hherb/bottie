@@ -12,6 +12,9 @@ use super::{
     tests::{self, test_database_path},
 };
 
+const NOT_READ_BACK: &str = "Bottie could not start the restore (its copy of the backup could not be read back). \
+                             Your current data was not changed.";
+
 /// A backup that carries one attached file.
 fn backup_with_a_file() -> PathBuf {
     let (source, _) = live_store_and_backup();
@@ -73,7 +76,28 @@ fn a_recovery_that_cannot_copy_or_unpack_the_backup_says_nothing_changed() {
             "{fault:?}: {error:?}"
         );
         assert!(store.is_recovery_required());
+        assert_eq!(
+            std::fs::read(&store.path).expect("the damaged store should still be there"),
+            b"damaged live store"
+        );
+        assert!(!preserved.exists());
     }
+}
+
+/// The backup passed its checks a moment before, so a restore and a recovery must both blame Bottie's copy of it.
+#[test]
+fn a_staged_copy_that_cannot_be_read_back_is_not_called_invalid() {
+    let fault = [Fault::ReadStagedCopy];
+    let error = failed_before_the_safety_copy(&backup_with_a_file(), &fault);
+    assert_eq!(error.message, NOT_READ_BACK);
+
+    let store = damaged_store();
+    let preserved = store.restore_preservation_path().expect("folder path");
+    let error = with_faults(&fault, || {
+        store.restore_from(&backup_with_a_file(), &preserved)
+    })
+    .expect_err("the recovery should fail");
+    assert_eq!(error.message, NOT_READ_BACK);
 }
 
 /// The backup itself passed this check a moment before, so its copy on Bottie's disk is at fault.
@@ -82,11 +106,7 @@ fn a_staged_copy_that_fails_its_check_does_not_blame_the_backup() {
     let error =
         staged_copy_failed(StorageError::invalid_backup().because("quick_check: disk I/O error"));
 
-    assert_eq!(
-        error.message,
-        "Bottie could not start the restore (its copy of the backup could not be read back). \
-         Your current data was not changed."
-    );
+    assert_eq!(error.message, NOT_READ_BACK);
     assert_eq!(
         error.log_text(),
         "internal: staged copy: invalid_request: quick_check: disk I/O error"

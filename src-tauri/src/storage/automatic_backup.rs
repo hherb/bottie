@@ -372,7 +372,7 @@ fn remove_expired(
 }
 
 /// Diagnostic text for a backup folder that could not be fully read, or `None` when every entry was read.
-fn backup_folder_warning(unreadable: usize, incomplete: bool) -> Option<String> {
+pub(super) fn backup_folder_warning(unreadable: usize, incomplete: bool) -> Option<String> {
     if incomplete {
         return Some(
             "The automatic-backup folder could not be read in full, so retention and recovery may miss \

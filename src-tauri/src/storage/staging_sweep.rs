@@ -10,7 +10,8 @@
 //!
 //! `.bottie-attachment-rollback-*` directories are deliberately not swept: a crash between moving the live
 //! attachment root aside and installing the restored one leaves the user's only copy of those files there.
-//! `.bottie-migration-displaced-*` files are not swept either: each is a previous live store.
+//! `.bottie-migration-displaced-*` files are not swept either: each is a previous live store. Nor are
+//! `.bottie-earlier-backup-*` files: each is a WAL or journal that could not go back to its backup (#327).
 
 use std::{
     fs, io,
@@ -338,6 +339,19 @@ pub(super) mod tests {
                 !is_staging_file_name(&name, ".bottie-export", &suffixes),
                 "{name}"
             );
+        }
+    }
+
+    /// A WAL that could not go back to its backup holds commits that are nowhere else (#327).
+    #[test]
+    fn a_sidecar_moved_aside_from_an_earlier_backup_is_not_staging() {
+        let name = ".bottie-earlier-backup-67e55044-10b1-426f-9247-bb680e5fe0c8.sqlite3-wal";
+        for suffix in [".part", ".part-wal", ".sqlite3-wal"] {
+            assert!(!is_staging_file_name(
+                name,
+                MANUAL_BACKUP_STAGING_PREFIX,
+                &[suffix]
+            ));
         }
     }
 

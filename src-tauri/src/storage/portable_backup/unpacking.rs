@@ -9,7 +9,10 @@ use super::{
     NORMALIZED_DIRECTORY, StorageError, content_path, generated_content_path, sqlite_cause,
     table_exists, validate_portable_payload, validation::verify_bytes,
 };
-use crate::storage::fault_seam::{Fault, unless_injected};
+use crate::storage::{
+    fault_seam::{Fault, injected, unless_injected},
+    restore_staging::no_parent_folder,
+};
 
 /// The backup's payload could not be read.
 fn unreadable(error: rusqlite::Error) -> StorageError {
@@ -25,9 +28,7 @@ fn unpack_failed(error: std::io::Error) -> StorageError {
 /// Writes one unpacked file and syncs it, as attaching a file does: the restore deletes the previous files, so a
 /// power loss must not leave the new ones empty (#327).
 fn write_unpacked_file(path: &Path, bytes: &[u8]) -> Result<(), StorageError> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| StorageError::restore_not_started("no parent folder"))?;
+    let parent = path.parent().ok_or_else(|| no_parent_folder("unpack"))?;
     fs::create_dir_all(parent)
         .and_then(|()| {
             unless_injected(Fault::UnpackFiles, || {
@@ -45,6 +46,9 @@ pub(in crate::storage) fn extract_portable_payload(
     attachment_destination: &Path,
     generated_asset_destination: &Path,
 ) -> Result<bool, StorageError> {
+    if injected(Fault::ReadStagedCopy) {
+        return Err(StorageError::invalid_backup().because("payload: injected failure"));
+    }
     let connection = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(unreadable)?;
     if !validate_portable_payload(&connection)? {

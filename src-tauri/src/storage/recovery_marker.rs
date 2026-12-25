@@ -13,14 +13,16 @@ use std::{
 
 use super::{
     backup::{check_restore_source, safety_copy_timestamp_ms},
-    error::log_failed,
+    error::{log_failed, log_step},
     fault_seam::{Fault, injected},
 };
 
 /// Kept beside the live database, like the attachment and generated-asset folders.
 const RECOVERY_MARKER_FILE: &str = ".bottie-recovery-required";
 
-/// The step every failure to write, read or clear the marker is logged under (#326).
+/// The step under which a start logs why the marker pauses it, and under which a marker that could not be written
+/// (`require_recovery`), cleared (`clear_recovery_marker`) or read (`recovery_marker_exists`) is logged (#326). A
+/// restore logs its own marker write under `restore`, and a guided recovery an unreadable marker under its own step.
 pub(super) const MARKER_STEP: &str = "recovery marker";
 
 /// Written over a marker that could not be removed once its restore or recovery settled (#286): the live store is
@@ -198,9 +200,16 @@ pub(super) fn recovery_marker_pause(live: &Path) -> Option<String> {
     }
 }
 
-/// Whether a marker pauses the store; see `recovery_marker_pause`.
+/// Whether a marker pauses the store; see `recovery_marker_pause`. Logs a marker that cannot be read (#326): the
+/// restore commands only compare this answer, so the reason for a pause they did not expect would otherwise be lost.
 pub(super) fn recovery_marker_exists(live: &Path) -> bool {
-    recovery_marker_pause(live).is_some()
+    match marker_contents(live) {
+        Ok(contents) => contents.is_some(),
+        Err(error) => {
+            log_step(MARKER_STEP, unreadable_marker(error));
+            true
+        }
+    }
 }
 
 #[cfg(test)]

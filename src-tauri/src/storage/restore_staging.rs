@@ -35,7 +35,7 @@ impl RestoreStaging {
     pub(super) fn create(live: &Path) -> Result<Self, StorageError> {
         let parent = live
             .parent()
-            .ok_or_else(|| StorageError::restore_not_started("no parent folder"))?;
+            .ok_or_else(|| no_parent_folder("staging folder"))?;
         let folder = parent.join(format!("{RESTORE_STAGING_PREFIX}-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&folder).map_err(|error| {
             StorageError::restore_not_started(error.kind())
@@ -116,6 +116,12 @@ impl RestoreStaging {
             remove_dir_checked(&self.folder),
         );
     }
+}
+
+/// A path without a folder to work in, which no path Bottie builds is. `step` names the failed step in the log.
+pub(super) fn no_parent_folder(step: &str) -> StorageError {
+    StorageError::restore_not_started("no parent folder")
+        .because(format!("{step}: no parent folder"))
 }
 
 /// Rewords "Choose a valid Bottie backup." when Bottie's own staged copy failed a check that the backup itself had

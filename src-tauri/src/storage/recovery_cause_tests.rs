@@ -13,6 +13,8 @@ use super::{
     tests::test_database_path,
 };
 
+const NONE_FOUND: &str = "guided recovery: no usable recovery point was found";
+
 /// Starts the app's store at `live` and returns what the start logged.
 fn logged_by_start(live: PathBuf) -> Vec<String> {
     LOGGED_STEPS.take();
@@ -136,24 +138,74 @@ fn a_recovery_with_no_usable_point_logs_why_each_failed() {
              quick_check: Error code 26: file is not a database",
             "guided recovery: automatic backup of 2000 not used: \
              quick_check: Error code 26: file is not a database",
+            NONE_FOUND,
         ]
     );
+}
+
+/// Nothing is passed over here, so without this line the log would not show that a recovery was tried at all.
+#[test]
+fn a_recovery_with_no_point_at_all_says_so() {
+    let store = damaged_store();
+    fs::create_dir(store.path.with_file_name("automatic-backups"))
+        .expect("folder should be created");
+    LOGGED_STEPS.take();
+
+    let error = store
+        .latest_recovery_point()
+        .expect_err("there is no recovery point");
+
+    assert_eq!(error, StorageError::no_automatic_backup());
+    assert_eq!(LOGGED_STEPS.take(), [NONE_FOUND]);
 }
 
 #[test]
 fn a_recovery_that_cannot_list_the_backup_folder_says_so() {
     let store = damaged_store();
+    // A file cannot be listed as a folder.
+    fs::write(store.path.with_file_name("automatic-backups"), b"").expect("file should be written");
     LOGGED_STEPS.take();
 
     store
         .latest_recovery_point()
-        .expect_err("there is no backup folder");
+        .expect_err("the backup folder cannot be listed");
 
-    assert_eq!(
-        LOGGED_STEPS.take(),
-        [
-            "guided recovery: automatic backups not listed: internal: reading the backup folder: entity not found"
-        ]
+    let logged = LOGGED_STEPS.take();
+    let [not_listed, none_found] = logged.as_slice() else {
+        panic!("{logged:?}");
+    };
+    assert!(
+        not_listed.starts_with(
+            "guided recovery: automatic backups not listed: internal: reading the backup folder: "
+        ),
+        "{logged:?}"
+    );
+    assert_eq!(none_found, NONE_FOUND);
+}
+
+/// A failing disk keeps the pause, so the log must show that the marker, not the store, was the reason: at a start,
+/// and when a restore command asks whether the pause is saved.
+#[test]
+fn a_marker_that_cannot_be_read_is_logged_at_a_start_and_after_a_restore() {
+    let unreadable = "recovery marker: the recovery marker could not be read: ";
+    let (live, _) = live_store_and_backup();
+    // A folder cannot be read as a file.
+    fs::create_dir(live.path.with_file_name(".bottie-recovery-required"))
+        .expect("folder should take the marker's place");
+
+    let logged = logged_by_start(live.path.clone());
+    assert!(
+        logged
+            .first()
+            .is_some_and(|line| line.starts_with(unreadable)),
+        "{logged:?}"
+    );
+
+    assert!(live.recovery_pause_saved());
+    let logged = LOGGED_STEPS.take();
+    assert!(
+        matches!(logged.as_slice(), [line] if line.starts_with(unreadable)),
+        "{logged:?}"
     );
 }
 

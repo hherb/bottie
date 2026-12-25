@@ -1,4 +1,4 @@
-//! A failed batch says why, and never leaves the index marked as still working (#226).
+//! A failed batch says why. It marks the index failed, or says that it could not (#226).
 
 use super::{
     super::{ConversationStore, memory_semantic::SemanticEmbedder, tests::test_database_path},

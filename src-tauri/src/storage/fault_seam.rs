@@ -1,10 +1,10 @@
-//! Test-only fault injection for restore and recovery steps that are hard to make fail portably from inside
-//! `restore_from` (#281).
+//! Test-only fault injection for backup, restore and recovery steps that are hard to make fail portably from inside
+//! `backup_to` or `restore_from` (#281).
 //!
 //! Production builds compile [`injected`] to `false`. Tests arm faults with [`with_faults`]; the faults are
 //! thread-local, so tests running in parallel never see each other's faults.
 
-/// A restore or recovery step a test can force to fail.
+/// A backup, restore or recovery step a test can force to fail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(test), allow(dead_code))]
 pub(super) enum Fault {
@@ -12,6 +12,12 @@ pub(super) enum Fault {
     CopyBackup,
     /// Writing the files a backup carries into the staging folder (`write_unpacked_file`), as on a full disk (#325).
     UnpackFiles,
+    /// Reading the files a backup carries out of Bottie's own copy of it (`extract_portable_payload`), as when that
+    /// copy went bad on disk after the backup itself passed its checks (#325).
+    ReadStagedCopy,
+    /// Opening the connection that a restore writes the live database through (`open_for_restore`). Only that
+    /// connection syncs each commit, so a restore that this fault does not stop writes through another one (#327).
+    OpenForRestore,
     /// SQLite's restore of the staged backup into the live database (`restore_through_staging`).
     LiveRestore,
     /// Copying the pre-restore safety copy back after a failed restore (`roll_back_live_database`).

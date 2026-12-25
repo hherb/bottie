@@ -49,12 +49,14 @@ impl FastEmbedder {
     /// Loads or downloads the Q4 EmbeddingGemma model through the app-owned cache directory, or
     /// through `HF_HOME` and `HF_ENDPOINT` for the pinned snapshot when those are set.
     ///
-    /// Failures return path-free codes so diagnostics say which stage broke (#231):
-    /// `model_contract`, `model_cache_dir`, `model_download` (client setup, fetch, or the hf-hub cache
-    /// write, which share one I/O error), `model_cache_read`, `model_integrity`, `model_cache_ref`, and
-    /// `model_runtime`, followed by FastEmbed's kind of failure (`failure_kind`).
+    /// Failures return path-free codes so diagnostics say which stage broke (#231): `model_contract`,
+    /// `model_cache_dir`, `model_download` (client setup, fetch, or the hf-hub cache write, which share one I/O
+    /// error), `model_cache_read`, `model_integrity`, `model_cache_ref` and `model_runtime`.
+    ///
+    /// A code whose stage has a cause is followed by ": " and the kind of that cause (#226): an `io::ErrorKind`,
+    /// the variant of hf-hub's error (`variant_name`), or FastEmbed's kind of failure (`failure_kind`).
     pub(crate) fn load(cache_dir: PathBuf) -> Result<Self, String> {
-        std::fs::create_dir_all(&cache_dir).map_err(|_| "model_cache_dir")?;
+        std::fs::create_dir_all(&cache_dir).map_err(io_failed("model_cache_dir"))?;
         prepare_pinned_model_snapshot(&cache_dir)?;
         let options = TextInitOptions::new(EmbeddingModel::EmbeddingGemma300MQ4)
             .with_cache_dir(cache_dir)
@@ -72,10 +74,25 @@ fn failure_kind(error: &fastembed::Error) -> String {
     if let fastembed::Error::Ort(error) = error {
         return format!("Ort {:?}", error.code());
     }
+    variant_name(error)
+}
+
+/// The name of an error enum's variant, without its fields: they can hold a path, a URL or a response body.
+fn variant_name(error: &impl std::fmt::Debug) -> String {
     format!("{error:?}")
         .chars()
         .take_while(char::is_ascii_alphanumeric)
         .collect()
+}
+
+/// Names `code` and the kind of the I/O failure, such as "model_cache_dir: permission denied". The kind holds no path.
+fn io_failed(code: &'static str) -> impl Fn(std::io::Error) -> String {
+    move |error| format!("{code}: {}", error.kind())
+}
+
+/// Names `model_download` and the variant of hf-hub's error, such as "model_download: RequestError".
+fn download_failed(error: hf_hub::api::sync::ApiError) -> String {
+    format!("model_download: {}", variant_name(&error))
 }
 
 /// Downloads only the compiled revision, verifies every file, then points FastEmbed's main cache ref at it.
@@ -94,7 +111,7 @@ fn prepare_pinned_model_snapshot(default_cache_dir: &PathBuf) -> Result<(), Stri
         .with_endpoint(endpoint)
         .with_progress(false)
         .build()
-        .map_err(|_| "model_download")?;
+        .map_err(download_failed)?;
     let revision = contract.embedding_gemma.revision.clone();
     let repository = contract.embedding_gemma.repository.clone();
     let pinned = api.repo(Repo::with_revision(
@@ -106,14 +123,14 @@ fn prepare_pinned_model_snapshot(default_cache_dir: &PathBuf) -> Result<(), Stri
     Cache::new(cache_dir)
         .repo(Repo::new(repository, RepoType::Model))
         .create_ref(&revision)
-        .map_err(|_| "model_cache_ref".to_owned())
+        .map_err(io_failed("model_cache_ref"))
 }
 
 /// Fetches and verifies the exact model files without retaining remote bodies or cache paths in errors.
 fn verify_pinned_files(repo: &ApiRepo, files: &[ModelFileContract]) -> Result<(), String> {
     for expected in files {
-        let path = repo.get(&expected.path).map_err(|_| "model_download")?;
-        let file = File::open(path).map_err(|_| "model_cache_read")?;
+        let path = repo.get(&expected.path).map_err(download_failed)?;
+        let file = File::open(path).map_err(io_failed("model_cache_read"))?;
         verify_model_reader(file, expected.size, &expected.sha256)?;
     }
     Ok(())
@@ -129,7 +146,9 @@ fn verify_model_reader(
     let mut size = 0_u64;
     let mut buffer = [0_u8; 64 * 1024];
     loop {
-        let count = reader.read(&mut buffer).map_err(|_| "model_cache_read")?;
+        let count = reader
+            .read(&mut buffer)
+            .map_err(io_failed("model_cache_read"))?;
         if count == 0 {
             break;
         }
@@ -192,6 +211,25 @@ mod tests {
         assert_eq!(failure_kind(&retrieval), "ModelRetrieval");
     }
 
+    /// A permission problem and a missing folder would otherwise both read as one bare code.
+    #[test]
+    fn a_cache_folder_that_cannot_be_created_names_the_kind_of_io_failure() {
+        let blocker =
+            std::env::temp_dir().join(format!("bottie-model-blocker-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&blocker, b"not a directory").expect("blocking file should be created");
+
+        let error = FastEmbedder::load(blocker.join("cache"))
+            .err()
+            .expect("a file cannot hold the cache folder");
+
+        let kind = error.strip_prefix("model_cache_dir: ");
+        assert!(
+            kind.is_some_and(|kind| !kind.is_empty() && !kind.contains('/')),
+            "{error}"
+        );
+        let _ = std::fs::remove_file(blocker);
+    }
+
     #[test]
     fn unreadable_model_file_reports_a_read_code_not_a_generic_cache_code() {
         struct FailingReader;
@@ -203,7 +241,7 @@ mod tests {
 
         assert_eq!(
             verify_model_reader(FailingReader, 3, "00"),
-            Err("model_cache_read".into())
+            Err("model_cache_read: other error".into())
         );
     }
 }

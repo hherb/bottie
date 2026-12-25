@@ -234,7 +234,9 @@ impl ConversationStore {
 
     /// Embeds and atomically commits one bounded batch, returning no item when fully current.
     ///
-    /// Any failure marks the index failed, and the error's log text names the cause (#226).
+    /// Any failure of the batch marks the index failed, and the error's log text names the cause (#226). If that
+    /// state cannot be stored, the log text says so and the index keeps its earlier state. A `batch_size` out of
+    /// range fails before any of this.
     pub(crate) fn process_next_semantic_batch(
         &self,
         embedder: &mut impl SemanticEmbedder,

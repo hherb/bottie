@@ -172,6 +172,22 @@ fn a_restore_whose_live_store_cannot_be_opened_logs_what_sqlite_said() {
     );
 }
 
+/// Only `open_for_restore` syncs each commit (#327), so a restore must not write the live store through any other
+/// connection: one that did would not be stopped here.
+#[test]
+fn a_restore_writes_the_live_store_through_the_syncing_connection() {
+    let (live, backup) = live_store_and_backup();
+
+    let (error, logged) = failed_restore(&live, &backup, &[Fault::OpenForRestore]);
+
+    assert_eq!(error, StorageError::restore());
+    assert_eq!(
+        logged.first().map(String::as_str),
+        Some("restore: open: internal: injected failure")
+    );
+    assert_eq!(titles(&live), ["Live"]);
+}
+
 /// A backup that carries attachments and generated images, unlike a bare copy of a store.
 fn backup_with_files() -> std::path::PathBuf {
     let (source, _) = live_store_and_backup();
