@@ -183,7 +183,7 @@ fn run_worker(
     }
 }
 
-/// Loads the model on first use, returning the load's own error code (such as `model_cache_dir`) on failure (#226).
+/// Loads the model on first use, returning the load's own cause (such as `model_cache_dir: <kind>`) on failure (#226).
 fn loaded_embedder<'a>(
     cache_dir: &Path,
     embedder: &'a mut Option<FastEmbedder>,
@@ -210,10 +210,7 @@ fn process_requested_work(
 ) -> WorkerOutcome {
     let progress = match conversations.semantic_index_progress() {
         Ok(progress) => progress,
-        Err(error) => {
-            record_failure(diagnostics.clone(), "Semantic indexing paused", error.code);
-            return WorkerOutcome::Failed;
-        }
+        Err(error) => return storage_failed(conversations, diagnostics, &error),
     };
     if progress.total_chunks == progress.completed_chunks
         && progress.state == SemanticIndexState::Ready
@@ -222,19 +219,18 @@ fn process_requested_work(
     }
     if embedder.is_none() {
         if let Err(error) = conversations.mark_semantic_model_loading() {
-            record_failure(diagnostics.clone(), "Semantic indexing paused", error.code);
-            return WorkerOutcome::Failed;
+            return storage_failed(conversations, diagnostics, &error);
         }
         record_loading(diagnostics.clone());
         match FastEmbedder::load(cache_dir.clone()) {
             Ok(loaded) => *embedder = Some(loaded),
-            Err(code) => {
-                // An unsaved failure leaves the settings view on "Preparing local model", so say so.
-                let code = match conversations.mark_semantic_failed(&code) {
-                    Ok(()) => code,
-                    Err(error) => format!("{code}; state not saved: {}", error.code),
-                };
-                record_failure(diagnostics.clone(), "Local memory model unavailable", &code);
+            Err(cause) => {
+                let cause = conversations.record_semantic_failure(cause);
+                record_failure(
+                    diagnostics.clone(),
+                    "Local memory model unavailable",
+                    &cause,
+                );
                 return WorkerOutcome::Failed;
             }
         }
@@ -249,10 +245,27 @@ fn process_requested_work(
             WorkerOutcome::Idle
         }
         Err(error) => {
-            record_failure(diagnostics.clone(), "Semantic indexing paused", error.code);
+            record_failure(
+                diagnostics.clone(),
+                "Semantic indexing paused",
+                &error.log_text(),
+            );
             WorkerOutcome::Failed
         }
     }
+}
+
+/// Marks the index failed after a store error outside a batch, and records the cause. A batch does this itself, but
+/// without it the settings view would keep showing the state an earlier step stored, such as "Indexing" (#226).
+fn storage_failed(
+    conversations: &ConversationStore,
+    diagnostics: &Diagnostics,
+    error: &StorageError,
+) -> WorkerOutcome {
+    let cause =
+        conversations.record_semantic_failure(format!("index_storage: {}", error.log_text()));
+    record_failure(diagnostics.clone(), "Semantic indexing paused", &cause);
+    WorkerOutcome::Failed
 }
 
 /// Applies one scheduler command without touching chunk or model content.
@@ -306,16 +319,16 @@ fn record_loading(diagnostics: Diagnostics) {
 }
 
 /// Records a stable path-free worker failure without blocking the native thread.
-fn record_failure(diagnostics: Diagnostics, event: &'static str, code: &str) {
-    let detail = failure_detail(code);
+fn record_failure(diagnostics: Diagnostics, event: &'static str, cause: &str) {
+    let detail = failure_detail(cause);
     tauri::async_runtime::spawn(async move {
         record_diagnostic(&diagnostics, "error", event, None, Some(&detail)).await;
     });
 }
 
-/// Retry note for a failure diagnostic, naming the path-free error code (#231).
-fn failure_detail(code: &str) -> String {
-    format!("Bottie will retry the local semantic index after its next wake. ({code})")
+/// Retry note for a failure diagnostic, naming the path-free cause (#231).
+fn failure_detail(cause: &str) -> String {
+    format!("Bottie will retry the local semantic index after its next wake. ({cause})")
 }
 
 /// Records completion counts without exposing chunks, model paths, or cache paths.
@@ -345,9 +358,65 @@ mod tests {
 
         let error = loaded_embedder(&blocker.join("cache"), &mut embedder).err();
 
-        assert_eq!(error.as_deref(), Some("model_cache_dir"));
+        assert!(
+            error
+                .as_deref()
+                .is_some_and(|cause| cause.starts_with("model_cache_dir: ")),
+            "{error:?}"
+        );
         assert!(embedder.is_none());
         let _ = std::fs::remove_file(blocker);
+    }
+
+    /// The settings view reads the stored state, so a step that fails outside a batch must store its failure too.
+    /// Otherwise that view keeps showing "Indexing" until the next wake (#226).
+    #[test]
+    fn a_step_that_fails_outside_a_batch_marks_the_index_failed_and_names_its_cause() {
+        for (arrangement, cause, state_saved) in [
+            // The progress cannot be read. Nothing can be stored then either, and the diagnostic says so.
+            (
+                "DROP TABLE memory_semantic_metadata",
+                "index_storage: internal: Error code 1: SQL logic error; \
+                 state not saved: internal: Error code 1: SQL logic error",
+                false,
+            ),
+            // The "loading model" state cannot be saved.
+            (
+                "UPDATE memory_semantic_metadata SET state = 'pending';
+                 CREATE TRIGGER refuse BEFORE UPDATE ON memory_semantic_metadata
+                 WHEN NEW.state = 'loading_model' BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+                "index_storage: internal: Error code 1811: constraint failed",
+                true,
+            ),
+        ] {
+            let path = std::env::temp_dir()
+                .join(format!("bottie-indexer-{}.sqlite3", uuid::Uuid::new_v4()));
+            let store =
+                ConversationStore::initialize(path.clone()).expect("store should initialize");
+            rusqlite::Connection::open(&path)
+                .and_then(|connection| connection.execute_batch(arrangement))
+                .expect("the index row should be changed");
+            let diagnostics = Diagnostics::default();
+
+            let outcome = process_requested_work(&path, &store, &diagnostics, &mut None);
+
+            assert!(matches!(outcome, WorkerOutcome::Failed), "{cause}");
+            if state_saved {
+                let progress = store
+                    .semantic_index_progress()
+                    .expect("progress should load");
+                assert_eq!(
+                    (progress.state, progress.error_code.as_deref()),
+                    (SemanticIndexState::Failed, Some("index_storage"))
+                );
+            }
+            crate::worker_pause::tests::recorded_events(&diagnostics);
+            let details: Vec<_> = tauri::async_runtime::block_on(diagnostics.lock())
+                .iter()
+                .map(|entry| entry.detail.clone())
+                .collect();
+            assert_eq!(details, [Some(failure_detail(cause))]);
+        }
     }
 
     #[test]

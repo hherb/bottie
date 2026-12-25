@@ -12,7 +12,7 @@ use super::{
 };
 
 /// A store that started in recovery because its file is damaged.
-fn damaged_store() -> ConversationStore {
+pub(super) fn damaged_store() -> ConversationStore {
     let live = test_database_path();
     fs::write(&live, b"damaged live store").expect("live store should be damaged");
     ConversationStore::initialize_for_app(live)
@@ -160,7 +160,7 @@ fn a_restore_that_cannot_make_its_safety_copy_changes_nothing_and_logs_the_cause
 #[test]
 fn a_restore_whose_live_store_cannot_be_opened_logs_what_sqlite_said() {
     let (live, backup) = live_store_and_backup();
-    super::backup::remove_database_files(&live.path);
+    super::database_files::remove_database_files(&live.path);
     fs::create_dir(&live.path).expect("folder should take the store's place");
 
     let (error, logged) = failed_restore(&live, &backup, &[]);
@@ -170,6 +170,22 @@ fn a_restore_whose_live_store_cannot_be_opened_logs_what_sqlite_said() {
         logged,
         ["restore: internal: safety copy: internal: Error code 14: unable to open database file"]
     );
+}
+
+/// Only `open_for_restore` syncs each commit (#327), so a restore must not write the live store through any other
+/// connection: one that did would not be stopped here.
+#[test]
+fn a_restore_writes_the_live_store_through_the_syncing_connection() {
+    let (live, backup) = live_store_and_backup();
+
+    let (error, logged) = failed_restore(&live, &backup, &[Fault::OpenForRestore]);
+
+    assert_eq!(error, StorageError::restore());
+    assert_eq!(
+        logged.first().map(String::as_str),
+        Some("restore: open: internal: injected failure")
+    );
+    assert_eq!(titles(&live), ["Live"]);
 }
 
 /// A backup that carries attachments and generated images, unlike a bare copy of a store.

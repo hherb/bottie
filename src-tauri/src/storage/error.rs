@@ -18,12 +18,13 @@ pub(crate) struct StorageError {
     pub(crate) code: &'static str,
     /// Human-readable failure safe to show in the interface.
     pub(crate) message: String,
-    /// Path-free cause for the failure log (`during`). It is never sent to the interface (#319).
+    /// Path-free cause for the failure log (`during`) and Recent diagnostics (`log_text`). It is not serialized with
+    /// the error, so no command result carries it (#319).
     #[serde(skip)]
     cause: Option<String>,
 }
 
-/// Two errors are equal when the user sees the same failure; the cause is only for the log.
+/// Two errors are equal when the user sees the same failure; the cause is not part of what a command returns.
 impl PartialEq for StorageError {
     fn eq(&self, other: &Self) -> bool {
         (self.code, &self.message) == (other.code, &other.message)
@@ -106,8 +107,8 @@ impl StorageError {
         }
     }
 
-    /// Attaches the cause that `during` logs. It must never contain a path: pass an error code,
-    /// `sqlite_cause`, an `io::ErrorKind`, a `CheckFailed` or a fixed string.
+    /// Attaches the cause that `during` logs and `log_text` returns. It must never contain a path: pass an error
+    /// code, `sqlite_cause`, an `io::ErrorKind`, a `CheckFailed` or a fixed string.
     pub(super) fn because(self, cause: impl std::fmt::Display) -> Self {
         Self {
             cause: Some(cause.to_string()),
@@ -115,8 +116,8 @@ impl StorageError {
         }
     }
 
-    /// This error for the failure log: its code, and its cause when it has one.
-    pub(super) fn log_text(&self) -> String {
+    /// This error for the failure log or Recent diagnostics: its code, and its cause when it has one.
+    pub(crate) fn log_text(&self) -> String {
         match &self.cause {
             Some(cause) => format!("{}: {cause}", self.code),
             None => self.code.to_owned(),
@@ -222,7 +223,7 @@ impl StorageError {
             message: format!(
                 "Bottie could not update its automatic local backups ({step}: {cause})."
             ),
-            cause: None,
+            cause: Some(format!("{step}: {cause}")),
         }
     }
 

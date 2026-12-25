@@ -46,7 +46,8 @@ describe("semantic memory index presentation", () => {
     ["model_contract", "local model unavailable"],
     ["model_download", "local model download failed"],
     ["model_integrity", "local model failed verification"],
-  ])("labels the %s load failure", (errorCode, label) => {
+    ["index_storage", "index could not be read or saved; check disk space"],
+  ])("labels the %s failure", (errorCode, label) => {
     expect(memoryIndexCopy({ ...ready, state: "failed", completedChunks: 12, errorCode })).toBe(
       `Paused · 12 of 84 chunks · ${label}`,
     );

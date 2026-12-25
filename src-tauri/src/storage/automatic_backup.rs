@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::backup::remove_database_files;
+use super::database_files::remove_database_files;
 use super::portable_backup::{PayloadFault, SkippedFiles, omitted_file_count};
 use super::staging_sweep::{StagingSweep, remove_stale_staging, stale_staging_cutoff};
 use super::{ConversationStore, StorageError, now_ms};
@@ -372,7 +372,7 @@ fn remove_expired(
 }
 
 /// Diagnostic text for a backup folder that could not be fully read, or `None` when every entry was read.
-fn backup_folder_warning(unreadable: usize, incomplete: bool) -> Option<String> {
+pub(super) fn backup_folder_warning(unreadable: usize, incomplete: bool) -> Option<String> {
     if incomplete {
         return Some(
             "The automatic-backup folder could not be read in full, so retention and recovery may miss \

@@ -10,29 +10,32 @@ use rusqlite::{
     backup::{Backup, StepResult},
 };
 
+use super::database_files::{
+    DATABASE_SIDECAR_SUFFIXES, move_database, remove_database_files, remove_database_sidecars,
+    remove_dir_checked, remove_sidecar,
+};
 use super::error::{log_failed, log_step, sqlite_cause};
-use super::fault_seam::{Fault, injected, unless_injected};
+use super::fault_seam::{Fault, injected};
 use super::migration_validation::{
     CheckFailed, read_only_connection, schema_version, table_exists,
 };
 use super::portable_backup::{
-    SkippedFiles, embed_portable_payload, extract_portable_payload, missing_content_count,
-    omitted_file_count, strip_portable_payload, strip_portable_payload_from_connection,
-    validate_portable_payload,
+    SkippedFiles, embed_portable_payload, missing_content_count, omitted_file_count,
+    strip_portable_payload_from_connection, validate_portable_payload,
 };
 use super::recovery_marker::{clear_recovery_marker, write_recovery_marker};
 use super::restore_staging::{
-    RestoreStaging, install_attachment_staging, rollback_attachment_install,
+    RestoreStaging, install_attachment_staging, rollback_attachment_install, staged_copy_failed,
 };
 use super::staging_sweep::{StagingSweep, remove_stale_staging_files, stale_staging_cutoff};
 use super::{CURRENT_SCHEMA_VERSION, ConversationStore, StorageError, now_ms};
 
 /// The step every failure of a manual restore is logged under (#319).
 pub(super) const RESTORE_STEP: &str = "restore";
-/// The files SQLite keeps beside a database. It replays a leftover journal or WAL into whatever database is there.
-/// The -shm holds no data, so it comes first: where one cannot be removed, the others are still there.
-pub(super) const DATABASE_SIDECAR_SUFFIXES: [&str; 3] = ["-shm", "-journal", "-wal"];
 const PRE_RESTORE_FILE_PREFIX: &str = "bottie-pre-restore";
+/// Names an earlier backup's `-wal`, `-shm` and `-journal` files while a new backup takes its place
+/// (`install_backup`). No sweep matches it.
+const EARLIER_BACKUP_PREFIX: &str = ".bottie-earlier-backup";
 pub(super) const MANUAL_BACKUP_STAGING_PREFIX: &str = ".bottie-backup";
 pub(super) const REQUIRED_BACKUP_TABLES: &[&str] = &[
     "schema_migrations",
@@ -82,19 +85,7 @@ impl ConversationStore {
             uuid::Uuid::new_v4()
         ));
         let result = self.write_verified_backup(&staging).and_then(|skipped| {
-            // SQLite would replay a WAL or journal left from the earlier file into the new backup, so one that stays
-            // fails the backup and leaves the earlier file in place (#323).
-            DATABASE_SIDECAR_SUFFIXES
-                .iter()
-                .try_for_each(|suffix| remove_sidecar(destination, suffix))
-                .map_err(|error| {
-                    StorageError::backup_because(format!(
-                        "removing an earlier -wal, -shm or -journal file: {}",
-                        error.kind()
-                    ))
-                })?;
-            fs::rename(&staging, destination)
-                .map_err(|error| StorageError::backup_because(error.kind()))?;
+            install_backup(&staging, destination)?;
             Ok(skipped)
         });
         remove_database_files(&staging);
@@ -181,10 +172,8 @@ impl ConversationStore {
         let staging = &restore_staging.database();
         let attachment_staging = &restore_staging.attachments();
         let generated_asset_staging = &restore_staging.generated_assets();
-        validate_restore_source(staging)?;
-        let has_portable_payload =
-            extract_portable_payload(staging, attachment_staging, generated_asset_staging)?;
-        strip_portable_payload(staging)?;
+        validate_restore_source(staging).map_err(staged_copy_failed)?;
+        let has_portable_payload = restore_staging.unpack()?;
         let safety_copy_skipped = self.backup_to(safety_copy).map_err(|error| {
             StorageError::restore_safety_copy()
                 .because(format!("safety copy: {}", error.log_text()))
@@ -220,7 +209,7 @@ impl ConversationStore {
         } else {
             None
         };
-        let mut live = match self.open() {
+        let mut live = match self.open_for_restore() {
             Ok(live) => live,
             Err(error) => {
                 log_step(RESTORE_STEP, format!("open: {}", error.log_text()));
@@ -269,6 +258,21 @@ impl ConversationStore {
         Ok(safety_copy_skipped)
     }
 
+    /// Opens the live store so that each commit is on disk by the time the commit returns.
+    ///
+    /// Bottie's usual `synchronous = NORMAL` syncs a commit only at the next checkpoint. After a power loss the old
+    /// database could then come back without its files, which the restore had already deleted (#327).
+    pub(super) fn open_for_restore(&self) -> Result<Connection, StorageError> {
+        let live = self.open()?;
+        if injected(Fault::OpenForRestore) {
+            return Err(StorageError::internal().because("injected failure"));
+        }
+        live.pragma_update(None, "synchronous", "FULL")?;
+        // On macOS a plain fsync does not empty the drive's own cache. Other systems ignore this setting.
+        live.pragma_update(None, "fullfsync", true)?;
+        Ok(live)
+    }
+
     /// Puts both previous file roots back, trying each, and fails if either stayed replaced.
     fn roll_back_attachment_roots(
         &self,
@@ -283,6 +287,56 @@ impl ConversationStore {
         });
         generated.and(attachments)
     }
+}
+
+/// Renames a finished backup into place, over any earlier backup there.
+///
+/// SQLite would replay a WAL or journal left from the earlier file into the new backup, so one that stays fails the
+/// backup (#323). They can also hold commits that are nowhere else in the earlier backup, so they are only moved aside
+/// until the new backup is in place, and go back if it cannot take that place (#327).
+fn install_backup(staging: &Path, destination: &Path) -> Result<(), StorageError> {
+    // Not a staging name: the sweep must never delete a file that could not be put back.
+    let aside = backup_directory(destination).join(format!(
+        "{EARLIER_BACKUP_PREFIX}-{}.sqlite3",
+        uuid::Uuid::new_v4()
+    ));
+    let installed = move_database(
+        destination,
+        &aside,
+        &DATABASE_SIDECAR_SUFFIXES,
+        Fault::MoveAside,
+    )
+    .map_err(|error| {
+        format!(
+            "moving an earlier -wal, -shm or -journal file away: {}",
+            error.kind()
+        )
+    })
+    .and_then(|()| fs::rename(staging, destination).map_err(|error| error.kind().to_string()));
+    if let Err(failure) = installed {
+        // The -shm is deleted, not put back: SQLite rebuilds it, so it must not keep the others from going back.
+        let put_back = move_database(&aside, destination, &["-journal", "-wal"], Fault::PutBack);
+        log_failed(
+            "backup",
+            "remove an earlier -shm file",
+            remove_sidecar(&aside, "-shm"),
+        );
+        return Err(StorageError::backup_because(match put_back {
+            Ok(()) => failure,
+            Err(error) => format!(
+                "{failure}; the earlier backup's -wal or -journal file could not be put back ({}) and is kept beside \
+                 it as a {EARLIER_BACKUP_PREFIX} file",
+                error.kind()
+            ),
+        }));
+    }
+    // The new backup is complete, and nothing reads these files under their new names.
+    log_failed(
+        "backup",
+        "remove an earlier -wal, -shm or -journal file",
+        remove_database_sidecars(&aside),
+    );
+    Ok(())
 }
 
 /// The creation time a safety copy's file name carries (`bottie-pre-restore-<ms>-<uuid>.sqlite3`), or `None` for any
@@ -332,7 +386,7 @@ pub(super) fn validate_restore_source(path: &Path) -> Result<(), StorageError> {
 }
 
 /// Names the first check that the database at `path` fails.
-fn check_restore_source(path: &Path) -> Result<(), CheckFailed> {
+pub(super) fn check_restore_source(path: &Path) -> Result<(), CheckFailed> {
     let connection = read_only_connection(path)?;
     let integrity: String = connection
         .pragma_query_value(None, "quick_check", |row| row.get(0))
@@ -414,55 +468,4 @@ pub(super) fn roll_back_live_database(
         Err(error) => return Err(failed(sqlite_cause(&error))),
     }
     strip_portable_payload_from_connection(live).map_err(|error| failed(error.log_text()))
-}
-
-/// Removes the exact temporary database and any SQLite sidecars left by validation.
-pub(super) fn remove_database_files(path: &Path) {
-    let _ = remove_database_files_checked(path);
-}
-
-/// Removes a database and its SQLite sidecars. It tries every file and returns the first failure (#319).
-///
-/// A file that was already absent counts as removed. Use this where a leftover matters, e.g. a WAL that SQLite
-/// would replay into the next database opened at `path` (#279).
-pub(super) fn remove_database_files_checked(path: &Path) -> std::io::Result<()> {
-    let main_removed = remove_file_checked(path);
-    let sidecars_removed = remove_database_sidecars(path);
-    main_removed.and(sidecars_removed)
-}
-
-/// Removes only the SQLite sidecars of one exact database path. It tries each and returns the first failure.
-fn remove_database_sidecars(path: &Path) -> std::io::Result<()> {
-    let mut all_removed = Ok(());
-    for suffix in DATABASE_SIDECAR_SUFFIXES {
-        all_removed = all_removed.and(remove_sidecar(path, suffix));
-    }
-    all_removed
-}
-
-/// Removes one SQLite sidecar of the database at `path`; one that was already absent counts as removed.
-fn remove_sidecar(path: &Path, suffix: &str) -> std::io::Result<()> {
-    let mut sidecar = path.as_os_str().to_os_string();
-    sidecar.push(suffix);
-    remove_file_checked(&PathBuf::from(sidecar))
-}
-
-/// Removes one file; a file that was already absent counts as removed.
-fn remove_file_checked(path: &Path) -> std::io::Result<()> {
-    let removed = match fs::remove_file(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    };
-    // The removal runs even when a test makes it report a failure.
-    unless_injected(Fault::RemoveChecked, || removed)
-}
-
-/// Removes a folder tree; a folder that was already absent counts as removed.
-pub(super) fn remove_dir_checked(path: &Path) -> std::io::Result<()> {
-    let removed = match fs::remove_dir_all(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    };
-    // The removal runs even when a test makes it report a failure.
-    unless_injected(Fault::RemoveChecked, || removed)
 }

@@ -79,8 +79,11 @@ Manual backups and automatic ones share the portable backup format (`storage/por
   `storage/portable_backup/validation.rs`).
 - Failures keep a path-free cause (SQLite's code text or an `io::ErrorKind`) for diagnostics.
 - A manual backup is written and verified in a staging file. Just before that replaces an earlier backup, the earlier
-  one's `-wal`, `-shm` and `-journal` files are removed. If one cannot be removed, the backup fails and the earlier
-  file stays, because SQLite would replay a leftover WAL or journal into the new backup.
+  one's `-wal`, `-shm` and `-journal` files are moved aside, because SQLite would replay a leftover WAL or journal into
+  the new backup. If one cannot be moved, or the new backup cannot take its place, the backup fails and the WAL and
+  journal go back, because they can hold commits that the earlier file lacks. One that cannot go back stays beside the
+  backup as a `.bottie-earlier-backup-*` file, which no sweep removes. A Bottie killed between the move and the rename
+  leaves them there too, and the earlier backup is then without its WAL or journal (#333).
 
 ## Restore and recovery
 
@@ -88,6 +91,11 @@ A restore first copies the backup into a private staging folder (`storage/restor
 the current schema there. It then writes a pre-restore **safety copy** of the live database and restores the staged copy
 over it. If the restore fails, Rust rolls back through the safety copy and reports a rollback that fails too. A store
 left half-restored is paused: conversation and generation actions stop until a backup is restored.
+
+"Choose a valid Bottie backup." is only for a backup that fails its own checks. Until the safety copy exists, use
+`StorageError::restore_not_started` for every other failure: `StorageError::restore` promises that copy. The restore
+commits with `synchronous = FULL` and syncs each unpacked file, because it deletes the previous files right afterwards.
+Only file contents are synced: the folders that are renamed into place are not.
 
 The pause must survive a relaunch, because startup only detects SQLite corruption. `storage/recovery_marker.rs` writes
 `.bottie-recovery-required` next to the store. Its presence pauses the store, and a restore writes its safety copy's

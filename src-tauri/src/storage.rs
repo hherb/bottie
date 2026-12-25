@@ -27,6 +27,7 @@ mod branching;
 mod clock;
 mod conversation_attachments;
 mod conversation_loading;
+mod database_files;
 mod docx;
 mod error;
 mod export;
@@ -358,6 +359,8 @@ mod attachment_tests;
 #[cfg(test)]
 mod backup_missing_blob_tests;
 #[cfg(test)]
+mod backup_replacement_tests;
+#[cfg(test)]
 mod backup_tests;
 #[cfg(test)]
 mod branch_tests;
@@ -396,6 +399,8 @@ mod portable_export_tests;
 #[cfg(test)]
 mod rating_tests;
 #[cfg(test)]
+mod recovery_cause_tests;
+#[cfg(test)]
 mod recovery_tests;
 #[cfg(test)]
 mod restore_cause_tests;
@@ -403,6 +408,8 @@ mod restore_cause_tests;
 mod restore_fault_tests;
 #[cfg(test)]
 mod restore_marker_tests;
+#[cfg(test)]
+mod restore_message_tests;
 #[cfg(test)]
 mod restore_rollback_tests;
 #[cfg(test)]

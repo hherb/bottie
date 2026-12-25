@@ -95,7 +95,7 @@ fn a_killed_restore_whose_safety_copy_is_gone_says_so() {
     );
     assert_eq!(
         relaunched.store.interrupted_restore_copy_warning(),
-        Some("the pre-restore safety copy is missing")
+        Some("the pre-restore safety copy is missing".into())
     );
 }
 

@@ -94,7 +94,7 @@ pub(crate) fn record_recovery_startup(
             )
         })
         .await
-        .unwrap_or((None, Some("its safety copy could not be checked")));
+        .unwrap_or((None, Some("its safety copy could not be checked".into())));
         record_backup_folder_warning(&recovery_diagnostics, folder_warning).await;
         if let Some(reason) = copy_warning {
             record_diagnostic(

@@ -346,3 +346,4 @@ fn explicit_reindex_keeps_an_empty_index_ready() {
 }
 
 mod counters;
+mod failures;
