@@ -1,12 +1,10 @@
 # Bottie handover
 
-Last verified: 2026-12-25 (branch `fix/issues-325-326-327-restore-followups`).
+Last verified: 2026-12-25 (branch `fix/issues-329-332-restore-check-causes`, from `main` at PR #328's merge).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-24, PRs up to #324 are merged. In review: PR #328 (#325, #326, #327
-   and the semantic-indexer causes of #226, branch `fix/issues-325-326-327-restore-followups`). Land all work through
-   PRs.
+1. Check the PR list first. As of 2026-12-25, PRs up to #328 are merged. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
