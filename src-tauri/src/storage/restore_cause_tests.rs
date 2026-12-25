@@ -331,3 +331,20 @@ fn a_restore_that_cannot_create_its_staging_folder_says_it_did_not_start() {
     assert!(!live.is_recovery_required());
     assert_eq!(titles(&live), ["Live"]);
 }
+
+/// The restore is over by then, so the count has nothing to say about the backup (#332).
+#[test]
+fn a_failed_count_of_missing_files_names_what_sqlite_said() {
+    let connection = rusqlite::Connection::open_in_memory().expect("memory store should open");
+    // The catalogue lacks the columns the count reads, so SQLite refuses the statement.
+    connection
+        .execute_batch("CREATE TABLE attachments (id TEXT)")
+        .expect("table should be created");
+    let root = std::path::Path::new("unused");
+
+    let error = super::portable_backup::missing_content_count(&connection, root, root)
+        .expect_err("the count should fail");
+
+    assert_eq!(error, StorageError::internal());
+    assert_eq!(error.log_text(), "internal: Error code 1: SQL logic error");
+}

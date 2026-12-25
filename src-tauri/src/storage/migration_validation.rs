@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 
 use super::{DEFAULT_PROFILE_ID, error::sqlite_cause, memory_semantic, migrate::migration_name};
 
@@ -71,28 +71,52 @@ pub(super) struct SourceSnapshot(Vec<(String, Vec<String>)>);
 /// `StorageError::migration_step`. There is no `From` for `StorageError` on purpose, so a bare `?`
 /// cannot drop it unlogged.
 #[derive(Debug)]
-pub(super) struct CheckFailed(String);
+pub(super) struct CheckFailed {
+    /// The text for the log.
+    cause: String,
+    /// See `could_not_read`.
+    could_not_read: bool,
+}
 
 impl CheckFailed {
     /// A check whose SQLite call failed: names the check and SQLite's code and fixed text.
     pub(super) fn sqlite(check: &'static str) -> impl Fn(rusqlite::Error) -> Self {
-        move |error| Self(format!("{check}: {}", sqlite_cause(&error)))
+        move |error| Self {
+            cause: format!("{check}: {}", sqlite_cause(&error)),
+            // SQLite calling the file corrupt, or not a database, is a finding about the file. So is an error of
+            // rusqlite's own, such as a value of the wrong type, which has no SQLite code.
+            could_not_read: error.sqlite_error_code().is_some_and(|code| {
+                !matches!(code, ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase)
+            }),
+        }
     }
 
     /// A check whose file-system call failed: names the call and its `io::ErrorKind`.
     pub(super) fn io(check: &str, error: &std::io::Error) -> Self {
-        Self(format!("{check}: {}", error.kind()))
+        Self {
+            cause: format!("{check}: {}", error.kind()),
+            could_not_read: true,
+        }
     }
 
     /// A check that ran and found the database is not what it must be.
     pub(super) fn mismatch(check: impl Into<String>) -> Self {
-        Self(check.into())
+        Self {
+            cause: check.into(),
+            could_not_read: false,
+        }
+    }
+
+    /// Whether the check stopped because the file could not be read (a busy, locked or unreachable file, an I/O
+    /// error), so it says nothing about what the file holds. A restore must then not call a backup invalid (#329).
+    pub(super) fn could_not_read(&self) -> bool {
+        self.could_not_read
     }
 }
 
 impl std::fmt::Display for CheckFailed {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
+        formatter.write_str(&self.cause)
     }
 }
 
@@ -362,6 +386,34 @@ mod tests {
         ] {
             assert_eq!(failure_after(damage), failure, "{damage}");
         }
+    }
+
+    #[test]
+    fn only_a_file_that_could_not_be_read_leaves_its_content_unjudged() {
+        use rusqlite::ffi::{
+            SQLITE_BUSY, SQLITE_CANTOPEN, SQLITE_CORRUPT, SQLITE_IOERR, SQLITE_NOTADB,
+        };
+        let sqlite = |code| {
+            CheckFailed::sqlite("quick_check")(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(code),
+                None,
+            ))
+        };
+
+        for code in [SQLITE_IOERR, SQLITE_CANTOPEN, SQLITE_BUSY] {
+            assert!(sqlite(code).could_not_read(), "{code}");
+        }
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert!(CheckFailed::io("read", &denied).could_not_read());
+
+        for code in [SQLITE_CORRUPT, SQLITE_NOTADB] {
+            assert!(!sqlite(code).could_not_read(), "{code}");
+        }
+        assert!(!CheckFailed::mismatch("table profiles is missing").could_not_read());
+        // A value of the wrong type was read: the file is not what a backup must be.
+        let wrong_type =
+            rusqlite::Error::InvalidColumnType(0, "id".into(), rusqlite::types::Type::Null);
+        assert!(!CheckFailed::sqlite("default profile")(wrong_type).could_not_read());
     }
 
     #[test]

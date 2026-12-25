@@ -93,9 +93,10 @@ pub(crate) async fn restore_conversation_store(
     let Some(selected) = selected else {
         return Ok(cancelled_restore());
     };
-    let path = selected
-        .into_path()
-        .map_err(|_| StorageError::invalid_backup())?;
+    // The picker returned something that is not a file path, which says nothing about a backup's content (#332).
+    let path = selected.into_path().map_err(|_| {
+        StorageError::restore_not_started("the selected item is not a file on this computer")
+    })?;
     let file_name = leaf_name(&path, "selected backup");
     let recovery_required = state.conversations.is_recovery_required();
     let preservation_detail = if recovery_required {
@@ -255,12 +256,19 @@ async fn restore_worker_panicked(
     recovering: bool,
     preservation: &Path,
 ) -> StorageError {
+    // Never the panic's own text: it can come from a dependency and name a file (#332).
+    let detail = match panic {
+        tauri::Error::JoinError(stopped) if stopped.is_cancelled() => {
+            "The restore worker was cancelled."
+        }
+        _ => "The restore worker panicked.",
+    };
     record_diagnostic(
         &state.diagnostics,
         "error",
         "Restore stopped unexpectedly",
         None,
-        Some(&panic.to_string()),
+        Some(detail),
     )
     .await;
     let preserved =
@@ -328,7 +336,8 @@ fn background_work_stopped(state: &AppState) -> bool {
 }
 
 /// Counts files the just-restored data lacks. The restore already succeeded, so a failed count is
-/// `None` plus a `warn` diagnostic naming its error code rather than a failed restore (#228, #230).
+/// `None` plus a `warn` diagnostic naming its error code and path-free cause rather than a failed restore (#228,
+/// #230, #332).
 async fn reported_missing_files(
     state: &AppState,
     counted: Result<usize, StorageError>,
@@ -338,7 +347,7 @@ async fn reported_missing_files(
         Err(error) => {
             let detail = format!(
                 "Bottie could not count attachment or image files missing from the restored data ({}).",
-                error.code
+                error.log_text()
             );
             record_diagnostic(
                 &state.diagnostics,
