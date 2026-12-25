@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-25 (branch `fix/issues-329-332-restore-check-causes`, from `main` at PR #328's merge).
+Last verified: 2026-12-25 (branch `fix/issue-333-earlier-backup-sidecars`, from `main` at PR #335's merge).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-25, PRs up to #328 are merged. In review: PR #335 (#329 to #332, branch
-   `fix/issues-329-332-restore-check-causes`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-25, PRs up to #335 are merged. In progress: #333 on branch
+   `fix/issue-333-earlier-backup-sidecars`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -57,7 +57,7 @@ Last verified: 2026-12-25 (branch `fix/issues-329-332-restore-check-causes`, fro
 
 ## Audit fixes done
 
-2026-12-25 (#329 to #332, PR #335): no schema change.
+2026-12-25 (#329 to #332, PR #335, merged): no schema change.
 
 - #329: a backup that could not be read while it was checked (drive gone, locked, no access) is no longer called
   invalid. A restore or guided recovery says "Bottie could not start the restore (the backup could not be read: …)".
