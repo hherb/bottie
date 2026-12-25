@@ -18,6 +18,8 @@ pub(super) enum Fault {
     /// Opening the connection that a restore writes the live database through (`open_for_restore`). Only that
     /// connection syncs each commit, so a restore that this fault does not stop writes through another one (#327).
     OpenForRestore,
+    /// A restore's check of its updated copy of the backup, before it unpacks it (`restore_through_staging`).
+    CheckStagedCopy,
     /// SQLite's restore of the staged backup into the live database (`restore_through_staging`).
     LiveRestore,
     /// Copying the pre-restore safety copy back after a failed restore (`roll_back_live_database`).

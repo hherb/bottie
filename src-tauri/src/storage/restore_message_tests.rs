@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{
-    StorageError,
+    CURRENT_SCHEMA_VERSION, StorageError,
     fault_seam::{Fault, with_faults},
     restore_cause_tests::damaged_store,
     restore_fault_tests::{live_store_and_backup, titles},
@@ -87,6 +87,14 @@ fn a_recovery_that_cannot_copy_or_unpack_the_backup_says_nothing_changed() {
 /// The backup passed its checks a moment before, so a restore and a recovery must both blame Bottie's copy of it.
 #[test]
 fn a_staged_copy_that_cannot_be_read_back_is_not_called_invalid() {
+    // Only a restore checks its copy again after the update: a recovery checks the replacement it builds from it.
+    let error = failed_before_the_safety_copy(&backup_with_a_file(), &[Fault::CheckStagedCopy]);
+    assert_eq!(error.message, NOT_READ_BACK);
+    assert_eq!(
+        error.log_text(),
+        "internal: staged copy: invalid_request: injected failure"
+    );
+
     let fault = [Fault::ReadStagedCopy];
     let error = failed_before_the_safety_copy(&backup_with_a_file(), &fault);
     assert_eq!(error.message, NOT_READ_BACK);
@@ -139,4 +147,56 @@ fn a_backup_whose_copy_cannot_be_updated_is_not_simply_called_invalid() {
         "Bottie could not start the restore (its copy of the backup could not be updated: the disk may be full, \
          or the backup damaged). Your current data was not changed."
     );
+}
+
+/// A check that could not read the backup has not found it bad. The user must not be told to choose another one: the
+/// backup may be fine and its drive only gone for a moment (#329).
+#[test]
+fn a_backup_that_cannot_be_read_is_not_called_invalid() {
+    const NOT_READ: &str = "Bottie could not start the restore (the backup could not be read: read-only open: \
+                            Error code 14: unable to open database file). Your current data was not changed.";
+    // The file is gone, as when its drive drops out after the user chose it.
+    let gone = test_database_path().with_file_name("gone.sqlite3");
+
+    let error = failed_before_the_safety_copy(&gone, &[]);
+    assert_eq!(error.message, NOT_READ);
+
+    let store = damaged_store();
+    let preserved = store.restore_preservation_path().expect("folder path");
+    let error = store
+        .restore_from(&gone, &preserved)
+        .expect_err("the recovery should fail");
+    assert_eq!(error.message, NOT_READ);
+    assert!(store.is_recovery_required());
+}
+
+/// The other side of #329: a file that was read and is not a backup this build can restore is still called that.
+#[test]
+fn a_backup_that_was_read_and_is_bad_is_still_called_invalid() {
+    let not_a_database = test_database_path();
+    std::fs::write(&not_a_database, b"not a database").expect("file should be written");
+
+    let (source, damaged) = live_store_and_backup();
+    drop(source);
+    let mut bytes = std::fs::read(&damaged).expect("backup should be read");
+    // Everything after the first page: the header still says SQLite, the tables are gone.
+    bytes[4096..].fill(0xFF);
+    std::fs::write(&damaged, bytes).expect("backup should be damaged");
+
+    let (source, newer) = live_store_and_backup();
+    drop(source);
+    rusqlite::Connection::open(&newer)
+        .and_then(|connection| {
+            connection.pragma_update(None, "user_version", CURRENT_SCHEMA_VERSION + 1)
+        })
+        .expect("schema version should be raised");
+
+    for (backup, case) in [
+        (not_a_database, "not a database"),
+        (damaged, "damaged"),
+        (newer, "newer schema"),
+    ] {
+        let error = failed_before_the_safety_copy(&backup, &[]);
+        assert_eq!(error, StorageError::invalid_backup(), "{case}");
+    }
 }

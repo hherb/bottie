@@ -85,11 +85,15 @@ impl ConversationStore {
         let marked = recovery_marker_pause(&path);
         if let Some(why) = &marked {
             log_step(MARKER_STEP, why);
+            // Only for what it logs: the marker says that the store is paused, not what was wrong with it, and the
+            // first paused start's line is lost once the log starts over (#331). The pause holds whatever this finds.
+            let _ = existing_store_is_corrupt(&path);
         }
         if marked.is_some() || existing_store_is_corrupt(&path)? {
             let store = Self {
                 path,
                 recovery_required: Arc::new(AtomicBool::new(false)),
+                unsaved_semantic_failure: Arc::default(),
             };
             // Saves the pause, so a recovery that fails part-way still starts in recovery next launch.
             store.require_recovery();

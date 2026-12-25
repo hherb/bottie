@@ -204,8 +204,8 @@ pub(super) fn missing_content_count(
     generated_asset_root: &Path,
 ) -> Result<usize, StorageError> {
     let mut paths = Vec::new();
-    let invalid = |_| StorageError::invalid_backup();
-    for (sha256, _) in attachment_rows(connection).map_err(invalid)? {
+    // `?` keeps SQLite's cause: the count runs on the live store, so a failed read is no finding about a backup (#332).
+    for (sha256, _) in attachment_rows(connection)? {
         paths.push(content_path(
             attachment_root,
             BLOB_DIRECTORY,
@@ -213,7 +213,7 @@ pub(super) fn missing_content_count(
             None,
         )?);
     }
-    for (sha256, format, _) in derivative_rows(connection).map_err(invalid)? {
+    for (sha256, format, _) in derivative_rows(connection)? {
         paths.push(content_path(
             attachment_root,
             NORMALIZED_DIRECTORY,
@@ -221,7 +221,7 @@ pub(super) fn missing_content_count(
             Some(&format),
         )?);
     }
-    for (sha256, _) in generated_asset_rows(connection).map_err(invalid)? {
+    for (sha256, _) in generated_asset_rows(connection)? {
         paths.push(generated_content_path(generated_asset_root, &sha256)?);
     }
     Ok(paths.iter().filter(|path| !path.is_file()).count())

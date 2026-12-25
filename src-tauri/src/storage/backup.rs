@@ -20,7 +20,7 @@ use super::migration_validation::{
     CheckFailed, read_only_connection, schema_version, table_exists,
 };
 use super::portable_backup::{
-    SkippedFiles, embed_portable_payload, missing_content_count, omitted_file_count,
+    PayloadFault, SkippedFiles, embed_portable_payload, missing_content_count, omitted_file_count,
     strip_portable_payload_from_connection, validate_portable_payload,
 };
 use super::recovery_marker::{clear_recovery_marker, write_recovery_marker};
@@ -172,7 +172,14 @@ impl ConversationStore {
         let staging = &restore_staging.database();
         let attachment_staging = &restore_staging.attachments();
         let generated_asset_staging = &restore_staging.generated_assets();
-        validate_restore_source(staging).map_err(staged_copy_failed)?;
+        // The backup passed this check, so whatever its copy fails here, the copy is at fault.
+        let checked = if injected(Fault::CheckStagedCopy) {
+            Err(CheckFailed::mismatch("injected failure"))
+        } else {
+            check_restore_source(staging)
+        };
+        checked
+            .map_err(|failed| staged_copy_failed(StorageError::invalid_backup().because(failed)))?;
         let has_portable_payload = restore_staging.unpack()?;
         let safety_copy_skipped = self.backup_to(safety_copy).map_err(|error| {
             StorageError::restore_safety_copy()
@@ -381,8 +388,18 @@ pub(super) fn verify_backup(path: &Path) -> Result<(), StorageError> {
 }
 
 /// Rejects corrupt, unrelated, empty, and newer-schema databases before live data can change.
+///
+/// A backup that could not be read is not called invalid: the user might discard a good one because its drive
+/// dropped out or another program had it locked (#329).
 pub(super) fn validate_restore_source(path: &Path) -> Result<(), StorageError> {
-    check_restore_source(path).map_err(|failed| StorageError::invalid_backup().because(failed))
+    check_restore_source(path).map_err(|failed| {
+        if failed.could_not_read() {
+            StorageError::restore_not_started(format!("the backup could not be read: {failed}"))
+                .because(failed)
+        } else {
+            StorageError::invalid_backup().because(failed)
+        }
+    })
 }
 
 /// Names the first check that the database at `path` fails.
@@ -417,7 +434,10 @@ pub(super) fn check_restore_source(path: &Path) -> Result<(), CheckFailed> {
     }
     validate_portable_payload(&connection)
         .map(drop)
-        .map_err(|fault| CheckFailed::mismatch(format!("payload: {}", fault.log_cause())))
+        .map_err(|fault| match fault {
+            PayloadFault::Sqlite(error) => CheckFailed::sqlite("payload")(error),
+            found => CheckFailed::mismatch(format!("payload: {}", found.log_cause())),
+        })
 }
 
 /// Copies a candidate into an isolated database while including any committed WAL content.

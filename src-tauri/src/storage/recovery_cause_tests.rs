@@ -69,6 +69,23 @@ fn a_start_paused_by_a_failed_quick_check_says_so() {
     );
 }
 
+/// The first paused start writes the marker. The log starts over at 64 KiB, so a later start must name the damage
+/// again, or a user who stays paused for a while loses it (#331).
+#[test]
+fn every_start_paused_by_a_damaged_store_logs_what_sqlite_said() {
+    let live = test_database_path();
+    fs::write(&live, b"damaged live store").expect("live store should be damaged");
+    logged_by_start(live.clone());
+
+    assert_eq!(
+        logged_by_start(live),
+        [
+            "recovery marker: an earlier session paused the store",
+            "corruption check: Error code 26: file is not a database",
+        ]
+    );
+}
+
 #[test]
 fn a_start_paused_by_a_marker_says_which_kind() {
     let (live, _) = live_store_and_backup();

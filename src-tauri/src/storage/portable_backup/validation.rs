@@ -9,9 +9,10 @@ use super::{
     derivative_rows, generated_asset_rows, sqlite_cause, table_exists,
 };
 
-/// Why reading or checking a snapshot's portable payload failed. Restore turns every fault in the chosen backup into
-/// "Choose a valid Bottie backup."; a fault in its own staged copy is reworded by `staged_copy_failed` (#325). Backup
-/// and rotation keep SQLite's code, so a busy or failing disk reads differently from bad content (#263, #264).
+/// Why reading or checking a snapshot's portable payload failed. Restore turns a fault in the chosen backup into
+/// "Choose a valid Bottie backup.", unless SQLite could not read it (#329); a fault in its own staged copy is reworded
+/// by `staged_copy_failed` (#325). Backup and rotation keep SQLite's code, so a busy or failing disk reads differently
+/// from bad content (#263, #264).
 #[derive(Debug, PartialEq)]
 pub(in crate::storage) enum PayloadFault {
     /// SQLite could not run a read (busy, I/O, corrupt, not a database, ...), or returned a value of the
