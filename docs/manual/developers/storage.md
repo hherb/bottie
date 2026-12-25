@@ -82,7 +82,8 @@ Manual backups and automatic ones share the portable backup format (`storage/por
   one's `-wal`, `-shm` and `-journal` files are moved aside, because SQLite would replay a leftover WAL or journal into
   the new backup. If one cannot be moved, or the new backup cannot take its place, the backup fails and the WAL and
   journal go back, because they can hold commits that the earlier file lacks. One that cannot go back stays beside the
-  backup as a `.bottie-earlier-backup-*` file, which no sweep removes.
+  backup as a `.bottie-earlier-backup-*` file, which no sweep removes. A Bottie killed between the move and the rename
+  leaves them there too, and the earlier backup is then without its WAL or journal (#333).
 
 ## Restore and recovery
 
@@ -94,6 +95,7 @@ left half-restored is paused: conversation and generation actions stop until a b
 "Choose a valid Bottie backup." is only for a backup that fails its own checks. Until the safety copy exists, use
 `StorageError::restore_not_started` for every other failure: `StorageError::restore` promises that copy. The restore
 commits with `synchronous = FULL` and syncs each unpacked file, because it deletes the previous files right afterwards.
+Only file contents are synced: the folders that are renamed into place are not.
 
 The pause must survive a relaunch, because startup only detects SQLite corruption. `storage/recovery_marker.rs` writes
 `.bottie-recovery-required` next to the store. Its presence pauses the store, and a restore writes its safety copy's

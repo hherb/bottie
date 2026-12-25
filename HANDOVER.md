@@ -1,6 +1,6 @@
 # Bottie handover
 
-Last verified: 2026-12-24 (branch `fix/issues-325-326-327-restore-followups`).
+Last verified: 2026-12-25 (branch `fix/issues-325-326-327-restore-followups`).
 
 ## Start here
 
@@ -17,6 +17,14 @@ Last verified: 2026-12-24 (branch `fix/issues-325-326-327-restore-followups`).
    the spawners outside `SPAWN_LOCK` are left. That may have shown up once: on 2026-12-10 the Kastellan test
    `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs on a heavily loaded Mac
    (details in the issue). If it recurs, do it.
+
+   Also doable here, filed by the review of PR #328:
+   - #329: a backup that cannot be read while it is checked (drive gone, access denied) is still called invalid.
+   - #330: the memory index stays on "Indexing" when its failed state cannot be stored, as on a full disk.
+   - #331: a store paused for recovery logs the corruption cause only at its first paused start.
+   - #332: panic text in a restore diagnostic, and two dropped causes after a restore.
+   - #333: an earlier backup's moved-aside WAL or journal can be stranded by a kill, and is hard to find.
+   - #334: folders a restore renames into place are not synced; test gaps left by PR #328.
 
    Needs the running app: #317. A store that fails to open or update returns an error from Tauri's setup hook, which
    panics, so Bottie closes with no window and no message. None of the `migration_failed` or `newer_schema` texts can
@@ -55,14 +63,22 @@ Last verified: 2026-12-24 (branch `fix/issues-325-326-327-restore-followups`).
 - #325: a restore that fails before the live store changes says that it did not start and that nothing changed. It no
   longer calls a good backup invalid because the disk was full, or promises a safety copy that does not exist. When the
   copy of the backup cannot be updated, the message names both possible reasons; the log has the real one.
-- #326: a start paused for recovery, a recovery point that is passed over, and a recovery marker that cannot be written
-  or cleared now log their cause.
+- #326: a start paused for recovery, a recovery point that is passed over, and a recovery marker that cannot be read,
+  written or cleared now log their cause. A guided recovery also logs a backup folder that could not be listed in
+  full, and that it found no usable recovery point. Left: #331 (the cause is logged only at the first paused start).
 - #327: the connection a restore writes through syncs every commit (`open_for_restore`), and unpacked files are synced,
   so a restore with many attachments takes longer. An earlier backup's WAL and journal go back when the new backup
-  cannot take its place (`install_backup`). A power loss itself cannot be tested; a test pins the settings.
-- #226: a failed indexing batch names its code, SQLite's text or FastEmbed's kind of failure in Recent diagnostics, and
-  a batch that cannot be saved marks the index failed (`index_storage`) instead of leaving it on "Indexing".
-- The database file helpers are in `storage/database_files.rs`, payload unpacking in `portable_backup/unpacking.rs`.
+  cannot take its place (`install_backup`). A power loss itself cannot be tested; a test pins the settings, and
+  `Fault::OpenForRestore` pins that the restore uses that connection. Left: #333 (a kill can strand the moved-aside
+  files) and #334 (renamed folders are not synced).
+- #226: a failed indexing batch names its code plus SQLite's text or FastEmbed's kind of failure in Recent
+  diagnostics. A batch that cannot be saved, and a worker step that fails outside a batch, mark the index failed
+  (`index_storage`) instead of leaving it on "Indexing". Model-load codes carry the kind of their cause
+  (`model_cache_dir: permission denied`, `model_download: RequestError`). Left: #330 (a store that cannot be written
+  cannot store the failed state either).
+- The database file helpers are in `storage/database_files.rs`, payload unpacking in
+  `storage/portable_backup/unpacking.rs`.
+- Still open from #325's area: #329 (an unreadable backup is called invalid during its own check).
 
 2026-12-24 (#321, #323, rest of #319, PR #324, merged): no schema change.
 
@@ -75,7 +91,8 @@ Last verified: 2026-12-24 (branch `fix/issues-325-326-327-restore-followups`).
   that moment is still taken for the live store's, once, by the first start of this build.
 - #323: a new backup no longer inherits the `-wal`, `-shm` or `-journal` file of the backup it replaces. Guided recovery
   and `replace_database` move a `-journal` file away with the store too.
-- #319: `StorageError` carries a path-free cause that only the failure log sees (`because`, `during`, `log_text`). The
+- #319: `StorageError` carries a path-free cause for the failure log (`because`, `during`, `log_text`); since PR #328
+  Recent diagnostics shows it for indexing failures too. No command result carries it. The
   start steps after the preflight, a restore (`restore:`) and a guided recovery (`guided recovery:`) log it. Once they
   change live data they log each failure at once (`log_failed`), so a put-back or clean-up that fails afterwards does
   not hide it.
@@ -173,17 +190,18 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,
   `assemblyEligible`, and `distributionReviewed` are false. No bundle assembly, profile, signing, or release exists.
 
-## Validation (2026-12-24)
+## Validation (2026-12-25)
 
-- Rust: `cargo test` passes 1134 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1143 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
-  `cargo clippy --all-targets` prints 67 `warning:` lines (style lints, none new).
+  `cargo clippy --all-targets` prints 66 `warning:` lines (style lints, none new).
 - Over 500 lines: 10 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
   (562), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
-  touch it. Close to the cap: `migration_rollback_tests.rs` (500), `migration_rollback.rs` (475),
-  `memory_semantic.rs` (463), `storage/backup.rs` (463) and `restore_fault_tests.rs` (457).
+  touch it. Close to the cap: `migration_rollback_tests.rs` (500), `semantic_indexer.rs` (492),
+  `migration_rollback.rs` (475), `storage/backup.rs` (471), `memory_semantic.rs` (465) and `restore_fault_tests.rs`
+  (457).
 - Frontend: `npm test` passes 614 tests. `page-state-runs.test.ts` is 515 lines; split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).

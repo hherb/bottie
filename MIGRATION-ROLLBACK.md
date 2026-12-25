@@ -168,9 +168,14 @@ check to retention. So do a backup restore (`restore:`) and a guided recovery (`
 failed and any put-back or clean-up that failed after it. Both open a staging copy, so a `store check` line from those
 is about the backup, not the live store, unless `guided recovery: open the installed store` follows it.
 
-A start that is paused for recovery logs why: `corruption check:` with what SQLite reported, or `recovery marker:` with
-what left the marker. A guided recovery from the latest backup names each recovery point it passed over and why. A
-recovery marker that cannot be written, removed or marked settled is logged under `recovery marker:` too.
+A start that is paused for recovery logs why: `corruption check:` with SQLite's error code and text, or
+`quick_check found damage` (the rows are left out because they can name a table); or `recovery marker:` with what left
+the marker. Only the first paused start checks for corruption. It leaves a marker, so later starts log
+`recovery marker: an earlier session paused the store`. A guided recovery from the latest backup names each recovery
+point it passed over and why, says so when the backup folder could not be listed in full, and logs
+`no usable recovery point was found` when it ends with none. A recovery marker that cannot be read, written, removed
+or marked settled is logged under `recovery marker:` too. A restore that cannot write its marker logs
+`restore: internal: recovery marker: <kind>` instead.
 
 Clean-up failures are logged the same way but do not fail a start whose store is valid: a candidate that cannot be
 removed, or an old recovery point that cannot be pruned. A promotion marker that cannot be removed still does. A start
