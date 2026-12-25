@@ -11,8 +11,9 @@
 //! `.bottie-attachment-rollback-*` directories are deliberately not swept: a crash between moving the live
 //! attachment root aside and installing the restored one leaves the user's only copy of those files there.
 //! `.bottie-migration-displaced-*` files are not swept either: each is a previous live store. Nor are
-//! `.bottie-earlier-backup-*` files, by their age: each is a WAL or journal that did not go back to its backup (#327).
-//! `earlier_backup.rs` puts each back or removes it, by what its name says about that backup (#333).
+//! `.bottie-earlier-backup-*` files, by their age: each is a WAL, journal or -shm file that a backup moved aside from
+//! the backup it replaced, and the first two can hold commits (#327). `earlier_backup.rs` puts each back or removes
+//! it, by what its name says about that backup (#333).
 
 use std::{
     fs, io,

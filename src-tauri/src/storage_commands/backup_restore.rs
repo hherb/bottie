@@ -57,7 +57,7 @@ pub(crate) async fn backup_conversation_store(
     })
     .await
     .map_err(|_| StorageError::backup())?;
-    if let Some(detail) = sidecars_left_aside_warning(left_aside) {
+    if let Some(detail) = sidecars_left_aside_warning(&left_aside) {
         record_diagnostic(
             &state.diagnostics,
             "warn",

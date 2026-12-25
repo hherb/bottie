@@ -6,10 +6,10 @@
 //! that backup is still there unchanged.
 
 use std::{
-    ffi::{OsStr, OsString},
-    fs,
+    ffi::OsStr,
+    fs, io,
     io::ErrorKind,
-    path::Path,
+    path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
 
@@ -38,19 +38,26 @@ const STAMP_LENGTH: usize = 3 * STAMP_DIGITS + 2;
 /// Length and time stand in for the content, because comparing whole backups would cost too much for a case this
 /// rare. Two backups of one length, written within one step of the file system's clock, share them.
 ///
-/// The name only chooses between files of one length and time, which are copies of one backup. It is hashed so the
-/// stamp has one length: a long backup name would otherwise make a file name that the file system refuses.
+/// The name says which file of that length and time the backup is, as a copy made in Finder has both. It is hashed so
+/// the stamp has one length: a long backup name would otherwise make a file name that the file system refuses. It is
+/// hashed in lower case, because a volume that ignores case can list the backup in another case than the save
+/// dialog gave.
 fn stamp(file_name: &OsStr, length: u64, modified_ns: u64) -> String {
-    let name = format!("{:x}", Sha256::digest(file_name.as_encoded_bytes()));
+    let name = file_name.to_string_lossy().to_lowercase();
+    let name = format!("{:x}", Sha256::digest(name));
     format!("{}-{length:016x}-{modified_ns:016x}", &name[..STAMP_DIGITS])
 }
 
-/// The stamp of the file at `path` as it is now, or `None` when it cannot be examined, as when it is not there.
-fn stamp_of(path: &Path) -> Option<String> {
-    let metadata = fs::metadata(path).ok()?;
-    let modified = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-    Some(stamp(
-        path.file_name()?,
+/// The stamp of the file at `path` as it is now.
+fn stamp_of(path: &Path) -> io::Result<String> {
+    let metadata = fs::metadata(path)?;
+    // A time before 1970 counts as 1970, here and when the file is looked for again.
+    let modified = metadata
+        .modified()?
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    Ok(stamp(
+        path.file_name().unwrap_or_default(),
         metadata.len(),
         modified.as_nanos() as u64,
     ))
@@ -64,8 +71,12 @@ fn aside_name_parts(name: &str) -> Option<(&str, &str)> {
         .split_once(".sqlite3")?;
     // `-<uuid>-` comes before the stamp.
     let stamp = stem.get(UUID_LENGTH + 2..)?;
-    (stamp.len() == STAMP_LENGTH && DATABASE_SIDECAR_SUFFIXES.contains(&suffix))
-        .then_some((stamp, suffix))
+    // Only the characters of a stamp, so it can be cut at any digit.
+    let is_stamp = stamp.len() == STAMP_LENGTH
+        && stamp
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() || byte == b'-');
+    (is_stamp && DATABASE_SIDECAR_SUFFIXES.contains(&suffix)).then_some((stamp, suffix))
 }
 
 /// Renames a finished backup into place, over any earlier backup there.
@@ -74,8 +85,18 @@ fn aside_name_parts(name: &str) -> Option<(&str, &str)> {
 /// backup (#323). They can also hold commits that are nowhere else in the earlier backup, so they are only moved aside
 /// until the new backup is in place, and go back if it cannot take that place (#327).
 pub(super) fn install_backup(staging: &Path, destination: &Path) -> Result<(), StorageError> {
-    // Without an earlier backup there, no file ever has this stamp, so sidecars left aside are removed.
-    let stamp = stamp_of(destination).unwrap_or_else(|| "0".repeat(STAMP_LENGTH));
+    let stamp = match stamp_of(destination) {
+        Ok(stamp) => stamp,
+        // No earlier backup: no file ever has this stamp, so sidecars left aside are removed.
+        Err(error) if error.kind() == ErrorKind::NotFound => "0".repeat(STAMP_LENGTH),
+        // Sidecars moved aside under a stamp that is not their backup's would be removed, not put back.
+        Err(error) => {
+            return Err(StorageError::backup_because(format!(
+                "examining the earlier backup: {}",
+                error.kind()
+            )));
+        }
+    };
     // Not a staging name: the sweep must never delete a file by its age that could not be put back.
     let aside = backup_directory(destination).join(format!(
         "{EARLIER_BACKUP_PREFIX}-{}-{stamp}.sqlite3",
@@ -120,8 +141,8 @@ pub(super) fn install_backup(staging: &Path, destination: &Path) -> Result<(), S
             kept_aside(&failure, &aside, &kept)
         });
     }
-    // The new backup is complete, and nothing reads these files under their new names. One that stays is removed by
-    // the next backup into this folder.
+    // The new backup is complete, and nothing reads these files under their new names. The next backup into this
+    // folder settles one that stays.
     log_failed(
         "backup",
         "remove an earlier -wal, -shm or -journal file",
@@ -156,74 +177,157 @@ fn kept_aside(failure: &str, aside: &Path, kept: &[(&str, ErrorKind)]) -> Storag
     .because(format!("{failure}; not put back: {}", endings.join(", ")))
 }
 
-/// Deals with the sidecars that backups into `folder` moved aside and left there: Bottie was killed before the new
-/// backup took its place, or a file could not be put back or removed (#333). Returns how many it had to leave again.
+/// How many sidecars [`settle_sidecars_left_aside`] had to leave where they were.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct LeftAside {
+    /// Not put back beside their backup, or the folder could not be examined to find it. They can hold commits.
+    pub(crate) kept: usize,
+    /// No longer needed, and not removed.
+    pub(crate) not_removed: usize,
+}
+
+/// Deals with the sidecars that backups into the folder of `destination` moved aside and left there: Bottie was
+/// killed before the new backup took its place, or a file could not be put back or removed (#333). Returns how many
+/// it had to leave again.
 ///
 /// A file goes back when its backup is still in the folder with the same length and time: that backup lacks the
 /// commits in it. Any other file is removed, because its backup was replaced, changed or taken away, and SQLite would
-/// replay the file into whatever database it is put beside. An -shm file holds no data and is removed. A sidecar
-/// that is already beside the backup is newer and is never replaced.
+/// replay the file into whatever database it is put beside. An -shm file holds no data and is always removed. Where
+/// a sidecar with content is already beside the backup, that one is newer: it stays and the file left aside is
+/// removed. An empty one holds nothing and is replaced.
 ///
-/// The backup's name is not required to match. The folder can report it in another case or spelling than the save
-/// dialog gave, as on a volume that ignores case, and removing the file then would lose commits of an unchanged
-/// backup. The name only chooses between copies of one backup, which have its length and time.
+/// Nothing is removed on a guess: while a file in the folder cannot be examined, a file whose backup was not found
+/// stays and is counted.
 ///
 /// Call before a backup to `destination`, never during one.
-// shortcut: a second Bottie that is replacing a backup in this folder at this instant gets its sidecars back too
-// early; this needs a lock if two running instances become supported (see `STALE_STAGING_AGE`).
-pub(crate) fn settle_sidecars_left_aside(destination: &Path) -> usize {
+// shortcut: a second Bottie that is replacing a backup in this folder at this instant gets the earlier sidecars put
+// back under it, and SQLite replays them into its new backup (#323); this needs a lock if two running instances
+// become supported (see `STALE_STAGING_AGE`).
+pub(crate) fn settle_sidecars_left_aside(destination: &Path) -> LeftAside {
     let folder = backup_directory(destination);
-    // The staging sweep counts a folder that cannot be listed.
-    let Ok(entries) = fs::read_dir(folder) else {
-        return 0;
+    let mut left = LeftAside::default();
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) => {
+            // The staging sweep counts a folder that cannot be listed.
+            let operation = "list the folder for files that a backup left aside";
+            log_failed("backup", operation, Err(error));
+            return left;
+        }
     };
-    let names: Vec<OsString> = entries.flatten().map(|entry| entry.file_name()).collect();
-    let mut left = 0;
-    for name in names.iter().filter_map(|name| name.to_str()) {
+    let mut asides = Vec::new();
+    let mut others = Vec::new();
+    // Why the folder's other files are not all known, if they are not.
+    let mut unexamined = None;
+    for entry in entries {
+        match entry {
+            Ok(entry) => match entry.file_name().to_str() {
+                Some(name) if aside_name_parts(name).is_some() => asides.push(name.to_owned()),
+                _ => others.push(entry.path()),
+            },
+            Err(error) => unexamined = Some(error.kind()),
+        }
+    }
+    if asides.is_empty() {
+        return left;
+    }
+    let others: Vec<(String, PathBuf)> = others
+        .into_iter()
+        .filter_map(|path| match stamp_of(&path) {
+            Ok(stamp) => Some((stamp, path)),
+            // Gone since the folder was listed.
+            Err(error) if error.kind() == ErrorKind::NotFound => None,
+            Err(error) => {
+                unexamined = Some(error.kind());
+                None
+            }
+        })
+        .collect();
+    for name in &asides {
         let Some((stamp, suffix)) = aside_name_parts(name) else {
             continue;
         };
         let aside = folder.join(&name[..name.len() - suffix.len()]);
-        // The files that look as the backup did, each with its own stamp.
-        let length_and_time = &stamp[STAMP_DIGITS..];
-        let unchanged: Vec<_> = names
-            .iter()
-            .map(|other| folder.join(other))
-            .filter_map(|other| Some((stamp_of(&other)?, other)))
-            .filter(|(found, _)| found.ends_with(length_and_time))
-            .collect();
-        let goes_back_to = unchanged
-            .iter()
-            .find(|(found, _)| found == stamp)
-            .or(unchanged.first())
-            .map(|(_, backup)| backup)
-            .filter(|backup| suffix != "-shm" && !with_suffix(backup, suffix).exists());
-        let (verb, settled) = match goes_back_to {
-            Some(backup) => (
+        let backup = backup_of(stamp, suffix, &others, unexamined);
+        let (verb, settled) = match backup {
+            Ok(Some(backup)) => (
                 "put back",
                 move_database(&aside, backup, &[suffix], Fault::PutBack),
             ),
-            None => ("remove", remove_sidecar(&aside, suffix)),
+            Ok(None) => ("remove", remove_sidecar(&aside, suffix)),
+            Err(kind) => ("find the backup of", Err(kind.into())),
         };
         let operation = format!("{verb} an earlier {suffix} file that a backup left aside");
-        if log_failed("backup", &operation, settled) {
-            left += 1;
-        } else {
+        if !log_failed("backup", &operation, settled) {
             // The log is the only trace that a backup was interrupted here.
             log_step("backup", format!("{operation}: done"));
+        } else if backup == Ok(None) {
+            left.not_removed += 1;
+        } else {
+            left.kept += 1;
         }
     }
     left
 }
 
+/// The backup among `others`, the folder's files with their stamps, that a sidecar left aside goes back to. `None`
+/// when the sidecar is to be removed, and the reason when that cannot be told.
+fn backup_of<'a>(
+    stamp: &str,
+    suffix: &str,
+    others: &'a [(String, PathBuf)],
+    unexamined: Option<ErrorKind>,
+) -> Result<Option<&'a Path>, ErrorKind> {
+    if suffix == "-shm" {
+        return Ok(None);
+    }
+    let (name, length_and_time) = stamp.split_at(STAMP_DIGITS);
+    let unchanged = |(found, _): &&(String, PathBuf)| found.ends_with(length_and_time);
+    let mut named = others
+        .iter()
+        .filter(|(found, _)| found.starts_with(name))
+        .peekable();
+    // A file of the backup's name that looks different is the backup, replaced or changed. Only without one can the
+    // backup be under another name: the user renamed it, or the folder spells its name another way.
+    let backup = if named.peek().is_some() {
+        named.find(unchanged)
+    } else {
+        others.iter().find(unchanged)
+    };
+    let Some((_, backup)) = backup else {
+        // The backup can be the file that could not be examined.
+        return unexamined.map_or(Ok(None), Err);
+    };
+    match fs::metadata(with_suffix(backup, suffix)) {
+        Ok(there) if there.len() > 0 => Ok(None),
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error.kind()),
+        _ => Ok(Some(backup)),
+    }
+}
+
 /// Diagnostic text for sidecars that [`settle_sidecars_left_aside`] had to leave, or `None` when it left none.
 ///
-/// Not the staging warning: such a file can hold commits of a backup, and the user may have to move it by hand.
-pub(crate) fn sidecars_left_aside_warning(left: usize) -> Option<String> {
-    (left > 0).then(|| {
+/// Not the staging warning: such a file can hold commits of a backup. It names no file, because Recent diagnostics
+/// may not hold a name from the user's folder.
+pub(crate) fn sidecars_left_aside_warning(left: &LeftAside) -> Option<String> {
+    let left = [
+        (
+            left.kept,
+            "that can hold changes of an earlier backup could not be put back beside it",
+        ),
+        (
+            left.not_removed,
+            "that are no longer needed could not be removed",
+        ),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, what)| format!("{count} hidden {EARLIER_BACKUP_PREFIX} file(s) {what}"))
+    .collect::<Vec<_>>();
+    (!left.is_empty()).then(|| {
         format!(
-            "{left} hidden {EARLIER_BACKUP_PREFIX} file(s) that an interrupted backup left could not be put back \
-             beside their backup or removed; the next backup into that folder tries again"
+            "{}; the next backup into that folder tries again",
+            left.join("; ")
         )
     })
 }
@@ -239,6 +343,9 @@ mod tests {
 
         assert_eq!(same.len(), STAMP_LENGTH);
         assert_eq!(same, stamp(name, 4096, 1_766_000_000_000_000_000));
+        // A volume that ignores case can list the backup in another case than the one it was saved under.
+        let other_case = OsStr::new("Bottie-Backup.SQLITE3");
+        assert_eq!(same, stamp(other_case, 4096, 1_766_000_000_000_000_000));
         // A copy made in Finder has the length and time of its original.
         let copy = stamp(OsStr::new("copy.sqlite3"), 4096, 1_766_000_000_000_000_000);
         assert_ne!(same, copy);
@@ -249,13 +356,74 @@ mod tests {
 
     #[test]
     fn the_warning_names_the_count_and_the_files_only_when_something_was_left() {
-        assert_eq!(sidecars_left_aside_warning(0), None);
+        assert_eq!(sidecars_left_aside_warning(&LeftAside::default()), None);
+        let left = LeftAside {
+            kept: 2,
+            not_removed: 1,
+        };
         assert_eq!(
-            sidecars_left_aside_warning(2).as_deref(),
+            sidecars_left_aside_warning(&left).as_deref(),
             Some(
-                "2 hidden .bottie-earlier-backup file(s) that an interrupted backup left could not be put back \
-                 beside their backup or removed; the next backup into that folder tries again"
+                "2 hidden .bottie-earlier-backup file(s) that can hold changes of an earlier backup could not be \
+                 put back beside it; 1 hidden .bottie-earlier-backup file(s) that are no longer needed could not \
+                 be removed; the next backup into that folder tries again"
             )
+        );
+        let litter = LeftAside {
+            kept: 0,
+            not_removed: 1,
+        };
+        assert_eq!(
+            sidecars_left_aside_warning(&litter).as_deref(),
+            Some(
+                "1 hidden .bottie-earlier-backup file(s) that are no longer needed could not be removed; the next \
+                 backup into that folder tries again"
+            )
+        );
+    }
+
+    /// The fault seam only fails the WAL's way back, so the text for a journal that stayed too is pinned here.
+    #[test]
+    fn each_file_that_stayed_aside_is_named_to_the_user_and_only_its_ending_is_logged() {
+        let aside = Path::new("/folder/.bottie-earlier-backup-id-stamp.sqlite3");
+        let kept = [
+            ("-wal", ErrorKind::PermissionDenied),
+            ("-journal", ErrorKind::Other),
+        ];
+
+        let error = kept_aside("permission denied", aside, &kept);
+
+        for hidden in [
+            "hidden file .bottie-earlier-backup-id-stamp.sqlite3-wal, to be renamed",
+            "hidden file .bottie-earlier-backup-id-stamp.sqlite3-journal, to be renamed",
+        ] {
+            assert!(error.message.contains(hidden), "{error:?}");
+        }
+        assert!(
+            error.log_text().ends_with(
+                "permission denied; not put back: -wal (permission denied), -journal (other error)"
+            ),
+            "{error:?}"
+        );
+        assert!(!error.log_text().contains(EARLIER_BACKUP_PREFIX));
+    }
+
+    /// Its sidecars would wait under a stamp that is not its own, and the next backup would remove them.
+    #[cfg(unix)]
+    #[test]
+    fn a_backup_over_an_earlier_one_that_cannot_be_examined_fails_before_it_moves_anything() {
+        let folder = std::env::temp_dir().join(format!("bottie-storage-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&folder).expect("folder should be created");
+        fs::write(folder.join("file"), b"").expect("file should be written");
+        // A file is not a folder, so nothing under it can be examined, and it is not simply absent either.
+        let destination = folder.join("file").join("backup.sqlite3");
+
+        let error = install_backup(&folder.join("staging"), &destination)
+            .expect_err("the backup should not go on");
+
+        assert!(
+            error.log_text().contains("examining the earlier backup: "),
+            "{error:?}"
         );
     }
 
@@ -282,5 +450,15 @@ mod tests {
             "no stamp"
         );
         assert_eq!(aside_name_parts("bottie-backup.sqlite3-wal"), None);
+        let stamped = |stamp: &str| {
+            format!(
+                "{EARLIER_BACKUP_PREFIX}-67e55044-10b1-426f-9247-bb680e5fe0c8-{stamp}.sqlite3-wal"
+            )
+        };
+        assert_eq!(aside_name_parts(&stamped(&stamp[1..])), None, "short");
+        assert_eq!(aside_name_parts(&stamped(&"g".repeat(50))), None);
+        // Fifty bytes, and the sixteenth is not where a character starts.
+        let foreign = format!("{}é{}", "0".repeat(15), "0".repeat(33));
+        assert_eq!(aside_name_parts(&stamped(&foreign)), None);
     }
 }

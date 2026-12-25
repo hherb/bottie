@@ -11,7 +11,7 @@ use super::{
     ConversationStore,
     backup::MANUAL_BACKUP_STAGING_PREFIX,
     database_files::with_suffix,
-    earlier_backup::{EARLIER_BACKUP_PREFIX, settle_sidecars_left_aside},
+    earlier_backup::{EARLIER_BACKUP_PREFIX, LeftAside, settle_sidecars_left_aside},
     error::LOGGED_STEPS,
     fault_seam::{Fault, with_faults},
     restore_fault_tests::live_store_and_backup,
@@ -60,6 +60,21 @@ fn hidden_files(backup: &Path) -> Vec<PathBuf> {
 /// The sidecars a backup moved aside from `backup` and left there.
 fn moved_aside(backup: &Path) -> Vec<PathBuf> {
     files_named(backup, &[EARLIER_BACKUP_PREFIX])
+}
+
+/// A copy of `backup` beside it with its length and time, as Finder makes one.
+fn copy_of(backup: &Path, name: &str) -> PathBuf {
+    let copy = backup.with_file_name(name);
+    fs::copy(backup, &copy).expect("the backup should be copied");
+    let looks = |path: &Path| {
+        let metadata = fs::metadata(path).expect("the file should be examined");
+        (metadata.len(), metadata.modified().expect("time"))
+    };
+    let file = fs::File::options().write(true).open(&copy).expect("open");
+    file.set_modified(looks(backup).1)
+        .expect("the copy should be dated");
+    assert_eq!(looks(&copy), looks(backup), "or the copy tests nothing");
+    copy
 }
 
 /// Runs a backup over `earlier` that stops once the sidecars are moved aside, as a killed Bottie would (#333).
@@ -163,7 +178,7 @@ fn the_next_backup_returns_the_sidecars_a_killed_backup_left_aside() {
 
     let left = settle_sidecars_left_aside(&earlier);
 
-    assert_eq!(left, 0);
+    assert_eq!(left, LeftAside::default());
     assert_eq!(sidecars(&earlier).each_ref().map(Option::as_deref), KEPT);
     assert_eq!(moved_aside(&earlier), Vec::<PathBuf>::new());
     assert!(
@@ -179,9 +194,9 @@ fn the_next_backup_returns_the_sidecars_a_killed_backup_left_aside() {
     );
 }
 
-/// The folder can report the backup's name in another case or spelling than the save dialog gave, as on a volume
-/// that ignores case. The backup's length and time still say that it is the same file, so its sidecars are not
-/// removed. A backup that the user renamed stands in for that here.
+/// With no file of the backup's name in the folder, the backup's length and time still say which file it is, so
+/// its sidecars are not removed. The user renamed it here; a folder that spells the name another way than the save
+/// dialog did looks the same.
 #[test]
 fn sidecars_left_aside_find_their_backup_under_another_name() {
     let (live, earlier) = live_store_and_backup();
@@ -192,7 +207,7 @@ fn sidecars_left_aside_find_their_backup_under_another_name() {
 
     let left = settle_sidecars_left_aside(&earlier);
 
-    assert_eq!(left, 0);
+    assert_eq!(left, LeftAside::default());
     assert_eq!(sidecars(&renamed).each_ref().map(Option::as_deref), KEPT);
     assert_eq!(moved_aside(&earlier), Vec::<PathBuf>::new());
 }
@@ -203,22 +218,13 @@ fn sidecars_left_aside_find_their_backup_under_another_name() {
 fn sidecars_left_aside_go_to_their_backup_and_not_to_a_copy_of_it() {
     let (live, earlier) = live_store_and_backup();
     add_sidecars(&earlier);
-    let modified = fs::metadata(&earlier)
-        .and_then(|metadata| metadata.modified())
-        .expect("the backup's time should read");
     // Several copies, so the order in which the folder lists them cannot make this pass by chance.
-    let copies = ["a.sqlite3", "c.sqlite3", "z.sqlite3"].map(|name| earlier.with_file_name(name));
-    for copy in &copies {
-        fs::copy(&earlier, copy).expect("the backup should be copied");
-        let file = fs::File::options().write(true).open(copy).expect("open");
-        file.set_modified(modified)
-            .expect("the copy should be dated");
-    }
+    let copies = ["a.sqlite3", "c.sqlite3", "z.sqlite3"].map(|name| copy_of(&earlier, name));
     kill_a_backup(&live, &earlier);
 
     let left = settle_sidecars_left_aside(&earlier);
 
-    assert_eq!(left, 0);
+    assert_eq!(left, LeftAside::default());
     assert_eq!(sidecars(&earlier).each_ref().map(Option::as_deref), KEPT);
     for copy in &copies {
         assert_eq!(sidecars(copy), [None, None]);
@@ -227,7 +233,7 @@ fn sidecars_left_aside_go_to_their_backup_and_not_to_a_copy_of_it() {
 
 /// SQLite would replay them into a backup they do not belong to.
 #[test]
-fn sidecars_left_aside_do_not_go_to_a_backup_that_took_the_earlier_ones_place() {
+fn sidecars_left_aside_do_not_go_to_a_backup_that_took_the_earlier_ones_place_or_to_a_copy() {
     let (live, earlier) = live_store_and_backup();
     // Two backups written within one tick of the clock can have the same size and time.
     let file = fs::File::options()
@@ -238,13 +244,16 @@ fn sidecars_left_aside_do_not_go_to_a_backup_that_took_the_earlier_ones_place() 
         .expect("the earlier backup should be dated back");
     drop(file);
     add_sidecars(&earlier);
+    // A copy still looks as the earlier backup did, and is another snapshot all the same.
+    let copy = copy_of(&earlier, "copy.sqlite3");
     kill_a_backup(&live, &earlier);
     live.backup_to(&earlier).expect("the backup should save");
 
     let left = settle_sidecars_left_aside(&earlier);
 
-    assert_eq!(left, 0);
+    assert_eq!(left, LeftAside::default());
     assert_eq!(sidecars(&earlier), [None, None]);
+    assert_eq!(sidecars(&copy), [None, None]);
     assert_eq!(moved_aside(&earlier), Vec::<PathBuf>::new());
 }
 
@@ -258,12 +267,46 @@ fn a_sidecar_left_aside_never_replaces_one_that_is_there() {
 
     let left = settle_sidecars_left_aside(&earlier);
 
-    assert_eq!(left, 0);
+    assert_eq!(left, LeftAside::default());
     assert_eq!(
         sidecars(&earlier).each_ref().map(Option::as_deref),
         [Some(b"newer".as_slice()), KEPT[1]]
     );
     assert_eq!(moved_aside(&earlier), Vec::<PathBuf>::new());
+}
+
+/// Opening a backup only to read it, as a restore does to check it, can leave an empty WAL. That one holds nothing,
+/// so the WAL left aside takes its place.
+#[test]
+fn a_sidecar_left_aside_replaces_an_empty_one() {
+    let (live, earlier) = live_store_and_backup();
+    add_sidecars(&earlier);
+    kill_a_backup(&live, &earlier);
+    fs::write(with_suffix(&earlier, "-wal"), b"").expect("WAL should be written");
+
+    let left = settle_sidecars_left_aside(&earlier);
+
+    assert_eq!(left, LeftAside::default());
+    assert_eq!(sidecars(&earlier).each_ref().map(Option::as_deref), KEPT);
+    assert_eq!(moved_aside(&earlier), Vec::<PathBuf>::new());
+}
+
+/// With its backup taken away, or without one from the start, a sidecar belongs nowhere.
+#[test]
+fn sidecars_left_aside_without_their_backup_are_removed() {
+    let (live, earlier) = live_store_and_backup();
+    let never_there = test_database_path();
+    for backup in [&earlier, &never_there] {
+        add_sidecars(backup);
+        kill_a_backup(&live, backup);
+    }
+    fs::remove_file(&earlier).expect("the backup should be taken away");
+
+    for backup in [&earlier, &never_there] {
+        assert_eq!(settle_sidecars_left_aside(backup), LeftAside::default());
+        assert_eq!(sidecars(backup), [None, None]);
+        assert_eq!(moved_aside(backup), Vec::<PathBuf>::new());
+    }
 }
 
 #[test]
@@ -274,14 +317,59 @@ fn a_sidecar_that_cannot_go_back_is_counted_and_tried_again_by_the_next_backup()
 
     let left = with_faults(&[Fault::PutBack], || settle_sidecars_left_aside(&earlier));
 
-    assert_eq!(left, 1);
+    assert_eq!(left.kept, 1);
     assert_eq!(
         sidecars(&earlier).each_ref().map(Option::as_deref),
         [None, KEPT[1]]
     );
     assert_eq!(moved_aside(&earlier).len(), 1);
 
-    assert_eq!(settle_sidecars_left_aside(&earlier), 0);
+    assert_eq!(settle_sidecars_left_aside(&earlier), LeftAside::default());
+    assert_eq!(sidecars(&earlier).each_ref().map(Option::as_deref), KEPT);
+}
+
+/// With its backup gone a sidecar is removed, so the folder must be known in full first: the backup can be the file
+/// that could not be examined. A link to itself stands in for a file on a volume that does not answer.
+#[cfg(unix)]
+#[test]
+fn a_sidecar_is_not_removed_while_a_file_in_the_folder_cannot_be_examined() {
+    let (live, earlier) = live_store_and_backup();
+    add_sidecars(&earlier);
+    kill_a_backup(&live, &earlier);
+    fs::remove_file(&earlier).expect("the backup should be taken away");
+    let unanswering = earlier.with_file_name("unanswering");
+    std::os::unix::fs::symlink(&unanswering, &unanswering).expect("link should be made");
+
+    let left = settle_sidecars_left_aside(&earlier);
+
+    let kept = LeftAside {
+        kept: 2,
+        not_removed: 0,
+    };
+    assert_eq!(left, kept, "the WAL and the journal; an -shm holds nothing");
+    assert_eq!(moved_aside(&earlier).len(), 2);
+
+    fs::remove_file(&unanswering).expect("link should be removed");
+    assert_eq!(settle_sidecars_left_aside(&earlier), LeftAside::default());
+    assert_eq!(moved_aside(&earlier), Vec::<PathBuf>::new());
+}
+
+/// A file that is no longer needed and stays is litter, and is counted apart from one that can hold commits.
+#[test]
+fn a_sidecar_that_cannot_be_removed_is_counted_as_not_removed() {
+    let (live, earlier) = live_store_and_backup();
+    add_sidecars(&earlier);
+    kill_a_backup(&live, &earlier);
+
+    let left = with_faults(&[Fault::RemoveChecked], || {
+        settle_sidecars_left_aside(&earlier)
+    });
+
+    let litter = LeftAside {
+        kept: 0,
+        not_removed: 1,
+    };
+    assert_eq!(left, litter, "the -shm");
     assert_eq!(sidecars(&earlier).each_ref().map(Option::as_deref), KEPT);
 }
 
@@ -297,7 +385,7 @@ fn a_file_whose_name_does_not_say_which_backup_it_left_is_kept() {
 
     let left = settle_sidecars_left_aside(&earlier);
 
-    assert_eq!(left, 0);
+    assert_eq!(left, LeftAside::default());
     assert_eq!(moved_aside(&earlier), [unnamed]);
 }
 
