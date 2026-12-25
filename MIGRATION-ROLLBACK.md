@@ -170,9 +170,11 @@ is about the backup, not the live store, unless `guided recovery: open the insta
 
 A start that is paused for recovery logs why: `corruption check:` with SQLite's error code and text, or
 `quick_check found damage` (the rows are left out because they can name a table); or `recovery marker:` with what left
-the marker. Only the first paused start checks for corruption. It leaves a marker, so later starts log
-`recovery marker: an earlier session paused the store`. A guided recovery from the latest backup names each recovery
-point it passed over and why, says so when the backup folder could not be listed in full, and logs
+the marker. The first paused start leaves a marker, so later starts log
+`recovery marker: an earlier session paused the store`. They run the corruption check again and log what it finds, so
+the damage is still named after the log has started over (#331). A store that a failed restore left paused is not
+corrupt, so it logs the marker line only. A guided recovery from the latest backup names each recovery point it passed
+over and why, says so when the backup folder could not be listed in full, and logs
 `no usable recovery point was found` when it ends with none. A recovery marker that cannot be read, written, removed
 or marked settled is logged under `recovery marker:` too. A restore that cannot write its marker logs
 `restore: internal: recovery marker: <kind>` instead.

@@ -92,7 +92,10 @@ the current schema there. It then writes a pre-restore **safety copy** of the li
 over it. If the restore fails, Rust rolls back through the safety copy and reports a rollback that fails too. A store
 left half-restored is paused: conversation and generation actions stop until a backup is restored.
 
-"Choose a valid Bottie backup." is only for a backup that fails its own checks. Until the safety copy exists, use
+"Choose a valid Bottie backup." is only for a backup that was read and fails its own checks: SQLite calls it corrupt
+or not a database, or a check finds a mismatch. A backup that could not be read (a drive that dropped out, a lock, no
+access) gets "Bottie could not start the restore (the backup could not be read: …)", so the user does not discard a
+good one; `CheckFailed::could_not_read` draws that line (#329). Until the safety copy exists, use
 `StorageError::restore_not_started` for every other failure: `StorageError::restore` promises that copy. The restore
 commits with `synchronous = FULL` and syncs each unpacked file, because it deletes the previous files right afterwards.
 Only file contents are synced: the folders that are renamed into place are not.

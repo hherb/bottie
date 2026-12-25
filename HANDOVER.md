@@ -4,7 +4,8 @@ Last verified: 2026-12-25 (branch `fix/issues-329-332-restore-check-causes`, fro
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-25, PRs up to #328 are merged. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-25, PRs up to #328 are merged. In review: PR #335 (#329 to #332, branch
+   `fix/issues-329-332-restore-check-causes`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -17,12 +18,12 @@ Last verified: 2026-12-25 (branch `fix/issues-329-332-restore-check-causes`, fro
    (details in the issue). If it recurs, do it.
 
    Also doable here, filed by the review of PR #328:
-   - #329: a backup that cannot be read while it is checked (drive gone, access denied) is still called invalid.
-   - #330: the memory index stays on "Indexing" when its failed state cannot be stored, as on a full disk.
-   - #331: a store paused for recovery logs the corruption cause only at its first paused start.
-   - #332: panic text in a restore diagnostic, and two dropped causes after a restore.
-   - #333: an earlier backup's moved-aside WAL or journal can be stranded by a kill, and is hard to find.
-   - #334: folders a restore renames into place are not synced; test gaps left by PR #328.
+   - #333: an earlier backup's moved-aside WAL or journal can be stranded by a kill, and is hard to find. The fix
+     grows `install_backup`, and `storage/backup.rs` is at 491 lines: move `install_backup` to a module of its own
+     first. Decide what a later backup does with a `.bottie-earlier-backup-*` file it finds: the name does not say
+     which backup it belonged to.
+   - #334: folders a restore renames into place are not synced; test gaps left by PR #328. One gap is closed: the
+     restore's check of its staged copy is pinned by `Fault::CheckStagedCopy`.
 
    Needs the running app: #317. A store that fails to open or update returns an error from Tauri's setup hook, which
    panics, so Bottie closes with no window and no message. None of the `migration_failed` or `newer_schema` texts can
@@ -35,8 +36,8 @@ Last verified: 2026-12-25 (branch `fix/issues-329-332-restore-check-causes`, fro
    Not triaged yet: the open Dependabot alerts (79 on 2026-12-24, some critical ones in runtime dependencies). See the
    repository's Security tab, and take the runtime ones first.
 
-   Owed: PRs #324 and #328 ran on macOS only, and their restore and recovery were not clicked through in the running
-   app.
+   Owed: PRs #324, #328 and #335 ran on macOS only, and their restore and recovery were not clicked through in the
+   running app.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. Two issues
@@ -56,14 +57,35 @@ Last verified: 2026-12-25 (branch `fix/issues-329-332-restore-check-causes`, fro
 
 ## Audit fixes done
 
-2026-12-24 (#325, #326, #327, indexer causes of #226, PR #328): no schema change.
+2026-12-25 (#329 to #332, PR #335): no schema change.
+
+- #329: a backup that could not be read while it was checked (drive gone, locked, no access) is no longer called
+  invalid. A restore or guided recovery says "Bottie could not start the restore (the backup could not be read: …)".
+  `CheckFailed::could_not_read` draws the line: SQLite's "corrupt" and "not a database", an error of rusqlite's own
+  and every mismatch still mean "Choose a valid Bottie backup."
+- #330: an index failure whose `failed` state cannot be stored, as on a full disk, is kept in memory on the store
+  (`unsaved_semantic_failure`, shared by its clones). `semantic_index_progress` reports it until a state is stored
+  again, so Settings stops showing "Indexing". It is lost at relaunch; the stored row then shows the earlier state
+  until the worker's next attempt. The labels for storage and model-folder failures say "check disk space and folder
+  access", because one stored code covers both.
+- #331: every start that a marker pauses runs the corruption check again, only for its log line. A normal start
+  runs the same check, so this costs no more. A store that a failed restore paused is not corrupt and logs the marker
+  line only: the restore's own cause is still logged once, under `restore:`.
+- #332: the diagnostic for a restore worker that stopped holds a fixed text, not the panic's. A failed count of
+  missing files after a restore is `internal` and keeps SQLite's cause. A picker result that is not a file path no
+  longer blames the backup.
+- Not exercised by a test: the two command-layer changes of #332 (panic text, picker path), which need the dialog,
+  and a real I/O error in the middle of a backup's check. The tests use a backup whose file is gone
+  (`SQLITE_CANTOPEN`) and pin the classification of the other codes in `migration_validation.rs`.
+
+2026-12-24 (#325, #326, #327, indexer causes of #226, PR #328, merged): no schema change.
 
 - #325: a restore that fails before the live store changes says that it did not start and that nothing changed. It no
   longer calls a good backup invalid because the disk was full, or promises a safety copy that does not exist. When the
   copy of the backup cannot be updated, the message names both possible reasons; the log has the real one.
 - #326: a start paused for recovery, a recovery point that is passed over, and a recovery marker that cannot be read,
   written or cleared now log their cause. A guided recovery also logs a backup folder that could not be listed in
-  full, and that it found no usable recovery point. Left: #331 (the cause is logged only at the first paused start).
+  full, and that it found no usable recovery point.
 - #327: the connection a restore writes through syncs every commit (`open_for_restore`), and unpacked files are synced,
   so a restore with many attachments takes longer. An earlier backup's WAL and journal go back when the new backup
   cannot take its place (`install_backup`). A power loss itself cannot be tested; a test pins the settings, and
@@ -72,11 +94,9 @@ Last verified: 2026-12-25 (branch `fix/issues-329-332-restore-check-causes`, fro
 - #226: a failed indexing batch names its code plus SQLite's text or FastEmbed's kind of failure in Recent
   diagnostics. A batch that cannot be saved, and a worker step that fails outside a batch, mark the index failed
   (`index_storage`) instead of leaving it on "Indexing". Model-load codes carry the kind of their cause
-  (`model_cache_dir: permission denied`, `model_download: RequestError`). Left: #330 (a store that cannot be written
-  cannot store the failed state either).
+  (`model_cache_dir: permission denied`, `model_download: RequestError`).
 - The database file helpers are in `storage/database_files.rs`, payload unpacking in
   `storage/portable_backup/unpacking.rs`.
-- Still open from #325's area: #329 (an unreadable backup is called invalid during its own check).
 
 2026-12-24 (#321, #323, rest of #319, PR #324, merged): no schema change.
 
@@ -190,7 +210,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2026-12-25)
 
-- Rust: `cargo test` passes 1143 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1148 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 66 `warning:` lines (style lints, none new).
@@ -198,7 +218,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   (562), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
   touch it. Close to the cap: `migration_rollback_tests.rs` (500), `semantic_indexer.rs` (492),
-  `migration_rollback.rs` (475), `storage/backup.rs` (471), `memory_semantic.rs` (465) and `restore_fault_tests.rs`
+  `storage/backup.rs` (491), `memory_semantic.rs` (490), `migration_rollback.rs` (476) and `restore_fault_tests.rs`
   (457).
 - Frontend: `npm test` passes 614 tests. `page-state-runs.test.ts` is 515 lines; split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
