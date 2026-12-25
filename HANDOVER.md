@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-25 (branch `fix/issue-333-earlier-backup-sidecars`, from `main` at PR #335's merge).
+Last verified: 2026-12-26 (branch `fix/runtime-dependency-alerts`, from `main` at PR #336's merge).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-25, PRs up to #335 are merged. In review: PR #336 (#333, branch
-   `fix/issue-333-earlier-backup-sidecars`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-26, PRs up to #336 are merged. In progress: the runtime Dependabot alerts,
+   branch `fix/runtime-dependency-alerts`. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -56,7 +56,7 @@ Last verified: 2026-12-25 (branch `fix/issue-333-earlier-backup-sidecars`, from 
 
 ## Audit fixes done
 
-2026-12-25 (#333, PR #336): no schema change. `install_backup` moved to `storage/earlier_backup.rs`.
+2026-12-25 (#333, PR #336, merged): no schema change. `install_backup` moved to `storage/earlier_backup.rs`.
 
 - A sidecar (`-wal`, `-shm`, `-journal`) that a manual backup moves aside from the backup it replaces is named
   `.bottie-earlier-backup-<uuid>-<stamp>.sqlite3<ending>`. The stamp is a hash of the backup's name plus its length
