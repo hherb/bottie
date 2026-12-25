@@ -70,7 +70,8 @@ tauri-build v2.5.3|Apache-2.0 OR MIT|default
 
   it("applies only exact human-reviewed package licence decisions", () => {
     expect(classifyReviewedLicence("cargo", "cssparser", "0.36.0", "MPL-2.0")).toBe("notice-required");
-    expect(classifyReviewedLicence("npm", "argparse", "3.0.0", "Python-2.0")).toBe("notice-required");
+    expect(classifyReviewedLicence("npm", "argparse", "3.0.5", "PSF-2.0")).toBe("notice-required");
+    expect(classifyReviewedLicence("npm", "argparse", "3.0.6", "PSF-2.0")).toBe("review-required");
     expect(classifyReviewedLicence("cargo", "speech-dispatcher", "0.16.0", "LGPL-2.1 OR MIT OR Apache-2.0")).toBe(
       "notice-required",
     );

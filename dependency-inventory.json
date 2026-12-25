@@ -29,7 +29,7 @@
     "src-tauri/src/semantic_indexer.rs": "6c9a68ce20dd3dfeb971faaae16095fb66440273063871cdadd282fd9e183c91",
     "src-tauri/src/updater.rs": "d5eaae60314be6be41c7da88544d90d4a537bc23f6ed8c8d0a9c0c76aa5bddd5",
     "src-tauri/src/updater_evidence.rs": "9c740591d18175d221b67579022b16a820f068ae3cdadd6030c9be318790a7cc",
-    "scripts/dependency-inventory.mjs": "44d90a0ee4c9c5f8c44a03546404a9501c1081ab89007adb53bb3c879304437d",
+    "scripts/dependency-inventory.mjs": "ff0d42513741f4f38aecdc201db945e5c48e110afb1ef4c566f20d8b15384df7",
     "scripts/application-icons.mjs": "b497acde5aba5e6775be7532f169587adb710f999d426e38bffb2927351c53b9",
     "scripts/release-candidate.mjs": "d0e288240a6b95694413e30b3712c9740220108b0b59b385662871a8bd759c8a",
     "scripts/release-candidate-distributions.mjs": "d9e808379206bff952ebc4f059c4568a16619b77e2c4505620d3ef420043e6ad",
@@ -63,12 +63,12 @@
     ".github/actions/onnx-runtime/install.py": "7738adc17215e6f461f19bc1ddafa9c7d9392776c631588769c45cb390efcf09",
     "LICENSE": "6f78c7d9d21c1432be2769ec843d045e00a87cf94c90c0cf325b932628772884",
     "MODEL-NOTICE.txt": "d4e49f201ce441098703da8d449a00462bbdcd946a12c1d75f89231a9da2130e",
-    "THIRD-PARTY-NOTICES.txt": "20037aa0d2a31fef87a100fae83f27dc98947433c7827c5afaafd7a873b2a2eb",
+    "THIRD-PARTY-NOTICES.txt": "481728b99ea3eaeadc0702170ecad5bbc2d3caab7f00bd7684a89a03ac17fdb2",
     "runtime-assets.json": "0291434140c8736936c45362eb4825fe3edad04724f744d763b7b3abb64077b9",
     "third-party/onnxruntime-1.28.0/LICENSE": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c",
     "third-party/onnxruntime-1.28.0/ThirdPartyNotices.txt": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2",
     "third-party/whisper.cpp-model/LICENSE": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
-    "third-party/package-licence-texts.json": "fb1d843a4a4d86ff9c272523b895468b63ff66e1993825561477b9c3880fcdc5",
+    "third-party/package-licence-texts.json": "acde287611a899adfb83f5372862d437dd42d7c2b1b405af9346da6f7ee94d30",
     "third-party/spdx-3.28.0/exceptions/LLVM-exception.txt": "e34c58338bd89d43e709e226610d8f32b3e3c47f4ad9a99a8dc1d4ac7842488e",
     "third-party/spdx-3.28.0/licenses/Apache-2.0.txt": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff",
     "third-party/spdx-3.28.0/licenses/BSD-2-Clause.txt": "017b5ee48f680e82cba79141c7895a1f02b856df2512225f5c427fe36765ef0b",
@@ -267,9 +267,9 @@
   ],
   "summary": {
     "compatible": 16,
-    "notice-required": 811,
+    "notice-required": 812,
     "unknown": 0,
-    "review-required": 1
+    "review-required": 0
   },
   "rust": [
     {
@@ -15762,7 +15762,7 @@
       "name": "argparse",
       "version": "3.0.5",
       "licence": "PSF-2.0",
-      "classification": "review-required",
+      "classification": "notice-required",
       "direct": false,
       "scope": "production-install",
       "optional": false,

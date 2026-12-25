@@ -1,6 +1,6 @@
 # Bottie dependency and licence review
 
-Reviewed: 2026-08-24 (figures refreshed 2026-12-26; one entry awaits review, see below)
+Reviewed: 2026-08-24 (figures refreshed and `argparse 3.0.5` reviewed 2026-12-26)
 
 This is a technical inventory, not legal advice. It records the exact locked package metadata and non-package runtime
 assets selected by the current Bottie source tree so release work has an explicit, reproducible starting point.
@@ -56,8 +56,8 @@ Across 663 Rust packages, 157 npm paths, and eight reviewed non-package asset gr
 | Classification  | Entries | Result                                                                 |
 | --------------- | ------: | ---------------------------------------------------------------------- |
 | Compatible      |      16 | No further technical gap identified by this inventory                  |
-| Notice-required |     811 | Represented in the generated release notice/licence bundle             |
-| Review-required |       1 | `argparse 3.0.5` (PSF-2.0): blocks a release candidate until reviewed   |
+| Notice-required |     812 | Represented in the generated release notice/licence bundle             |
+| Review-required |       0 | Every exact declaration and non-package runtime asset has a disposition |
 | Unknown         |       0 | No missing declaration in any reviewed resolved graph or npm lock path |
 
 No GPL, AGPL, LGPL, or SSPL declaration appears in the reviewed graphs. The five MPL-2.0 runtime-graph crates are
@@ -65,14 +65,13 @@ No GPL, AGPL, LGPL, or SSPL declaration appears in the reviewed graphs. The five
 The exact package sources and licence texts are included in `THIRD-PARTY-NOTICES.txt`; MPL source-form availability
 remains the repository's public source tree rather than a separately modified or vendored copy.
 
-`argparse 3.0.5` awaits a human review. It arrived with `markdown-it 15.2.1`, whose security fixes need `argparse` 3.0.3
+`argparse 3.0.5` was reviewed and approved as notice-required on 2026-12-26. It arrived with `markdown-it 15.2.1`, whose security fixes need `argparse` 3.0.3
 or later, and it declares PSF-2.0 where the reviewed `argparse 3.0.0` declared Python-2.0. Its licence file is the Python
 Software Foundation part of the text reviewed before, without the history and the older licences. Only `markdown-it`'s
-command-line tool imports it, so Bottie's frontend does not contain it. Until the review is recorded in
-`REVIEWED_NOTICE_PACKAGES` (`scripts/dependency-inventory.mjs`) and the notices are collected again, its text is missing
-from `THIRD-PARTY-NOTICES.txt`.
+command-line tool imports it, so Bottie's frontend does not contain it. Its text is in `THIRD-PARTY-NOTICES.txt` like
+that of every other notice-required package.
 
-`third-party/package-licence-texts.json` retains 806 exact locked package identities and 486 deduplicated text bodies.
+`third-party/package-licence-texts.json` retains 807 exact locked package identities and 487 deduplicated text bodies.
 The generator prefers each published package's own top-level licence, copying, copyright, and notice files. When a
 workspace or platform-binary package intentionally omits the shared file, it records the authoritative package source
 and uses the matching canonical text from immutable SPDX License List 3.28.0. ONNX Runtime's exact versioned licence

@@ -37,7 +37,6 @@ Last verified: 2026-12-26 (branch `fix/runtime-dependency-alerts`, from `main` a
      within the ranges of `package.json` fix most; four `@sveltejs/kit` alerts need version 3.
    - The website (`website/package-lock.json`), which is deployed on its own and has critical alerts too.
    - #338: LocalMail uses the `ring` provider that rustls 0.23.48 deprecates, so `Cargo.lock` holds rustls at 0.23.47.
-   - **For the user:** review `argparse 3.0.5` (PSF-2.0; see `DEPENDENCY-LICENCES.md`). It blocks a release candidate.
 
    Owed: PRs #324, #328, #335 and #336 ran on macOS only, and their backup, restore and recovery were not clicked
    through in the running app.
