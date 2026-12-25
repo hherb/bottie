@@ -80,10 +80,15 @@ Manual backups and automatic ones share the portable backup format (`storage/por
 - Failures keep a path-free cause (SQLite's code text or an `io::ErrorKind`) for diagnostics.
 - A manual backup is written and verified in a staging file. Just before that replaces an earlier backup, the earlier
   one's `-wal`, `-shm` and `-journal` files are moved aside, because SQLite would replay a leftover WAL or journal into
-  the new backup. If one cannot be moved, or the new backup cannot take its place, the backup fails and the WAL and
-  journal go back, because they can hold commits that the earlier file lacks. One that cannot go back stays beside the
-  backup as a `.bottie-earlier-backup-*` file, which no sweep removes. A Bottie killed between the move and the rename
-  leaves them there too, and the earlier backup is then without its WAL or journal (#333).
+  the new backup (`storage/earlier_backup.rs`). If one cannot be moved, or the new backup cannot take its place, the
+  backup fails and the WAL and journal go back, because they can hold commits that the earlier file lacks. One that
+  cannot go back stays in the folder as a hidden `.bottie-earlier-backup-*` file, and the message names it. A Bottie
+  killed between the move and the rename leaves them there too.
+- The name of such a file carries a stamp: a hash of the backup's name, plus the backup's length and modified time.
+  Before each manual backup, `sweep_manual_backup_staging` looks for these files in the folder. One whose backup is
+  still there with the same stamp goes back beside it. Any other is removed, because its backup was replaced, changed
+  or taken away. A file that cannot be settled counts into the "Backup staging cleanup incomplete" warning, and the
+  next backup into that folder tries again. Files that builds before #333 left have no stamp and are not touched.
 
 ## Restore and recovery
 
