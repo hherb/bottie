@@ -38,7 +38,8 @@ pub(super) enum Fault {
     MoveAside,
     /// Moving the damaged files back from the damaged-data folder (`rollback_preserved_bundle`), the
     /// previous files after a failed restore (`rollback_attachment_install`), or a WAL after a failed install in a
-    /// staged migration (`replace_database`) or a backup (`install_backup`).
+    /// staged migration (`replace_database`) or a backup (`install_backup`), or one that a backup left aside
+    /// (`settle_sidecars_left_aside`).
     PutBack,
     /// A checked removal (`remove_file_checked`, `remove_dir_checked`) reporting that its target stayed, as when
     /// a failed recovery cannot remove what it installed. The removal itself still runs.
@@ -46,6 +47,9 @@ pub(super) enum Fault {
     /// Panics while a restore's copy of an older backup is being updated, right after that update wrote its
     /// promotion marker, standing in for a killed process (`RestoreStaging::copy_and_update`, #321).
     KillStagingMigration,
+    /// Panics once an earlier backup's sidecars are moved aside and before the new backup takes its place, standing
+    /// in for a killed process (`install_backup`, #333).
+    KillBackupInstall,
     /// Panics right after SQLite's restore changed the live database, standing in for a process killed mid-restore
     /// (#283). Only meaningful without the command layer's unwind guard, as in the storage tests.
     KillAfterLiveRestore,

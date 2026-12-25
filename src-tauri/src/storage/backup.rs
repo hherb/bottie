@@ -1,19 +1,14 @@
 //! Consistent manual backup and restore for Bottie's live SQLite store; rotation lives in `automatic_backup`.
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use rusqlite::{
     Connection, MAIN_DB, OpenFlags,
     backup::{Backup, StepResult},
 };
 
-use super::database_files::{
-    DATABASE_SIDECAR_SUFFIXES, move_database, remove_database_files, remove_database_sidecars,
-    remove_dir_checked, remove_sidecar,
-};
+use super::database_files::{remove_database_files, remove_database_sidecars, remove_dir_checked};
+use super::earlier_backup::install_backup;
 use super::error::{log_failed, log_step, sqlite_cause};
 use super::fault_seam::{Fault, injected};
 use super::migration_validation::{
@@ -33,9 +28,6 @@ use super::{CURRENT_SCHEMA_VERSION, ConversationStore, StorageError, now_ms};
 /// The step every failure of a manual restore is logged under (#319).
 pub(super) const RESTORE_STEP: &str = "restore";
 const PRE_RESTORE_FILE_PREFIX: &str = "bottie-pre-restore";
-/// Names an earlier backup's `-wal`, `-shm` and `-journal` files while a new backup takes its place
-/// (`install_backup`). No sweep matches it.
-const EARLIER_BACKUP_PREFIX: &str = ".bottie-earlier-backup";
 pub(super) const MANUAL_BACKUP_STAGING_PREFIX: &str = ".bottie-backup";
 pub(super) const REQUIRED_BACKUP_TABLES: &[&str] = &[
     "schema_migrations",
@@ -61,7 +53,7 @@ pub(crate) fn sweep_manual_backup_staging(destination: &Path) -> StagingSweep {
 }
 
 /// The folder a backup to `destination` stages in; a bare filename stages in the working directory.
-fn backup_directory(destination: &Path) -> &Path {
+pub(super) fn backup_directory(destination: &Path) -> &Path {
     destination
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -294,56 +286,6 @@ impl ConversationStore {
         });
         generated.and(attachments)
     }
-}
-
-/// Renames a finished backup into place, over any earlier backup there.
-///
-/// SQLite would replay a WAL or journal left from the earlier file into the new backup, so one that stays fails the
-/// backup (#323). They can also hold commits that are nowhere else in the earlier backup, so they are only moved aside
-/// until the new backup is in place, and go back if it cannot take that place (#327).
-fn install_backup(staging: &Path, destination: &Path) -> Result<(), StorageError> {
-    // Not a staging name: the sweep must never delete a file that could not be put back.
-    let aside = backup_directory(destination).join(format!(
-        "{EARLIER_BACKUP_PREFIX}-{}.sqlite3",
-        uuid::Uuid::new_v4()
-    ));
-    let installed = move_database(
-        destination,
-        &aside,
-        &DATABASE_SIDECAR_SUFFIXES,
-        Fault::MoveAside,
-    )
-    .map_err(|error| {
-        format!(
-            "moving an earlier -wal, -shm or -journal file away: {}",
-            error.kind()
-        )
-    })
-    .and_then(|()| fs::rename(staging, destination).map_err(|error| error.kind().to_string()));
-    if let Err(failure) = installed {
-        // The -shm is deleted, not put back: SQLite rebuilds it, so it must not keep the others from going back.
-        let put_back = move_database(&aside, destination, &["-journal", "-wal"], Fault::PutBack);
-        log_failed(
-            "backup",
-            "remove an earlier -shm file",
-            remove_sidecar(&aside, "-shm"),
-        );
-        return Err(StorageError::backup_because(match put_back {
-            Ok(()) => failure,
-            Err(error) => format!(
-                "{failure}; the earlier backup's -wal or -journal file could not be put back ({}) and is kept beside \
-                 it as a {EARLIER_BACKUP_PREFIX} file",
-                error.kind()
-            ),
-        }));
-    }
-    // The new backup is complete, and nothing reads these files under their new names.
-    log_failed(
-        "backup",
-        "remove an earlier -wal, -shm or -journal file",
-        remove_database_sidecars(&aside),
-    );
-    Ok(())
 }
 
 /// The creation time a safety copy's file name carries (`bottie-pre-restore-<ms>-<uuid>.sqlite3`), or `None` for any

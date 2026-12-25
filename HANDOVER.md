@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-25 (branch `fix/issues-329-332-restore-check-causes`, from `main` at PR #328's merge).
+Last verified: 2026-12-25 (branch `fix/issue-333-earlier-backup-sidecars`, from `main` at PR #335's merge).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-25, PRs up to #328 are merged. In review: PR #335 (#329 to #332, branch
-   `fix/issues-329-332-restore-check-causes`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-25, PRs up to #335 are merged. In review: PR #336 (#333, branch
+   `fix/issue-333-earlier-backup-sidecars`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -18,12 +18,11 @@ Last verified: 2026-12-25 (branch `fix/issues-329-332-restore-check-causes`, fro
    (details in the issue). If it recurs, do it.
 
    Also doable here, filed by the review of PR #328:
-   - #333: an earlier backup's moved-aside WAL or journal can be stranded by a kill, and is hard to find. The fix
-     grows `install_backup`, and `storage/backup.rs` is at 491 lines: move `install_backup` to a module of its own
-     first. Decide what a later backup does with a `.bottie-earlier-backup-*` file it finds: the name does not say
-     which backup it belonged to.
-   - #334: folders a restore renames into place are not synced; test gaps left by PR #328. One gap is closed: the
-     restore's check of its staged copy is pinned by `Fault::CheckStagedCopy`.
+   - #334: folders a restore renames into place are not synced; test gaps left by PR #328. Two gaps are closed: the
+     restore's check of its staged copy is pinned by `Fault::CheckStagedCopy`, and `hidden_files` matches the
+     prefix constants.
+   - #337, filed by the review of PR #336: three test gaps around the sidecars a backup left aside, and the one case
+     in which a copy of a replaced backup can still receive them.
 
    Needs the running app: #317. A store that fails to open or update returns an error from Tauri's setup hook, which
    panics, so Bottie closes with no window and no message. None of the `migration_failed` or `newer_schema` texts can
@@ -36,8 +35,8 @@ Last verified: 2026-12-25 (branch `fix/issues-329-332-restore-check-causes`, fro
    Not triaged yet: the open Dependabot alerts (79 on 2026-12-24, some critical ones in runtime dependencies). See the
    repository's Security tab, and take the runtime ones first.
 
-   Owed: PRs #324, #328 and #335 ran on macOS only, and their restore and recovery were not clicked through in the
-   running app.
+   Owed: PRs #324, #328, #335 and #336 ran on macOS only, and their backup, restore and recovery were not clicked
+   through in the running app.
 
 3. **Hands-free voice conversation mode:** phase 0 is merged (#241). Still owed: a real-device run, especially with
    Bluetooth input, to check endpoint timing, word loss under a slow first `speak`, and the new Silero gate. Two issues
@@ -57,7 +56,40 @@ Last verified: 2026-12-25 (branch `fix/issues-329-332-restore-check-causes`, fro
 
 ## Audit fixes done
 
-2026-12-25 (#329 to #332, PR #335): no schema change.
+2026-12-25 (#333, PR #336): no schema change. `install_backup` moved to `storage/earlier_backup.rs`.
+
+- A sidecar (`-wal`, `-shm`, `-journal`) that a manual backup moves aside from the backup it replaces is named
+  `.bottie-earlier-backup-<uuid>-<stamp>.sqlite3<ending>`. The stamp is a hash of the backup's name plus its length
+  and modified time.
+- Before each manual backup, the backup command settles the stamped files in that folder
+  (`settle_sidecars_left_aside`). One whose backup is still there with the same length and time goes back beside it,
+  as after a Bottie killed before the new backup took its place. Any other is removed, and so is every `-shm`. Where
+  a sidecar with content is already beside the backup, that one stays and the file left aside is removed; an empty
+  one is replaced. Each outcome is logged. A file that could not be settled raises the "Files of an earlier backup
+  were left aside" diagnostic and is tried again by the next backup into that folder. The diagnostic counts files
+  that can hold commits apart from files that only could not be removed.
+- The name in the stamp is hashed in lower case, for volumes that ignore case. A file of that name with another
+  length or time is the backup, replaced or changed, so the sidecar is removed. Only when no file has that name is a
+  file of the same length and time taken for the backup: the user renamed it, or the folder spells the name another
+  way.
+- Found by the final review and fixed. An empty `-wal`, as a read-only open leaves one, counted as a newer sidecar,
+  so the WAL left aside was removed. The sidecars of a replaced backup went to a Finder copy of it. A file that
+  could not be examined counted as absent, so a WAL could be removed after a read error: now nothing is removed
+  while a file in the folder cannot be examined, and a backup over an earlier one that cannot be examined fails
+  before it moves anything. A hand-made name with a stamp of the right length that is not hex made every backup
+  into that folder fail.
+- After a failed backup the WAL and the journal are each tried, and the message names every hidden file that stayed
+  and what to rename it to. The log gets the endings only.
+- Limits: a file with the unstamped name of the builds of 2026-12-24 and 12-25 is not touched. Two backups of one
+  length written within one step of the file system's clock look the same. A second Bottie replacing a backup in
+  the same folder at the same instant is not guarded against. A leftover after a successful backup is still only
+  logged at that time; the next backup into the folder settles it. A copy can still receive the sidecars of a
+  replaced backup when no file in the folder has the backup's name any more (#337).
+- Not exercised by a test (#337): a journal whose rename back fails (the fault fires for the WAL only; the message
+  for it is tested), an entry that the folder cannot list, and the command's call of the settle step and its
+  diagnostic, which need the dialog.
+
+2026-12-25 (#329 to #332, PR #335, merged): no schema change.
 
 - #329: a backup that could not be read while it was checked (drive gone, locked, no access) is no longer called
   invalid. A restore or guided recovery says "Bottie could not start the restore (the backup could not be read: …)".
@@ -210,16 +242,15 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2026-12-25)
 
-- Rust: `cargo test` passes 1148 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1164 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 66 `warning:` lines (style lints, none new).
 - Over 500 lines: 10 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
   (562), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
-  touch it. Close to the cap: `migration_rollback_tests.rs` (500), `semantic_indexer.rs` (492),
-  `storage/backup.rs` (491), `memory_semantic.rs` (490), `migration_rollback.rs` (476) and `restore_fault_tests.rs`
-  (457).
+  touch it. Close to the cap: `migration_rollback_tests.rs` (500), `semantic_indexer.rs` (492), `memory_semantic.rs`
+  (490), `migration_rollback.rs` (476) and `restore_fault_tests.rs` (457).
 - Frontend: `npm test` passes 614 tests. `page-state-runs.test.ts` is 515 lines; split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
