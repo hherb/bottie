@@ -14,7 +14,10 @@ use crate::{
     AppState,
     diagnostics::record_diagnostic,
     run_cancellation::{IdleGeneration, lock_idle_generation},
-    storage::{SkippedFiles, StorageError, staging_cleanup_warning, sweep_manual_backup_staging},
+    storage::{
+        SkippedFiles, StorageError, settle_sidecars_left_aside, sidecars_left_aside_warning,
+        staging_cleanup_warning, sweep_manual_backup_staging,
+    },
 };
 
 const SQLITE_FILTER_NAME: &str = "SQLite database";
@@ -41,12 +44,29 @@ pub(crate) async fn backup_conversation_store(
     let path = selected.into_path().map_err(|_| StorageError::backup())?;
     let conversations = state.conversations.clone();
     let backup_path = path.clone();
-    let (cleanup_failed, backup) = tauri::async_runtime::spawn_blocking(move || {
+    let (left_aside, cleanup_failed, backup) = tauri::async_runtime::spawn_blocking(move || {
+        // First, so an earlier backup that an interrupted one left without its WAL is whole again before this
+        // backup replaces it or fails (#333).
+        let left_aside = settle_sidecars_left_aside(&backup_path);
         let sweep = sweep_manual_backup_staging(&backup_path);
-        (sweep.failed, conversations.backup_to(&backup_path))
+        (
+            left_aside,
+            sweep.failed,
+            conversations.backup_to(&backup_path),
+        )
     })
     .await
     .map_err(|_| StorageError::backup())?;
+    if let Some(detail) = sidecars_left_aside_warning(left_aside) {
+        record_diagnostic(
+            &state.diagnostics,
+            "warn",
+            "Files of an earlier backup were left aside",
+            None,
+            Some(&detail),
+        )
+        .await;
+    }
     // Reported before the backup's own result, so a failed backup still names the staging it could not clear.
     if let Some(detail) = staging_cleanup_warning(
         cleanup_failed,

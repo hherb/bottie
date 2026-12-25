@@ -8,7 +8,7 @@ use rusqlite::{
 };
 
 use super::database_files::{remove_database_files, remove_database_sidecars, remove_dir_checked};
-use super::earlier_backup::{install_backup, settle_sidecars_left_aside};
+use super::earlier_backup::install_backup;
 use super::error::{log_failed, log_step, sqlite_cause};
 use super::fault_seam::{Fault, injected};
 use super::migration_validation::{
@@ -38,22 +38,18 @@ pub(super) const REQUIRED_BACKUP_TABLES: &[&str] = &[
     "message_blocks",
 ];
 
-/// Removes hour-old staging a killed manual backup left beside `destination`, and puts back or removes the sidecars
-/// of an earlier backup that one left aside (#333); call before [`ConversationStore::backup_to`].
+/// Removes hour-old staging a killed manual backup left beside `destination`; call before
+/// [`ConversationStore::backup_to`].
 ///
 /// The user's folder has no startup sweep, so each backup clears it. Kept separate from the backup so its failures
 /// are reported even when the backup itself then fails (#225); anything left is retried by the next backup there.
 pub(crate) fn sweep_manual_backup_staging(destination: &Path) -> StagingSweep {
-    let folder = backup_directory(destination);
-    let left_aside = settle_sidecars_left_aside(folder);
-    let mut sweep = remove_stale_staging_files(
-        folder,
+    remove_stale_staging_files(
+        backup_directory(destination),
         MANUAL_BACKUP_STAGING_PREFIX,
         &[".part", ".part-journal", ".part-wal", ".part-shm"],
         stale_staging_cutoff(),
-    );
-    sweep.failed += left_aside;
-    sweep
+    )
 }
 
 /// The folder a backup to `destination` stages in; a bare filename stages in the working directory.

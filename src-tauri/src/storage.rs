@@ -30,6 +30,7 @@ mod conversation_loading;
 mod database_files;
 mod docx;
 mod earlier_backup;
+pub(crate) use earlier_backup::{settle_sidecars_left_aside, sidecars_left_aside_warning};
 mod error;
 mod export;
 pub(crate) mod extraction;

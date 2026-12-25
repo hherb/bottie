@@ -9,9 +9,9 @@ use std::{
 
 use super::{
     ConversationStore,
-    backup::{MANUAL_BACKUP_STAGING_PREFIX, sweep_manual_backup_staging},
+    backup::MANUAL_BACKUP_STAGING_PREFIX,
     database_files::with_suffix,
-    earlier_backup::EARLIER_BACKUP_PREFIX,
+    earlier_backup::{EARLIER_BACKUP_PREFIX, settle_sidecars_left_aside},
     error::LOGGED_STEPS,
     fault_seam::{Fault, with_faults},
     restore_fault_tests::live_store_and_backup,
@@ -161,9 +161,9 @@ fn the_next_backup_returns_the_sidecars_a_killed_backup_left_aside() {
     kill_a_backup(&live, &earlier);
     LOGGED_STEPS.take();
 
-    let sweep = sweep_manual_backup_staging(&earlier);
+    let left = settle_sidecars_left_aside(&earlier);
 
-    assert_eq!(sweep.failed, 0);
+    assert_eq!(left, 0);
     assert_eq!(sidecars(&earlier).each_ref().map(Option::as_deref), KEPT);
     assert_eq!(moved_aside(&earlier), Vec::<PathBuf>::new());
     assert!(
@@ -177,6 +177,52 @@ fn the_next_backup_returns_the_sidecars_a_killed_backup_left_aside() {
         ),
         "{logged:?}"
     );
+}
+
+/// The folder can report the backup's name in another case or spelling than the save dialog gave, as on a volume
+/// that ignores case. The backup's length and time still say that it is the same file, so its sidecars are not
+/// removed. A backup that the user renamed stands in for that here.
+#[test]
+fn sidecars_left_aside_find_their_backup_under_another_name() {
+    let (live, earlier) = live_store_and_backup();
+    add_sidecars(&earlier);
+    kill_a_backup(&live, &earlier);
+    let renamed = earlier.with_file_name("Renamed.sqlite3");
+    fs::rename(&earlier, &renamed).expect("the backup should be renamed");
+
+    let left = settle_sidecars_left_aside(&earlier);
+
+    assert_eq!(left, 0);
+    assert_eq!(sidecars(&renamed).each_ref().map(Option::as_deref), KEPT);
+    assert_eq!(moved_aside(&earlier), Vec::<PathBuf>::new());
+}
+
+/// A copy made in Finder has the length and time of its original. The name then says which of the two the sidecars
+/// left.
+#[test]
+fn sidecars_left_aside_go_to_their_backup_and_not_to_a_copy_of_it() {
+    let (live, earlier) = live_store_and_backup();
+    add_sidecars(&earlier);
+    let modified = fs::metadata(&earlier)
+        .and_then(|metadata| metadata.modified())
+        .expect("the backup's time should read");
+    // Several copies, so the order in which the folder lists them cannot make this pass by chance.
+    let copies = ["a.sqlite3", "c.sqlite3", "z.sqlite3"].map(|name| earlier.with_file_name(name));
+    for copy in &copies {
+        fs::copy(&earlier, copy).expect("the backup should be copied");
+        let file = fs::File::options().write(true).open(copy).expect("open");
+        file.set_modified(modified)
+            .expect("the copy should be dated");
+    }
+    kill_a_backup(&live, &earlier);
+
+    let left = settle_sidecars_left_aside(&earlier);
+
+    assert_eq!(left, 0);
+    assert_eq!(sidecars(&earlier).each_ref().map(Option::as_deref), KEPT);
+    for copy in &copies {
+        assert_eq!(sidecars(copy), [None, None]);
+    }
 }
 
 /// SQLite would replay them into a backup they do not belong to.
@@ -195,9 +241,9 @@ fn sidecars_left_aside_do_not_go_to_a_backup_that_took_the_earlier_ones_place() 
     kill_a_backup(&live, &earlier);
     live.backup_to(&earlier).expect("the backup should save");
 
-    let sweep = sweep_manual_backup_staging(&earlier);
+    let left = settle_sidecars_left_aside(&earlier);
 
-    assert_eq!(sweep.failed, 0);
+    assert_eq!(left, 0);
     assert_eq!(sidecars(&earlier), [None, None]);
     assert_eq!(moved_aside(&earlier), Vec::<PathBuf>::new());
 }
@@ -210,9 +256,9 @@ fn a_sidecar_left_aside_never_replaces_one_that_is_there() {
     kill_a_backup(&live, &earlier);
     fs::write(with_suffix(&earlier, "-wal"), b"newer").expect("WAL should be written");
 
-    let sweep = sweep_manual_backup_staging(&earlier);
+    let left = settle_sidecars_left_aside(&earlier);
 
-    assert_eq!(sweep.failed, 0);
+    assert_eq!(left, 0);
     assert_eq!(
         sidecars(&earlier).each_ref().map(Option::as_deref),
         [Some(b"newer".as_slice()), KEPT[1]]
@@ -226,16 +272,16 @@ fn a_sidecar_that_cannot_go_back_is_counted_and_tried_again_by_the_next_backup()
     add_sidecars(&earlier);
     kill_a_backup(&live, &earlier);
 
-    let sweep = with_faults(&[Fault::PutBack], || sweep_manual_backup_staging(&earlier));
+    let left = with_faults(&[Fault::PutBack], || settle_sidecars_left_aside(&earlier));
 
-    assert_eq!(sweep.failed, 1);
+    assert_eq!(left, 1);
     assert_eq!(
         sidecars(&earlier).each_ref().map(Option::as_deref),
         [None, KEPT[1]]
     );
     assert_eq!(moved_aside(&earlier).len(), 1);
 
-    assert_eq!(sweep_manual_backup_staging(&earlier).failed, 0);
+    assert_eq!(settle_sidecars_left_aside(&earlier), 0);
     assert_eq!(sidecars(&earlier).each_ref().map(Option::as_deref), KEPT);
 }
 
@@ -249,9 +295,9 @@ fn a_file_whose_name_does_not_say_which_backup_it_left_is_kept() {
     ));
     fs::write(&unnamed, b"-wal").expect("file should be written");
 
-    let sweep = sweep_manual_backup_staging(&earlier);
+    let left = settle_sidecars_left_aside(&earlier);
 
-    assert_eq!(sweep.failed, 0);
+    assert_eq!(left, 0);
     assert_eq!(moved_aside(&earlier), [unnamed]);
 }
 

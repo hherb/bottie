@@ -85,10 +85,12 @@ Manual backups and automatic ones share the portable backup format (`storage/por
   cannot go back stays in the folder as a hidden `.bottie-earlier-backup-*` file, and the message names it. A Bottie
   killed between the move and the rename leaves them there too.
 - The name of such a file carries a stamp: a hash of the backup's name, plus the backup's length and modified time.
-  Before each manual backup, `sweep_manual_backup_staging` looks for these files in the folder. One whose backup is
-  still there with the same stamp goes back beside it. Any other is removed, because its backup was replaced, changed
-  or taken away. A file that cannot be settled counts into the "Backup staging cleanup incomplete" warning, and the
-  next backup into that folder tries again. Files that builds before #333 left have no stamp and are not touched.
+  Before each manual backup, `settle_sidecars_left_aside` looks for these files in the folder. One whose backup is
+  still there with the same length and time goes back beside it; the name only chooses between copies of one backup,
+  because the folder can report a name in another case than the save dialog gave. Any other file is removed, because
+  its backup was replaced, changed or taken away. A file that cannot be settled raises the "Files of an earlier backup
+  were left aside" diagnostic, and the next backup into that folder tries again. Files that builds before #333 left
+  have no stamp and are not touched.
 
 ## Restore and recovery
 

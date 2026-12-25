@@ -27,19 +27,22 @@ use super::fault_seam::{Fault, injected};
 /// [`settle_sidecars_left_aside`] decides by its stamp.
 pub(super) const EARLIER_BACKUP_PREFIX: &str = ".bottie-earlier-backup";
 const UUID_LENGTH: usize = 36;
-/// Three numbers of 16 hex digits each, joined by `-`.
-const STAMP_LENGTH: usize = 3 * 16 + 2;
+/// The hex digits of each of a stamp's three numbers.
+const STAMP_DIGITS: usize = 16;
+/// Three numbers, joined by `-`.
+const STAMP_LENGTH: usize = 3 * STAMP_DIGITS + 2;
 
 /// Identifies one state of one backup file: the start of its name's SHA-256, its length, and when it was last
 /// modified in nanoseconds since 1970.
 ///
-/// The name is hashed so the stamp has one length: a long backup name would otherwise make a file name that the file
-/// system refuses. Length and time stand in for the content, because comparing whole backups would cost too much for
-/// a case this rare. Two backups of one name and length, written within one step of the file system's clock, share a
-/// stamp.
+/// Length and time stand in for the content, because comparing whole backups would cost too much for a case this
+/// rare. Two backups of one length, written within one step of the file system's clock, share them.
+///
+/// The name only chooses between files of one length and time, which are copies of one backup. It is hashed so the
+/// stamp has one length: a long backup name would otherwise make a file name that the file system refuses.
 fn stamp(file_name: &OsStr, length: u64, modified_ns: u64) -> String {
     let name = format!("{:x}", Sha256::digest(file_name.as_encoded_bytes()));
-    format!("{}-{length:016x}-{modified_ns:016x}", &name[..16])
+    format!("{}-{length:016x}-{modified_ns:016x}", &name[..STAMP_DIGITS])
 }
 
 /// The stamp of the file at `path` as it is now, or `None` when it cannot be examined, as when it is not there.
@@ -156,15 +159,20 @@ fn kept_aside(failure: &str, aside: &Path, kept: &[(&str, ErrorKind)]) -> Storag
 /// Deals with the sidecars that backups into `folder` moved aside and left there: Bottie was killed before the new
 /// backup took its place, or a file could not be put back or removed (#333). Returns how many it had to leave again.
 ///
-/// A file goes back when its backup is still there under the same name, with the same length and time: that backup
-/// lacks the commits in it. Any other file is removed, because its backup was replaced, changed or taken away, and
-/// SQLite would replay the file into whatever database it is put beside. An -shm file holds no data and is removed.
-/// A sidecar that is already beside the backup is newer and is never replaced.
+/// A file goes back when its backup is still in the folder with the same length and time: that backup lacks the
+/// commits in it. Any other file is removed, because its backup was replaced, changed or taken away, and SQLite would
+/// replay the file into whatever database it is put beside. An -shm file holds no data and is removed. A sidecar
+/// that is already beside the backup is newer and is never replaced.
 ///
-/// Call before a backup into `folder`, never during one.
+/// The backup's name is not required to match. The folder can report it in another case or spelling than the save
+/// dialog gave, as on a volume that ignores case, and removing the file then would lose commits of an unchanged
+/// backup. The name only chooses between copies of one backup, which have its length and time.
+///
+/// Call before a backup to `destination`, never during one.
 // shortcut: a second Bottie that is replacing a backup in this folder at this instant gets its sidecars back too
 // early; this needs a lock if two running instances become supported (see `STALE_STAGING_AGE`).
-pub(super) fn settle_sidecars_left_aside(folder: &Path) -> usize {
+pub(crate) fn settle_sidecars_left_aside(destination: &Path) -> usize {
+    let folder = backup_directory(destination);
     // The staging sweep counts a folder that cannot be listed.
     let Ok(entries) = fs::read_dir(folder) else {
         return 0;
@@ -176,15 +184,24 @@ pub(super) fn settle_sidecars_left_aside(folder: &Path) -> usize {
             continue;
         };
         let aside = folder.join(&name[..name.len() - suffix.len()]);
-        let goes_back_to = names
+        // The files that look as the backup did, each with its own stamp.
+        let length_and_time = &stamp[STAMP_DIGITS..];
+        let unchanged: Vec<_> = names
             .iter()
             .map(|other| folder.join(other))
-            .find(|other| stamp_of(other).as_deref() == Some(stamp))
+            .filter_map(|other| Some((stamp_of(&other)?, other)))
+            .filter(|(found, _)| found.ends_with(length_and_time))
+            .collect();
+        let goes_back_to = unchanged
+            .iter()
+            .find(|(found, _)| found == stamp)
+            .or(unchanged.first())
+            .map(|(_, backup)| backup)
             .filter(|backup| suffix != "-shm" && !with_suffix(backup, suffix).exists());
         let (verb, settled) = match goes_back_to {
             Some(backup) => (
                 "put back",
-                move_database(&aside, &backup, &[suffix], Fault::PutBack),
+                move_database(&aside, backup, &[suffix], Fault::PutBack),
             ),
             None => ("remove", remove_sidecar(&aside, suffix)),
         };
@@ -199,24 +216,47 @@ pub(super) fn settle_sidecars_left_aside(folder: &Path) -> usize {
     left
 }
 
+/// Diagnostic text for sidecars that [`settle_sidecars_left_aside`] had to leave, or `None` when it left none.
+///
+/// Not the staging warning: such a file can hold commits of a backup, and the user may have to move it by hand.
+pub(crate) fn sidecars_left_aside_warning(left: usize) -> Option<String> {
+    (left > 0).then(|| {
+        format!(
+            "{left} hidden {EARLIER_BACKUP_PREFIX} file(s) that an interrupted backup left could not be put back \
+             beside their backup or removed; the next backup into that folder tries again"
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_stamp_tells_backups_apart_by_name_length_and_time() {
+    fn a_stamp_tells_backups_apart_by_length_and_time_and_copies_by_name() {
         let name = OsStr::new("bottie-backup.sqlite3");
         let same = stamp(name, 4096, 1_766_000_000_000_000_000);
 
         assert_eq!(same.len(), STAMP_LENGTH);
         assert_eq!(same, stamp(name, 4096, 1_766_000_000_000_000_000));
         // A copy made in Finder has the length and time of its original.
-        assert_ne!(
-            same,
-            stamp(OsStr::new("copy.sqlite3"), 4096, 1_766_000_000_000_000_000)
-        );
+        let copy = stamp(OsStr::new("copy.sqlite3"), 4096, 1_766_000_000_000_000_000);
+        assert_ne!(same, copy);
+        assert_eq!(same[STAMP_DIGITS..], copy[STAMP_DIGITS..]);
         assert_ne!(same, stamp(name, 8192, 1_766_000_000_000_000_000));
         assert_ne!(same, stamp(name, 4096, 1_766_000_000_000_000_001));
+    }
+
+    #[test]
+    fn the_warning_names_the_count_and_the_files_only_when_something_was_left() {
+        assert_eq!(sidecars_left_aside_warning(0), None);
+        assert_eq!(
+            sidecars_left_aside_warning(2).as_deref(),
+            Some(
+                "2 hidden .bottie-earlier-backup file(s) that an interrupted backup left could not be put back \
+                 beside their backup or removed; the next backup into that folder tries again"
+            )
+        );
     }
 
     #[test]

@@ -59,19 +59,21 @@ Last verified: 2026-12-25 (branch `fix/issue-333-earlier-backup-sidecars`, from 
 - A sidecar (`-wal`, `-shm`, `-journal`) that a manual backup moves aside from the backup it replaces is named
   `.bottie-earlier-backup-<uuid>-<stamp>.sqlite3<ending>`. The stamp is a hash of the backup's name plus its length
   and modified time.
-- Before each manual backup, `sweep_manual_backup_staging` settles the stamped files in that folder
-  (`settle_sidecars_left_aside`). One whose backup is still there with the same stamp goes back beside it, as after a
-  Bottie killed before the new backup took its place. Any other is removed. A sidecar already beside the backup is
-  never replaced. Each outcome is logged; a file that could not be settled counts into the "Backup staging cleanup
-  incomplete" warning and is tried again by the next backup into that folder.
+- Before each manual backup, the backup command settles the stamped files in that folder
+  (`settle_sidecars_left_aside`). One whose backup is still there with the same length and time goes back beside it,
+  as after a Bottie killed before the new backup took its place. Any other is removed. A sidecar already beside the
+  backup is never replaced. Each outcome is logged; a file that could not be settled raises the "Files of an earlier
+  backup were left aside" diagnostic and is tried again by the next backup into that folder.
+- The name in the stamp only chooses between copies of one backup. Found in review: a name typed in another case on
+  a volume that ignores case would otherwise have removed the WAL of an unchanged backup.
 - After a failed backup the WAL and the journal are each tried, and the message names every hidden file that stayed
   and what to rename it to. The log gets the endings only.
 - Limits: a file with the unstamped name of the builds of 2026-12-24 and 12-25 is not touched. Two backups of one
-  name and length written within one step of the file system's clock share a stamp. A second Bottie replacing a
-  backup in the same folder at the same instant is not guarded against. A leftover after a successful backup is
-  still only logged at that time; the next backup into the folder removes it.
-- Not exercised by a test: a journal that cannot be put back (the fault fires for the WAL only), and a sidecar
-  without a main file.
+  length written within one step of the file system's clock look the same. A second Bottie replacing a backup in
+  the same folder at the same instant is not guarded against. A leftover after a successful backup is still only
+  logged at that time; the next backup into the folder removes it.
+- Not exercised by a test: a journal that cannot be put back (the fault fires for the WAL only), a sidecar without
+  a main file, and the command's call of the settle step and its diagnostic, which need the dialog.
 
 2026-12-25 (#329 to #332, PR #335, merged): no schema change.
 
@@ -226,7 +228,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2026-12-25)
 
-- Rust: `cargo test` passes 1155 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1158 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 66 `warning:` lines (style lints, none new).
