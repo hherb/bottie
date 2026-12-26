@@ -3,6 +3,7 @@ name: Windows Python AppContainer proof
 on:
   pull_request:
     paths:
+      - ".gitattributes"
       - ".github/workflows/windows-python-appcontainer.yml"
       - ".github/workflows/windows-distribution-validation.yml"
       - "docs/python-sandbox.md"
@@ -40,10 +41,12 @@ jobs:
       - name: Install locked frontend dependencies
         run: npm ci
 
+      # Bash stops at the first failing command; PowerShell reports only the last one.
       - name: Verify runtime-free contracts
+        shell: bash
         run: |
-          npm test -- scripts/windows-python-appcontainer.test.mjs `
-            scripts/windows-shipping-python-containment.test.mjs `
+          npm test -- scripts/windows-python-appcontainer.test.mjs \
+            scripts/windows-shipping-python-containment.test.mjs \
             scripts/windows-distribution.test.mjs
           cargo test --manifest-path python-runner/Cargo.toml --locked
 

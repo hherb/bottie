@@ -7,7 +7,7 @@ assets selected by the current Bottie source tree so release work has an explici
 
 ## Reproduce the inventory
 
-`dependency-inventory.json` is generated from the two lockfiles without network access or package build scripts:
+`dependency-inventory.json` is generated from the three lockfiles without network access or package build scripts:
 
 ```sh
 node scripts/dependency-inventory.mjs
@@ -33,9 +33,9 @@ The Rust report is the union of the four reviewed graphs of the app and the Pyth
 45 direct packages, 622 entries in a normal runtime graph, and 41 build-only entries. The macOS arm64 graph contains 514
 crates, macOS x64 515, Windows x64 514, and Linux x64 578. The two `Cargo.lock` files contain 706 (app) and 188 (Python
 runner) package records as a conservative superset for architectures outside those four release targets. The npm lock
-contains 157 exact package paths: 14 direct packages,
-eight production-install entries, and 149 development-install entries. npm's `dev` marker describes installation
-scope, not whether a bundler copies code into the final frontend, so all 157 remain in the conservative notice review.
+contains 157 exact package paths: 14 direct packages, eight production-install entries, and 149 development-install
+entries. npm's `dev` marker describes installation scope, not whether a bundler copies code into the final frontend, so
+all 157 remain in the conservative notice review.
 
 The separately deployed `website/` project has its own manifest, lockfile, build, and Node test command. It is not
 linked or bundled into the Tauri desktop application and is outside this inventory. The root Vitest command now
@@ -53,23 +53,24 @@ excludes `website/` and the unrelated repository-root `assets/` workspace so eac
 
 Across 663 Rust packages, 157 npm paths, and eight reviewed non-package asset groups, the result is:
 
-| Classification  | Entries | Result                                                                 |
-| --------------- | ------: | ---------------------------------------------------------------------- |
-| Compatible      |      16 | No further technical gap identified by this inventory                  |
-| Notice-required |     812 | Represented in the generated release notice/licence bundle             |
+| Classification  | Entries | Result                                                                  |
+| --------------- | ------: | ----------------------------------------------------------------------- |
+| Compatible      |      16 | No further technical gap identified by this inventory                   |
+| Notice-required |     812 | Represented in the generated release notice/licence bundle              |
 | Review-required |       0 | Every exact declaration and non-package runtime asset has a disposition |
-| Unknown         |       0 | No missing declaration in any reviewed resolved graph or npm lock path |
+| Unknown         |       0 | No missing declaration in any reviewed resolved graph or npm lock path  |
 
-No GPL, AGPL, LGPL, or SSPL declaration appears in the reviewed graphs. The five MPL-2.0 runtime-graph crates are
-`cssparser 0.36.0`, `cssparser-macros 0.6.1`, `dtoa-short 0.3.5`, `option-ext 0.2.0`, and `selectors 0.36.1`.
-The exact package sources and licence texts are included in `THIRD-PARTY-NOTICES.txt`; MPL source-form availability
-remains the repository's public source tree rather than a separately modified or vendored copy.
+No package in the reviewed graphs is available only under GPL, AGPL, LGPL, or SSPL. `speech-dispatcher 0.16.0` and
+`speech-dispatcher-sys 0.7.0` offer LGPL-2.1 as one of three choices, next to MIT and Apache-2.0. The five MPL-2.0
+runtime-graph crates are `cssparser 0.36.0`, `cssparser-macros 0.6.1`, `dtoa-short 0.3.5`, `option-ext 0.2.0`, and
+`selectors 0.36.1`. The exact package sources and licence texts are included in `THIRD-PARTY-NOTICES.txt`; MPL
+source-form availability remains the repository's public source tree rather than a separately modified or vendored copy.
 
-`argparse 3.0.5` was reviewed and approved as notice-required on 2026-12-26. It arrived with `markdown-it 15.2.1`, whose security fixes need `argparse` 3.0.3
-or later, and it declares PSF-2.0 where the reviewed `argparse 3.0.0` declared Python-2.0. Its licence file is the Python
-Software Foundation part of the text reviewed before, without the history and the older licences. Only `markdown-it`'s
-command-line tool imports it, so Bottie's frontend does not contain it. Its text is in `THIRD-PARTY-NOTICES.txt` like
-that of every other notice-required package.
+`argparse 3.0.5` was reviewed and approved as notice-required on 2026-12-26. It arrived with `markdown-it 15.2.1`, which
+requires `argparse` 3.0.4 or later, and it declares PSF-2.0 where the reviewed `argparse 3.0.0` declared Python-2.0. Its
+licence file is the Python Software Foundation part of the text reviewed before, without the history and the older
+licences. Only `markdown-it`'s command-line tool imports it, so Bottie's frontend does not contain it. Its text is in
+`THIRD-PARTY-NOTICES.txt` like that of every other notice-required package.
 
 `third-party/package-licence-texts.json` retains 807 exact locked package identities and 487 deduplicated text bodies.
 The generator prefers each published package's own top-level licence, copying, copyright, and notice files. When a

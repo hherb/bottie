@@ -22,7 +22,7 @@
   "inputs": {
     "package.json": "b1a57a6a8829102426782a69b2319f8d41a72c8a3aa0ed72d1665acc180f7f01",
     "package-lock.json": "b0f9fa8baf31665215c474ecb8b16ead1bcbb29f9d3ab8a9dbcf4c2a2361c516",
-    "src-tauri/Cargo.toml": "5dbe78af7c037f85845cdc3e62070a30537725c336c4faba643a8f4850db3e4d",
+    "src-tauri/Cargo.toml": "debc9fa52cdddfd4733f374dddfac2e7c467c30958fd56544200e36ac88db150",
     "src-tauri/Cargo.lock": "fb70e46f0deb70547bcdc18ccd9de52f7111672ddbe76144258b4aab2988b83a",
     "src-tauri/tauri.conf.json": "b09263d48196ed23471c93e379bcfb744ffa2ad0d62641b244e369b2c5056755",
     "src-tauri/tauri.updater.conf.json": "c1d7d16c801bc2b87747d5b0a71f8fae927122e4897453eea23e51e98b191e33",
