@@ -62,7 +62,7 @@ Last verified: 2026-12-26 (branch `fix/runtime-dependency-alerts`, from `main` a
 2026-12-26 (runtime Dependabot alerts, PR #339): no schema change.
 
 - Reachable and fixed: `markdown-it` 15.2.1. A reply of 80 KB of `a://` or 140 KB of email addresses, one per line,
-  froze the window for 1 to 2 seconds, again for each streamed update. `performance.test.ts` pins three such inputs
+  froze the window for 1 to 2 seconds, again for each streamed update. `performance.test.ts` pins four such inputs
   (`npm run performance:frontend`; `npm test` skips it).
 - Reachable, with little effect, and fixed: `rustls` 0.23.47. GHSA-2mjx-qc3c-rqvc applied to every TLS 1.3 connection,
   but nobody on the network could alter or complete a handshake with it. Its other alerts need features Bottie does not
@@ -77,8 +77,8 @@ Last verified: 2026-12-26 (branch `fix/runtime-dependency-alerts`, from `main` a
 - A DOCX that names an entry twice is now refused. Before, Bottie read the last `word/document.xml`, and another reader
   may show the first.
 - The Windows AppContainer job was green while its three script test files failed to parse (Windows line endings after
-  `#!`). `.gitattributes` now keeps `.mjs` files on LF, and the job stops at the first failing command. #340 lists
-  the Windows release steps that still ignore such a failure.
+  `#!`). `.gitattributes` now keeps `.mjs` files and the AppContainer sources on LF, and the job stops at the first
+  failing command. #340 lists the Windows release steps that still ignore such a failure.
 - `dependencies:check` had failed on `main` since PR #313. Run `node scripts/dependency-inventory.mjs` after a change to
   a file listed under `inputs` in `dependency-inventory.json` (lockfiles, manifests, `semantic_indexer.rs`, release
   scripts and workflows). No pull-request job runs that check; the release gate does.
@@ -281,7 +281,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
   touch it. Close to the cap: `migration_rollback_tests.rs` (500), `semantic_indexer.rs` (492), `memory_semantic.rs`
   (490), `migration_rollback.rs` (476) and `restore_fault_tests.rs` (457).
-- Frontend: `npm test` passes 614 tests, `npm run performance:frontend` 6. `page-state-runs.test.ts` is 515 lines;
+- Frontend: `npm test` passes 615 tests, `npm run performance:frontend` 7. `page-state-runs.test.ts` is 515 lines;
   split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).

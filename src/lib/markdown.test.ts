@@ -38,6 +38,14 @@ describe("assistant Markdown rendering", () => {
     expect(rendered).toContain('rel="noopener noreferrer"');
   });
 
+  it("turns a bare web address into the same kind of link", () => {
+    const rendered = renderAssistantMarkdown("see https://example.com/a");
+
+    expect(rendered).toContain('href="https://example.com/a"');
+    expect(rendered).toContain('target="_blank"');
+    expect(rendered).toContain('rel="noopener noreferrer"');
+  });
+
   it("marks only links backed by retained Web results as claim citations", () => {
     const rendered = renderAssistantMarkdown(
       "Rust 1.90 is stable [release notes](https://blog.rust-lang.org/releases/1.90/#details). " +

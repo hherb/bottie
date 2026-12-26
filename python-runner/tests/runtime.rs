@@ -57,6 +57,10 @@ result = {
     "runtime_write": outcome(lambda: open("/runtime/probe", "w").write("x")),
     "subprocess": outcome(lambda: os.system("echo unsafe")),
     "work_write": outcome(lambda: open("/work/result.txt", "w").write("safe")),
+    "work_truncate": outcome(lambda: os.open("/work/main.py", os.O_RDONLY | os.O_TRUNC)),
+    "work_link": outcome(lambda: os.link("/work/main.py", "/work/linked.py")),
+    "work_rename": outcome(lambda: os.rename("/work/main.py", "/work/moved.py")),
+    "work_unlink": outcome(lambda: os.unlink("/work/main.py")),
 }
 print(json.dumps(result, sort_keys=True))
 "#;
@@ -70,7 +74,16 @@ print(json.dumps(result, sort_keys=True))
     assert_eq!(observed["runtime_read"], "allowed");
     assert_eq!(observed["runtime_write"], "PermissionError");
     assert_ne!(observed["subprocess"], "allowed");
-    assert_eq!(observed["work_write"], "PermissionError");
+    // Wasmtime checks the permission separately in each operation, so each one needs its own probe.
+    for operation in [
+        "work_write",
+        "work_truncate",
+        "work_link",
+        "work_rename",
+        "work_unlink",
+    ] {
+        assert_eq!(observed[operation], "PermissionError", "{operation}");
+    }
 }
 
 #[test]

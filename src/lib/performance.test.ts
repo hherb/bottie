@@ -143,6 +143,7 @@ describe.runIf(import.meta.env.MODE === "performance")("frontend performance bud
     ["unknown link schemes", "a://".repeat(HOSTILE_MARKDOWN_REPEATS)],
     ["one email address per line", "a@b.co\n".repeat(HOSTILE_MARKDOWN_REPEATS)],
     ["a link definition that never closes", `[${"some text\n".repeat(2 * HOSTILE_MARKDOWN_REPEATS)}`],
+    ["a link title that never closes", `[a]: https://a.co "${"some text\n".repeat(2 * HOSTILE_MARKDOWN_REPEATS)}`],
   ])("renders a reply made of %s within the hostile-Markdown budget", (name, source) => {
     let html = "";
     const duration = fastestDuration(() => {
