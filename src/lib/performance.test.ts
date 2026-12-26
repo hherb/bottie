@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { storedMessageToPresentation } from "../routes/conversation-presentation";
 import ConversationView from "./ConversationView.svelte";
 import Sidebar from "./Sidebar.svelte";
+import { renderAssistantMarkdown } from "./markdown";
 import {
   PERFORMANCE_CONVERSATION_COUNT,
   PERFORMANCE_MESSAGE_COUNT,
@@ -15,6 +16,8 @@ import {
 const FRONTEND_SWITCH_BUDGET_MS = 50;
 const FRONTEND_SIDEBAR_RENDER_BUDGET_MS = 1_500;
 const FRONTEND_CONVERSATION_RENDER_BUDGET_MS = 2_000;
+const FRONTEND_HOSTILE_MARKDOWN_BUDGET_MS = 500;
+const HOSTILE_MARKDOWN_REPEATS = 20_000;
 const MEASUREMENT_RUNS = 3;
 
 /** Measures the fastest warmed run so scheduler noise does not make budgets flaky. */
@@ -132,5 +135,23 @@ describe.runIf(import.meta.env.MODE === "performance")("frontend performance bud
     console.info(`performance budget: conversation-render=${duration.toFixed(2)}ms`);
     expect(html).toContain(`Answer ${PERFORMANCE_MESSAGE_COUNT - 1}`);
     expect(duration).toBeLessThan(FRONTEND_CONVERSATION_RENDER_BUDGET_MS);
+  });
+
+  // A reply is rendered again for every streamed update, so a slow parse freezes the window. markdown-it 15.0.0 took
+  // time that grew with the square of the length on these inputs (GHSA-253c-mchw-3w2r, GHSA-gfr2-rv44-r23c).
+  it.each([
+    ["unknown link schemes", "a://".repeat(HOSTILE_MARKDOWN_REPEATS)],
+    ["one email address per line", "a@b.co\n".repeat(HOSTILE_MARKDOWN_REPEATS)],
+    ["a link definition that never closes", `[${"some text\n".repeat(2 * HOSTILE_MARKDOWN_REPEATS)}`],
+    ["a link title that never closes", `[a]: https://a.co "${"some text\n".repeat(2 * HOSTILE_MARKDOWN_REPEATS)}`],
+  ])("renders a reply made of %s within the hostile-Markdown budget", (name, source) => {
+    let html = "";
+    const duration = fastestDuration(() => {
+      html = renderAssistantMarkdown(source);
+    });
+
+    console.info(`performance budget: markdown (${name})=${duration.toFixed(2)}ms`);
+    expect(html).not.toBe("");
+    expect(duration).toBeLessThan(FRONTEND_HOSTILE_MARKDOWN_BUDGET_MS);
   });
 });

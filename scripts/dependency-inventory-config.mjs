@@ -47,7 +47,7 @@ export const PYTHON_RUNTIME_INVENTORY_INPUTS = [
 
 export const PYTHON_RUNTIME_SECURITY_RELEVANT_FEATURE = {
   package: "wasmtime",
-  manifestSelection: "default-features=false; anyhow,cranelift,pulley,runtime,std; exact 45.0.3",
+  manifestSelection: "default-features=false; anyhow,cranelift,pulley,runtime,std; exact 48.0.7",
   consequence:
     "The development-only Python helper selects Pulley plus Cranelift without Wasmtime's component-model " +
     "or cache features.",

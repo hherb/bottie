@@ -21,7 +21,7 @@ use wasmtime::{
     Config, Engine, Error as WasmtimeError, Linker, Module, Store, StoreLimits, StoreLimitsBuilder,
 };
 use wasmtime_wasi::{
-    DirPerms, FilePerms, I32Exit, WasiCtxBuilder,
+    FsPerms, I32Exit, WasiCtxBuilder,
     p1::{self, WasiP1Ctx},
     p2::pipe::MemoryOutputPipe,
 };
@@ -291,13 +291,8 @@ fn build_wasi_context(
         .allow_tcp(false)
         .allow_udp(false)
         .max_random_size(MAX_RANDOM_REQUEST_BYTES)
-        .preopened_dir(
-            runtime_directory,
-            GUEST_RUNTIME,
-            DirPerms::READ,
-            FilePerms::READ,
-        )?
-        .preopened_dir(workspace, GUEST_WORK, DirPerms::READ, FilePerms::READ)?;
+        .preopened_dir(runtime_directory, GUEST_RUNTIME, FsPerms::ReadOnly)?
+        .preopened_dir(workspace, GUEST_WORK, FsPerms::ReadOnly)?;
     Ok(wasi.build_p1())
 }
 

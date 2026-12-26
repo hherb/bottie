@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-25 (branch `fix/issue-333-earlier-backup-sidecars`, from `main` at PR #335's merge).
+Last verified: 2026-12-26 (branch `fix/runtime-dependency-alerts`, from `main` at PR #336's merge).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-25, PRs up to #335 are merged. In review: PR #336 (#333, branch
-   `fix/issue-333-earlier-backup-sidecars`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-26, PRs up to #336 are merged. In review: PR #339 (the runtime Dependabot
+   alerts, branch `fix/runtime-dependency-alerts`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -32,8 +32,11 @@ Last verified: 2026-12-25 (branch `fix/issue-333-earlier-backup-sidecars`, from 
    not stop an older Bottie that already has the store open. Closing that needs a lock held while the app runs, and a
    way to tell the user why a second Bottie does not start.
 
-   Not triaged yet: the open Dependabot alerts (79 on 2026-12-24, some critical ones in runtime dependencies). See the
-   repository's Security tab, and take the runtime ones first.
+   Dependabot: PR #339 takes the runtime alerts. Left, and doable here:
+   - Build tools of the app (root `package-lock.json`: `vite`, `vitest`, `@sveltejs/kit`, `devalue` and others). Updates
+     within the ranges of `package.json` fix most; four `@sveltejs/kit` alerts and the `cookie` one need SvelteKit 3.
+   - The website (`website/package-lock.json`), which is deployed on its own and has critical alerts too.
+   - #338: LocalMail uses the `ring` provider that rustls 0.23.48 deprecates, so `Cargo.lock` holds rustls at 0.23.47.
 
    Owed: PRs #324, #328, #335 and #336 ran on macOS only, and their backup, restore and recovery were not clicked
    through in the running app.
@@ -56,7 +59,32 @@ Last verified: 2026-12-25 (branch `fix/issue-333-earlier-backup-sidecars`, from 
 
 ## Audit fixes done
 
-2026-12-25 (#333, PR #336): no schema change. `install_backup` moved to `storage/earlier_backup.rs`.
+2026-12-26 (runtime Dependabot alerts, PR #339): no schema change.
+
+- Reachable and fixed: `markdown-it` 15.2.1. A reply of 80 KB of `a://` or 140 KB of email addresses, one per line,
+  froze the window for 1 to 2 seconds, again for each streamed update. `performance.test.ts` pins four such inputs
+  (`npm run performance:frontend`; `npm test` skips it).
+- Reachable, with little effect, and fixed: `rustls` 0.23.47. GHSA-2mjx-qc3c-rqvc applied to every TLS 1.3 connection,
+  but nobody on the network could alter or complete a handshake with it. Its other alerts need features Bottie does not
+  use.
+- Not reachable, updated anyway: `zip` 9.10.1 (the DOCX reader never unpacks to disk and refuses links and encrypted
+  entries), `cookie` 0.18.4, and Wasmtime 48.0.7 in the Python helper, which compiles for Pulley. The updater's `zip`
+  feature is off, which removes `zip` 4.6.1; Bottie publishes no zipped update.
+- Not reachable and still open: `glib` (Linux; needs a Tauri without gtk 0.18; only `glib` itself uses the unsound
+  iterator), `transformers` in the Diffusers proof requirements and the MOSS CUDA installer's requirements (Bottie never
+  runs `transformers serve`; new pins need the CUDA proofs again) and `pillow` (no fixed release; Bottie does not use
+  `ImageMath`).
+- A DOCX that names an entry twice is now refused. Before, Bottie read the last `word/document.xml`, and another reader
+  may show the first.
+- The Windows AppContainer job was green while its three script test files failed to parse (Windows line endings after
+  `#!`). `.gitattributes` now keeps `.mjs` files and the AppContainer sources on LF, and the job stops at the first
+  failing command. #340 lists the Windows release steps that still ignore such a failure.
+- `dependencies:check` had failed on `main` since PR #313. Run `node scripts/dependency-inventory.mjs` after a change to
+  a file listed under `inputs` in `dependency-inventory.json` (lockfiles, manifests, `semantic_indexer.rs`, release
+  scripts and workflows). No pull-request job runs that check; the release gate does.
+- Not exercised here: an update installed by the updater without its `zip` feature, on any system.
+
+2026-12-25 (#333, PR #336, merged): no schema change. `install_backup` moved to `storage/earlier_backup.rs`.
 
 - A sidecar (`-wal`, `-shm`, `-journal`) that a manual backup moves aside from the backup it replaces is named
   `.bottie-earlier-backup-<uuid>-<stamp>.sqlite3<ending>`. The stamp is a hash of the backup's name plus its length
@@ -240,18 +268,21 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,
   `assemblyEligible`, and `distributionReviewed` are false. No bundle assembly, profile, signing, or release exists.
 
-## Validation (2026-12-25)
+## Validation (2026-12-26)
 
-- Rust: `cargo test` passes 1164 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1165 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
-  `cargo clippy --all-targets` prints 66 `warning:` lines (style lints, none new).
+  `cargo clippy --all-targets` prints 66 `warning:` lines (style lints, none new). The Python helper's 11 tests pass on
+  Wasmtime 48.0.7 with the real runtime (`BOTTIE_PYTHON_WASI_RUNTIME`, `--release -- --include-ignored`; without
+  `--release` a busy Mac can hit the 30 s limit).
 - Over 500 lines: 10 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
   (562), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
   touch it. Close to the cap: `migration_rollback_tests.rs` (500), `semantic_indexer.rs` (492), `memory_semantic.rs`
   (490), `migration_rollback.rs` (476) and `restore_fault_tests.rs` (457).
-- Frontend: `npm test` passes 614 tests. `page-state-runs.test.ts` is 515 lines; split it when it is next touched.
+- Frontend: `npm test` passes 615 tests, `npm run performance:frontend` 7. `page-state-runs.test.ts` is 515 lines;
+  split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 
