@@ -115,7 +115,9 @@ jobs:
           printf 'WASI_SDK_PATH=%s\n' "$root/wasi-sdk-24.0-x86_64-linux" >> "$GITHUB_ENV"
           printf '%s\n' "$root/wasmtime-v45.0.3-x86_64-linux" >> "$GITHUB_PATH"
 
+      # Naming the shell adds `pipefail`; without it `tee` hides a failing `node`.
       - name: Build and stage the first runtime
+        shell: bash
         env:
           LANG: C.UTF-8
           LC_ALL: C.UTF-8
@@ -222,7 +224,7 @@ jobs:
             --prepare "$target" package/python-provenance/runtime \
             python-runner/target/release/bottie-python-runner package/python-development
 
-      # PowerShell reports only the last command; this preference stops a step at the first one that fails.
+      # Of the programs a pwsh step runs, only the last can fail it; this preference stops it at the first that fails.
       - name: Build and stage the native helper on Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -294,7 +296,7 @@ jobs:
           node scripts/macos-packaged-python-smoke.mjs \
             --sign-inputs "$target" package/python-development
 
-      # PowerShell reports only the last command; this preference stops a step at the first one that fails.
+      # Of the programs a pwsh step runs, only the last can fail it; this preference stops it at the first that fails.
       - name: Stage the Windows product AppContainer controller
         if: runner.os == 'Windows'
         shell: pwsh
@@ -368,7 +370,7 @@ jobs:
             "$BOTTIE_EPHEMERAL_SIGNING_KEYCHAIN"
           rmdir "$RUNNER_TEMP/bottie-python-signing" || true
 
-      # PowerShell reports only the last command; this preference stops a step at the first one that fails.
+      # Of the programs a pwsh step runs, only the last can fail it; this preference stops it at the first that fails.
       - name: Extract and inspect the Windows development bundle
         if: runner.os == 'Windows'
         shell: pwsh
@@ -388,7 +390,7 @@ jobs:
             --inspect-package windows $applications[0].Directory.FullName `
             | Tee-Object -FilePath package/python-package-evidence/windows.json
 
-      # PowerShell reports only the last command; this preference stops a step at the first one that fails.
+      # Of the programs a pwsh step runs, only the last can fail it; this preference stops it at the first that fails.
       - name: Install and prove the Windows development bundle
         if: runner.os == 'Windows'
         shell: pwsh

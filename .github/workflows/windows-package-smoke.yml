@@ -48,7 +48,7 @@ jobs:
       - name: Install locked frontend dependencies
         run: npm ci
 
-      # Bash stops at the first failing command; PowerShell reports only the last one.
+      # Bash stops at the first failing command; of the programs a pwsh step runs, only the last can fail it.
       - name: Verify Windows package contracts
         shell: bash
         run: |

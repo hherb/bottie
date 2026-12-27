@@ -41,7 +41,7 @@ jobs:
       - name: Install locked frontend dependencies
         run: npm ci
 
-      # Bash stops at the first failing command; PowerShell reports only the last one.
+      # Bash stops at the first failing command; of the programs a pwsh step runs, only the last can fail it.
       - name: Verify runtime-free contracts
         shell: bash
         run: |
@@ -65,7 +65,7 @@ jobs:
           if ($null -eq $runtime) { throw "Pinned runtime layout is incomplete." }
           "BOTTIE_PYTHON_WASI_RUNTIME=$($runtime.Directory.FullName)" | Out-File $env:GITHUB_ENV -Append
 
-      # PowerShell reports only the last command; this preference stops a step at the first one that fails.
+      # Of the programs a pwsh step runs, only the last can fail it; this preference stops it at the first that fails.
       - name: Compile and run the native containment proof
         shell: pwsh
         run: |

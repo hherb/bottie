@@ -44,7 +44,7 @@ jobs:
       - name: Install locked frontend dependencies
         run: npm ci
 
-      # Bash stops at the first failing command; PowerShell reports only the last one.
+      # Bash stops at the first failing command; of the programs a pwsh step runs, only the last can fail it.
       - name: Verify credential-free distribution contracts
         shell: bash
         run: |
@@ -56,7 +56,7 @@ jobs:
             scripts/windows-shipping-python-containment.test.mjs \
             scripts/python-protected-package.test.mjs scripts/release-candidate.test.mjs
 
-      # PowerShell reports only the last command; this preference stops a step at the first one that fails.
+      # Of the programs a pwsh step runs, only the last can fail it; this preference stops it at the first that fails.
       - name: Validate the selected Python provenance run
         if: inputs.python_provenance_run_id != ''
         shell: pwsh
@@ -96,7 +96,7 @@ jobs:
           run-id: ${{ inputs.python_provenance_run_id }}
           github-token: ${{ github.token }}
 
-      # PowerShell reports only the last command; this preference stops a step at the first one that fails.
+      # Of the programs a pwsh step runs, only the last can fail it; this preference stops it at the first that fails.
       - name: Recreate and inspect the protected Python MSI
         if: inputs.python_provenance_run_id != ''
         shell: pwsh
@@ -172,7 +172,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.BOTTIE_UPDATER_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run package:windows:distribution:python
 
-      # PowerShell reports only the last command; this preference stops a step at the first one that fails.
+      # Of the programs a pwsh step runs, only the last can fail it; this preference stops it at the first that fails.
       - name: Install and prove the protected Python MSI
         if: inputs.python_provenance_run_id != ''
         shell: pwsh

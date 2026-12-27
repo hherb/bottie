@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { access } from "node:fs/promises";
 import test, { after, before } from "node:test";
 import { createTestHarness } from "wrangler";
 
 const projectRoot = new URL("../", import.meta.url);
 
 // The built worker imports `cloudflare:workers`, which Node cannot load. Wrangler's harness runs it in workerd, the
-// runtime that Cloudflare deploys it to, with the settings of `wrangler.jsonc`.
-const server = createTestHarness({ workers: [{ configPath: new URL("wrangler.jsonc", projectRoot) }] });
+// runtime that Cloudflare deploys it to, with the configuration that the build writes for `wrangler deploy`.
+const server = createTestHarness({ workers: [{ configPath: new URL("dist/server/wrangler.json", projectRoot) }] });
 before(() => server.listen());
 after(() => server.close());
 
@@ -52,9 +51,7 @@ test("emits production social metadata and assets", async () => {
   assert.match(html, /name="twitter:card" content="summary_large_image"/);
   assert.match(html, /<link(?=[^>]*\brel="canonical")(?=[^>]*\bhref="https:\/\/bottie\.org\/")[^>]*>/);
 
-  await Promise.all([
-    access(new URL("public/og.png", projectRoot)),
-    access(new URL("public/favicon.png", projectRoot)),
-    access(new URL("public/bottie-logo.png", projectRoot)),
-  ]);
+  for (const asset of ["/og.png", "/favicon.png", "/bottie-logo.png"]) {
+    assert.equal((await render(asset)).status, 200, asset);
+  }
 });

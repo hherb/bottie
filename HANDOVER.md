@@ -36,8 +36,9 @@ Last verified: 2026-12-27 (branch `fix/build-tool-dependency-alerts`, from `main
    change bottie.org: until then it runs the build deployed last, with the React version that has the critical alert.
 
    Dependabot, left and doable here:
-   - SvelteKit 3 with its adapter, Svelte plugin and Vite: closes the last four `@sveltejs/kit` alerts and the `cookie`
-     one. Bottie uses none of the affected features (remote functions, form actions, `setHeaders`, cookies).
+   - SvelteKit 3.1.1 or later with its adapter, Svelte plugin and Vite: closes the last four `@sveltejs/kit` alerts and
+     the `cookie` one. Bottie uses none of the affected features (remote functions, form actions, `setHeaders`,
+     cookies).
    - #338: LocalMail uses the `ring` provider that rustls 0.23.48 deprecates, so `Cargo.lock` holds rustls at 0.23.47.
 
    Owed: PRs #324, #328, #335 and #336 ran on macOS only, and their backup, restore and recovery were not clicked
@@ -63,23 +64,34 @@ Last verified: 2026-12-27 (branch `fix/build-tool-dependency-alerts`, from `main
 
 2026-12-27 (Dependabot alerts of the build tools and the website, #340, PR #341): no schema change, no Rust change.
 
-- App: `vite` 6.4.6, `vitest` 4.1.12, `@sveltejs/kit` 2.70.4, `adapter-static` 3.0.11, `devalue` and `source-map-js`,
-  all within the ranges of `package.json`. The critical `vite` alert needs a dev server open to the network, which
-  Bottie has only while `TAURI_DEV_HOST` is set.
+- App: `vite` 6.4.6, `vitest` 4.1.12, `@sveltejs/kit` 2.70.4, `adapter-static` 3.0.11, `devalue` 5.9.4 and
+  `source-map-js` 1.3.0; `package.json` is unchanged. The critical `vite` alert needs a dev server open to the network,
+  which Bottie has only while `TAURI_DEV_HOST` is set.
 - Website: React 19.3.1, `vinext` 1.4.9 (from a beta), `vite` 8.1.7, `wrangler` 4.177.0 and the Cloudflare plugin. The
-  old and new builds render the same page: text, links, metadata and CSS. Left: `fflate` in the social-card generator
-  that `vinext` ships; the site uses a static `og.png` and never runs it.
-- The website test now runs the built worker in the Workers runtime through wrangler's `createTestHarness`, because the
-  new build imports `cloudflare:workers`, which Node cannot load. Local preview works again: the old `wrangler` was too
-  old for the `compatibility_date` in `wrangler.jsonc`. No CI job builds or tests the website; run its README's checks
-  after a change there.
-- #340: every PowerShell step that starts a command now stops at the first one that fails, also two steps the issue did
-  not list. `scripts/windows-workflow-steps.test.mjs` fails for a new step without that. A failing
-  command was tried with PowerShell 7.7 on macOS (plain, through a script like `npm.ps1`, piped, in `try`/`finally`).
-  The changed steps of the AppContainer and Python provenance workflows pass on Windows in the PR's CI. The Windows
-  distribution and Store MSIX workflows run only by hand or from a release, and have not run with the change.
-- After an npm update, run `node scripts/third-party-notices.mjs --collect` before `dependency-inventory.mjs`; the
-  licence texts are stored per exact version, and `notices:check` fails without it.
+  new `wrangler` needs Node 22.19, which `package.json` and the README now say. The old and new builds render the same
+  page: text, links, metadata and CSS. Left: `fflate` in the social-card generator that `vinext` ships (`npm audit`
+  only); the site uses a static `og.png` and never runs it.
+- The new website build imports `cloudflare:workers`, which Node cannot load. So `npm test` there now builds the site
+  and runs the built worker in the Workers runtime through wrangler's `createTestHarness`, with the configuration that
+  the build writes for `wrangler deploy`. `npm run start` now runs `wrangler dev`, because `vinext start` cannot load
+  the build either. `npm run dev` works again: the old `wrangler` was too old for the `compatibility_date` in
+  `wrangler.jsonc`. `vite.config.ts` no longer repeats `nodejs_compat`, which the deploy configuration listed twice. No
+  CI job builds or tests the website; run its README's checks after a change there.
+- #340: GitHub fails a `pwsh` step only on a PowerShell error or on the exit code of the last program it ran. The two
+  contract steps that the issue lists now use Bash. Its four other steps, and five that it does not list, set
+  `$PSNativeCommandUseErrorActionPreference = $true` and stop at the first program that fails. A failing command was
+  tried with PowerShell 7.7 on macOS (plain, through a script like `npm.ps1`, piped, in `try`/`finally`). The changed
+  steps of the AppContainer and Python provenance workflows pass on Windows in the PR's CI. The Windows distribution
+  and Store MSIX workflows run only by hand or from a release, and have not run with the change.
+- `scripts/windows-workflow-steps.test.mjs` fails for a new PowerShell step without that preference, also in a matrix
+  job and for a step that only calls `& $tool`. It runs in `npm test` and in no CI job (#342), so run `npm test` after
+  a workflow change. It does not see other programs such as `git` or `tar`.
+- The Linux step "Build and stage the first runtime" of the provenance workflow now names Bash, which adds `pipefail`;
+  `tee` hid a failing `node` there.
+- After an npm update, run `node scripts/dependency-inventory.mjs`, then
+  `node scripts/third-party-notices.mjs --collect`, then `dependency-inventory.mjs` again. The licence texts are stored
+  per exact version; `--collect` takes the versions from the inventory, and the inventory hashes the two files that
+  `--collect` writes. `notices:check` fails without it.
 
 2026-12-26 (runtime Dependabot alerts, PR #339, merged): no schema change.
 
@@ -303,7 +315,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
   touch it. Close to the cap: `migration_rollback_tests.rs` (500), `semantic_indexer.rs` (492), `memory_semantic.rs`
   (490), `migration_rollback.rs` (476) and `restore_fault_tests.rs` (457).
-- Frontend: `npm test` passes 617 tests, `npm run performance:frontend` 7. The website passes its 2.
+- Frontend: `npm test` passes 618 tests, `npm run performance:frontend` 7. The website passes its 2.
   `page-state-runs.test.ts` is 515 lines; split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
