@@ -1,11 +1,10 @@
 # Bottie handover
 
-Last verified: 2026-12-27 (branch `fix/build-tool-dependency-alerts`, from `main` at PR #339's merge).
+Last verified: 2026-12-27 (branch `fix/sveltekit-3-and-workflow-guard-ci`, from `main` at PR #341's merge).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-27, PRs up to #339 are merged. In review: PR #341 (the Dependabot alerts of
-   the build tools and the website, and #340; branch `fix/build-tool-dependency-alerts`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-27, PRs up to #341 are merged. Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -62,7 +61,8 @@ Last verified: 2026-12-27 (branch `fix/build-tool-dependency-alerts`, from `main
 
 ## Audit fixes done
 
-2026-12-27 (Dependabot alerts of the build tools and the website, #340, PR #341): no schema change, no Rust change.
+2026-12-27 (Dependabot alerts of the build tools and the website, #340, PR #341, merged): no schema change, no Rust
+change.
 
 - App: `vite` 6.4.6, `vitest` 4.1.12, `@sveltejs/kit` 2.70.4, `adapter-static` 3.0.11, `devalue` 5.9.4 and
   `source-map-js` 1.3.0; `package.json` is unchanged. The critical `vite` alert needs a dev server open to the network,
