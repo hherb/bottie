@@ -222,10 +222,12 @@ jobs:
             --prepare "$target" package/python-provenance/runtime \
             python-runner/target/release/bottie-python-runner package/python-development
 
+      # PowerShell reports only the last command; this preference stops a step at the first one that fails.
       - name: Build and stage the native helper on Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           cargo build --manifest-path python-runner/Cargo.toml --release --locked
           $target = (rustc --print host-tuple).Trim()
           node scripts/python-runtime-bundle.mjs `
@@ -292,10 +294,12 @@ jobs:
           node scripts/macos-packaged-python-smoke.mjs \
             --sign-inputs "$target" package/python-development
 
+      # PowerShell reports only the last command; this preference stops a step at the first one that fails.
       - name: Stage the Windows product AppContainer controller
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $visualStudio = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
             -property installationPath
@@ -364,10 +368,12 @@ jobs:
             "$BOTTIE_EPHEMERAL_SIGNING_KEYCHAIN"
           rmdir "$RUNNER_TEMP/bottie-python-signing" || true
 
+      # PowerShell reports only the last command; this preference stops a step at the first one that fails.
       - name: Extract and inspect the Windows development bundle
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $installers = @(Get-ChildItem src-tauri/target/release/bundle/msi -Recurse -Filter *.msi)
           if ($installers.Count -ne 1) { throw "Expected exactly one development MSI." }
           $extracted = Join-Path $env:RUNNER_TEMP "bottie-python-msi"
@@ -382,10 +388,12 @@ jobs:
             --inspect-package windows $applications[0].Directory.FullName `
             | Tee-Object -FilePath package/python-package-evidence/windows.json
 
+      # PowerShell reports only the last command; this preference stops a step at the first one that fails.
       - name: Install and prove the Windows development bundle
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $installers = @(Get-ChildItem src-tauri/target/release/bundle/msi -Recurse -Filter *.msi)
           if ($installers.Count -ne 1) { throw "Expected exactly one development MSI." }
           $installed = Join-Path $env:RUNNER_TEMP "bottie-python-installed"

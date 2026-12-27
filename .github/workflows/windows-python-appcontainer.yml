@@ -65,9 +65,11 @@ jobs:
           if ($null -eq $runtime) { throw "Pinned runtime layout is incomplete." }
           "BOTTIE_PYTHON_WASI_RUNTIME=$($runtime.Directory.FullName)" | Out-File $env:GITHUB_ENV -Append
 
+      # PowerShell reports only the last command; this preference stops a step at the first one that fails.
       - name: Compile and run the native containment proof
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $visualStudio = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
             -property installationPath

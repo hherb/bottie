@@ -61,7 +61,9 @@ jobs:
           "BOTTIE_WINDOWS_MAKEAPPX_PATH=$makeAppx" | Out-File $env:GITHUB_ENV -Append
           "BOTTIE_WINDOWS_APPCERT_PATH=$appCert" | Out-File $env:GITHUB_ENV -Append
 
+      # Bash stops at the first failing command; PowerShell reports only the last one.
       - name: Verify credential-free MSIX contracts
+        shell: bash
         run: |
           npm run icons:check
           node --check scripts/windows-store.mjs
@@ -70,17 +72,17 @@ jobs:
       - name: Build and inspect unsigned x64 MSIX
         run: npm run package:windows:store
 
+      # PowerShell reports only the last command; this preference stops a step at the first one that fails.
       - name: Run Windows App Certification Kit
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           & $env:BOTTIE_WINDOWS_APPCERT_PATH reset
-          if ($LASTEXITCODE -ne 0) { throw "Windows App Certification Kit reset failed." }
           $packagePath = Resolve-Path "package/windows-store/bottie-0.10.0-x64.msix"
           $reportPath = Join-Path $PWD "package/windows-store/wack-report.xml"
           & $env:BOTTIE_WINDOWS_APPCERT_PATH test `
             -appxpackagepath $packagePath `
             -reportoutputpath $reportPath
-          if ($LASTEXITCODE -ne 0) { throw "Windows App Certification Kit rejected the MSIX." }
           node scripts/windows-store.mjs --record-certification package/windows-store/wack-report.xml
 
       - name: Upload bounded MSIX evidence
