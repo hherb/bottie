@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-26 (branch `fix/runtime-dependency-alerts`, from `main` at PR #336's merge).
+Last verified: 2026-12-27 (branch `fix/build-tool-dependency-alerts`, from `main` at PR #339's merge).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-26, PRs up to #336 are merged. In review: PR #339 (the runtime Dependabot
-   alerts, branch `fix/runtime-dependency-alerts`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-27, PRs up to #339 are merged. In review: PR #341 (the Dependabot alerts of
+   the build tools and the website, and #340; branch `fix/build-tool-dependency-alerts`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -32,10 +32,12 @@ Last verified: 2026-12-26 (branch `fix/runtime-dependency-alerts`, from `main` a
    not stop an older Bottie that already has the store open. Closing that needs a lock held while the app runs, and a
    way to tell the user why a second Bottie does not start.
 
-   Dependabot: PR #339 takes the runtime alerts. Left, and doable here:
-   - Build tools of the app (root `package-lock.json`: `vite`, `vitest`, `@sveltejs/kit`, `devalue` and others). Updates
-     within the ranges of `package.json` fix most; four `@sveltejs/kit` alerts and the `cookie` one need SvelteKit 3.
-   - The website (`website/package-lock.json`), which is deployed on its own and has critical alerts too.
+   **Owed by the user:** deploy the website after PR #341 is merged (`website/README.md`). The merge alone does not
+   change bottie.org: until then it runs the build deployed last, with the React version that has the critical alert.
+
+   Dependabot, left and doable here:
+   - SvelteKit 3 with its adapter, Svelte plugin and Vite: closes the last four `@sveltejs/kit` alerts and the `cookie`
+     one. Bottie uses none of the affected features (remote functions, form actions, `setHeaders`, cookies).
    - #338: LocalMail uses the `ring` provider that rustls 0.23.48 deprecates, so `Cargo.lock` holds rustls at 0.23.47.
 
    Owed: PRs #324, #328, #335 and #336 ran on macOS only, and their backup, restore and recovery were not clicked
@@ -59,7 +61,26 @@ Last verified: 2026-12-26 (branch `fix/runtime-dependency-alerts`, from `main` a
 
 ## Audit fixes done
 
-2026-12-26 (runtime Dependabot alerts, PR #339): no schema change.
+2026-12-27 (Dependabot alerts of the build tools and the website, #340, PR #341): no schema change, no Rust change.
+
+- App: `vite` 6.4.6, `vitest` 4.1.12, `@sveltejs/kit` 2.70.4, `adapter-static` 3.0.11, `devalue` and `source-map-js`,
+  all within the ranges of `package.json`. The critical `vite` alert needs a dev server open to the network, which
+  Bottie has only while `TAURI_DEV_HOST` is set.
+- Website: React 19.3.1, `vinext` 1.4.9 (from a beta), `vite` 8.1.7, `wrangler` 4.177.0 and the Cloudflare plugin. The
+  old and new builds render the same page: text, links, metadata and CSS. Left: `fflate` in the social-card generator
+  that `vinext` ships; the site uses a static `og.png` and never runs it.
+- The website test now runs the built worker in the Workers runtime through wrangler's `createTestHarness`, because the
+  new build imports `cloudflare:workers`, which Node cannot load. Local preview works again: the old `wrangler` was too
+  old for the `compatibility_date` in `wrangler.jsonc`. No CI job builds or tests the website; run its README's checks
+  after a change there.
+- #340: every PowerShell step that starts a command now stops at the first one that fails, also two steps the issue did
+  not list. `scripts/windows-workflow-steps.test.mjs` fails for a new step without that. The preference was checked with
+  PowerShell 7.7 on macOS (plain, through a script like `npm.ps1`, piped, in `try`/`finally`). The release-only
+  workflows have not run with it.
+- After an npm update, run `node scripts/third-party-notices.mjs --collect` before `dependency-inventory.mjs`; the
+  licence texts are stored per exact version, and `notices:check` fails without it.
+
+2026-12-26 (runtime Dependabot alerts, PR #339, merged): no schema change.
 
 - Reachable and fixed: `markdown-it` 15.2.1. A reply of 80 KB of `a://` or 140 KB of email addresses, one per line,
   froze the window for 1 to 2 seconds, again for each streamed update. `performance.test.ts` pins four such inputs
@@ -78,7 +99,7 @@ Last verified: 2026-12-26 (branch `fix/runtime-dependency-alerts`, from `main` a
   may show the first.
 - The Windows AppContainer job was green while its three script test files failed to parse (Windows line endings after
   `#!`). `.gitattributes` now keeps `.mjs` files and the AppContainer sources on LF, and the job stops at the first
-  failing command. #340 lists the Windows release steps that still ignore such a failure.
+  failing command.
 - `dependencies:check` had failed on `main` since PR #313. Run `node scripts/dependency-inventory.mjs` after a change to
   a file listed under `inputs` in `dependency-inventory.json` (lockfiles, manifests, `semantic_indexer.rs`, release
   scripts and workflows). No pull-request job runs that check; the release gate does.
@@ -268,7 +289,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,
   `assemblyEligible`, and `distributionReviewed` are false. No bundle assembly, profile, signing, or release exists.
 
-## Validation (2026-12-26)
+## Validation (2026-12-27)
 
 - Rust: `cargo test` passes 1165 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
@@ -281,8 +302,8 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
   touch it. Close to the cap: `migration_rollback_tests.rs` (500), `semantic_indexer.rs` (492), `memory_semantic.rs`
   (490), `migration_rollback.rs` (476) and `restore_fault_tests.rs` (457).
-- Frontend: `npm test` passes 615 tests, `npm run performance:frontend` 7. `page-state-runs.test.ts` is 515 lines;
-  split it when it is next touched.
+- Frontend: `npm test` passes 617 tests, `npm run performance:frontend` 7. The website passes its 2.
+  `page-state-runs.test.ts` is 515 lines; split it when it is next touched.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 
