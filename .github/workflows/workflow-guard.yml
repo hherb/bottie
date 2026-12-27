@@ -1,0 +1,38 @@
+name: Workflow guard
+
+# The Windows distribution and Store MSIX workflows run only by hand or from a release, so no pull request can run
+# them. `scripts/windows-workflow-steps.test.mjs` is the only check on their PowerShell steps before a release: it
+# fails when a step could go on after a program in it failed (#340). This job runs that test whenever a workflow or the
+# test changes (#342). It runs on Linux on purpose: the other script tests compare lines and would need an LF rule for
+# `*.yml` in `.gitattributes` before they could run from a Windows checkout.
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - "scripts/windows-workflow-steps.test.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: PowerShell steps stop at the first failure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Use Node 22
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked frontend dependencies
+        run: npm ci
+
+      - name: Check the PowerShell steps of every workflow
+        run: npm test -- scripts/windows-workflow-steps.test.mjs
