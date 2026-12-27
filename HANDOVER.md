@@ -74,9 +74,10 @@ Last verified: 2026-12-27 (branch `fix/build-tool-dependency-alerts`, from `main
   old for the `compatibility_date` in `wrangler.jsonc`. No CI job builds or tests the website; run its README's checks
   after a change there.
 - #340: every PowerShell step that starts a command now stops at the first one that fails, also two steps the issue did
-  not list. `scripts/windows-workflow-steps.test.mjs` fails for a new step without that. The preference was checked with
-  PowerShell 7.7 on macOS (plain, through a script like `npm.ps1`, piped, in `try`/`finally`). The release-only
-  workflows have not run with it.
+  not list. `scripts/windows-workflow-steps.test.mjs` fails for a new step without that. A failing
+  command was tried with PowerShell 7.7 on macOS (plain, through a script like `npm.ps1`, piped, in `try`/`finally`).
+  The changed steps of the AppContainer and Python provenance workflows pass on Windows in the PR's CI. The Windows
+  distribution and Store MSIX workflows run only by hand or from a release, and have not run with the change.
 - After an npm update, run `node scripts/third-party-notices.mjs --collect` before `dependency-inventory.mjs`; the
   licence texts are stored per exact version, and `notices:check` fails without it.
 
