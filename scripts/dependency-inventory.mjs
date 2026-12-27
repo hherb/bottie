@@ -117,6 +117,19 @@ const REVIEWED_NOTICE_PACKAGES = new Set([
   "cargo:speech-dispatcher@0.16.0",
   "cargo:speech-dispatcher-sys@0.7.0",
   "npm:argparse@3.0.5",
+  // Vite 8 runs Lightning CSS at build time; the eleven platform packages hold its binary for each system.
+  "npm:lightningcss@1.33.0",
+  "npm:lightningcss-android-arm64@1.33.0",
+  "npm:lightningcss-darwin-arm64@1.33.0",
+  "npm:lightningcss-darwin-x64@1.33.0",
+  "npm:lightningcss-freebsd-x64@1.33.0",
+  "npm:lightningcss-linux-arm-gnueabihf@1.33.0",
+  "npm:lightningcss-linux-arm64-gnu@1.33.0",
+  "npm:lightningcss-linux-arm64-musl@1.33.0",
+  "npm:lightningcss-linux-x64-gnu@1.33.0",
+  "npm:lightningcss-linux-x64-musl@1.33.0",
+  "npm:lightningcss-win32-arm64-msvc@1.33.0",
+  "npm:lightningcss-win32-x64-msvc@1.33.0",
 ]);
 const NO_NOTICE_ALTERNATIVES = ["0BSD", "CC0-1.0", "Unlicense"];
 const RECOGNISED_NOTICE_LICENCES = [

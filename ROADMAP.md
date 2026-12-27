@@ -5,8 +5,7 @@ This roadmap favors complete vertical slices over building every backend subsyst
 ## Current focus (2026-12-28)
 
 - PRs up to #341 are merged. In review: PR #345 (SvelteKit 3, Vite 8, TypeScript 6; CI for the workflow guard, #342).
-- Owed by the user: deploy the website; review `lightningcss` (#344, blocks the release-candidate gate); run the app
-  once on SvelteKit 3.
+- Owed by the user: deploy the website; run the app once on SvelteKit 3.
 - Next: the native-tools and workers slices of the `FIX_BOTTIE.md` follow-up audit; #334 and #337 (restore durability,
   test gaps); #343 (Svelte deprecation warnings). #317 and #322 (start-up failure message, migration lock) and
   `FIX_BOTTIE.md` items 9, 10, 14 and 19 need the running app, Linux or the DGX.

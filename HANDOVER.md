@@ -35,13 +35,12 @@ Last verified: 2026-12-28 (branch `fix/sveltekit-3-and-workflow-guard-ci`, from 
    **Owed by the user:**
    - Deploy the website (`website/README.md`). The merge of PR #341 alone does not change bottie.org: until then it
      runs the build deployed last, with the React version that has the critical alert.
-   - #344: review `lightningcss 1.33.0` (MPL-2.0), which Vite 8 brought. Until the review is recorded, the
-     release-candidate gate fails on 12 `review-required` entries. The issue lists the steps.
    - Run the app once on SvelteKit 3 (`npm run tauri dev`, then a packaged build). PR #345 was checked in a browser
      only.
 
    Doable here, left by PR #345:
    - #343: Svelte 5.63 deprecates `class:` directives and `{@const}`; 86 warnings in the check, build and test output.
+   - #346: Rolldown's platform packages ship a `THIRD-PARTY-LICENSE` file that the notice collection does not pick up.
    - #338: LocalMail uses the `ring` provider that rustls 0.23.48 deprecates, so `Cargo.lock` holds rustls at 0.23.47.
    - Dependabot alerts still open, none reachable (see 2026-12-26 below): `glib`, `transformers` (two files) and
      `pillow`.
@@ -87,7 +86,7 @@ Last verified: 2026-12-28 (branch `fix/sveltekit-3-and-workflow-guard-ci`, from 
   `typescript` and `vite` were deleted from `package-lock.json` before `npm install`; every other pin stayed.
 - Vite 8 builds with Rolldown and Lightning CSS instead of esbuild and Rollup: 129 npm paths, down from 157.
   `third-party-notices.mjs` takes the licence text of their platform packages from the parent package, as it did for
-  esbuild and Rollup. `lightningcss` is MPL-2.0 and waits for a review (#344).
+  esbuild and Rollup. `lightningcss 1.33.0` is MPL-2.0; its review was approved on 2026-12-28 and is recorded (#344).
 - #342: the workflow `workflow-guard.yml` runs `scripts/windows-workflow-steps.test.mjs` on Linux for every pull
   request that changes a workflow or the test.
 - Not exercised: the app in a Tauri window, on any system, and a packaged build. The Linux and Windows package smoke
@@ -330,8 +329,8 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 - Frontend: `npm test` passes 618 tests, `npm run performance:frontend` 7. `npm run check` reports 0 errors and 86
   deprecation warnings (#343). The website passes its 2 (not rerun on 2026-12-28). `page-state-runs.test.ts` is 515
   lines; split it when it is next touched.
-- `dependencies:check`, `notices:check`, `release:assets:check` and `format:check` pass. The release-candidate gate
-  does not (#344).
+- `dependencies:check`, `notices:check`, `release:assets:check` and `format:check` pass. No inventory entry is
+  `review-required`; the release-candidate gate itself was not run.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 
