@@ -86,7 +86,8 @@ fn open_bounded_archive(path: &Path) -> Result<ZipArchive<File>, &'static str> {
     if archive.len() > MAX_DOCX_ARCHIVE_ENTRIES {
         return Err(ERROR_DOCX_ARCHIVE_LIMIT_EXCEEDED);
     }
-    if archive.has_overlapping_files().map_err(zip_error_code)? {
+    // The archive keeps only the last entry of a repeated name, so the counts below cannot see one.
+    if archive.has_duplicate_names() || archive.has_overlapping_files().map_err(zip_error_code)? {
         return Err(ERROR_DOCX_INVALID);
     }
     let mut uncompressed_bytes = 0_u64;
@@ -106,8 +107,9 @@ fn open_bounded_archive(path: &Path) -> Result<ZipArchive<File>, &'static str> {
         if uncompressed_bytes > MAX_DOCX_ARCHIVE_UNCOMPRESSED_BYTES {
             return Err(ERROR_DOCX_ARCHIVE_LIMIT_EXCEEDED);
         }
-        content_types_count += usize::from(entry.name() == CONTENT_TYPES_ENTRY);
-        document_count += usize::from(entry.name() == DOCUMENT_ENTRY);
+        let name = entry.name().map_err(zip_error_code)?;
+        content_types_count += usize::from(name == CONTENT_TYPES_ENTRY);
+        document_count += usize::from(name == DOCUMENT_ENTRY);
     }
     if content_types_count != 1 || document_count != 1 {
         return Err(ERROR_DOCX_INVALID);
@@ -343,5 +345,49 @@ fn zip_error_code(error: ZipError) -> &'static str {
             ERROR_DOCX_ENCRYPTED
         }
         _ => ERROR_DOCX_INVALID,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Cursor, Write};
+
+    use zip::{ZipWriter, write::SimpleFileOptions};
+
+    use super::{super::tests::test_database_path, *};
+
+    #[test]
+    fn refuses_a_package_that_names_its_main_document_twice() {
+        const SPARE_ENTRY: &str = "word/documenu.xml";
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        let content_types = format!(
+            r#"<Types><Override PartName="/word/document.xml" ContentType="{DOCX_DOCUMENT_CONTENT_TYPE}"/></Types>"#
+        );
+        for (name, content) in [
+            (CONTENT_TYPES_ENTRY, content_types.as_str()),
+            (DOCUMENT_ENTRY, "<first/>"),
+            (SPARE_ENTRY, "<second/>"),
+        ] {
+            writer
+                .start_file(name, SimpleFileOptions::default())
+                .expect("entry should start");
+            writer
+                .write_all(content.as_bytes())
+                .expect("entry should be written");
+        }
+        let mut bytes = writer.finish().expect("package should finish").into_inner();
+        let path = test_database_path().with_file_name("package.docx");
+        std::fs::write(&path, &bytes).expect("package should be written");
+        assert_eq!(inspect_docx_package(&path), Ok(()));
+
+        // The writer refuses a repeated name, so rename the spare entry in its local and central headers.
+        for start in 0..bytes.len() - SPARE_ENTRY.len() {
+            let window = &mut bytes[start..start + SPARE_ENTRY.len()];
+            if window == SPARE_ENTRY.as_bytes() {
+                window.copy_from_slice(DOCUMENT_ENTRY.as_bytes());
+            }
+        }
+        std::fs::write(&path, &bytes).expect("package should be written");
+        assert_eq!(inspect_docx_package(&path), Err(ERROR_DOCX_INVALID));
     }
 }

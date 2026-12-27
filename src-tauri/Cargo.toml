@@ -68,7 +68,7 @@ infer = "0.19"
 sha2 = "0.10"
 lopdf = { version = "0.44", default-features = false }
 quick-xml = "0.41"
-zip = { version = "8.6", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "9.1", default-features = false, features = ["deflate-flate2"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
@@ -86,7 +86,8 @@ whisper-rs = { version = "=0.16.0", features = ["log_backend"] }
 tts = "=0.26.3"
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
-tauri-plugin-updater = "=2.10.1"
+# No `zip` feature: Bottie's updates are `.app.tar.gz`, `.deb` and `.msi`, never an archive that needs the old `zip` 4.
+tauri-plugin-updater = { version = "=2.10.1", default-features = false, features = ["rustls-tls"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

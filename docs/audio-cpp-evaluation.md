@@ -108,8 +108,8 @@ merely structural.
 
 ## Measured: the GPL surface is absent from the artifact, not merely disabled
 
-`AUDIOCPP_STATIC_ESPEAK=ON` statically links GPL-3.0-or-later eSpeak-ng. `DEPENDENCY-LICENCES.md` records that no GPL,
-AGPL, LGPL, or SSPL declaration appears in Bottie's reviewed graphs, so that option must stay off.
+`AUDIOCPP_STATIC_ESPEAK=ON` statically links GPL-3.0-or-later eSpeak-ng. `DEPENDENCY-LICENCES.md` records that no
+package in Bottie's reviewed graphs is available only under GPL, AGPL, LGPL, or SSPL, so that option must stay off.
 
 Off is the default, and the built library goes further than the option implies: although `espeak_phonemizer.cpp`
 compiles into `engine_core`, neither Supertonic nor Nemotron references it, so the linker discards it. The shipped

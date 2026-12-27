@@ -299,8 +299,8 @@ left by Tauri cannot enable a later ordinary run. The ordinary `npm run tauri de
 Python-free.
 
 On the current Apple-silicon macOS host, the locally built official runtime is 40,864,108 bytes with tree digest
-`293a02f7cc9bf01945c53a0fa68429cd7d7570b94da5bdde8502c857a2c97b2b`; the optimized unsigned helper is 14,273,328
-bytes. An otherwise unsigned `.app` was built with its native XPC transport under a nested signed client app;
+`293a02f7cc9bf01945c53a0fa68429cd7d7570b94da5bdde8502c857a2c97b2b`; the optimized unsigned helper was 14,273,328
+bytes with Wasmtime 45.0.3. An otherwise unsigned `.app` was built with its native XPC transport under a nested signed client app;
 extracted-package inspection matched all 539 runtime files and the helper, and the packaged Bottie executable started
 with the native resolver active. The local host could not complete the new credential-free trust ceremony because it
 does not permit noninteractive system-trust changes; the pull-request macOS job is the authoritative packaged
@@ -308,9 +308,12 @@ containment evidence. Draft PR #153 passed that exact proof on `b646a96`, includ
 system-trust certificate and path-free evidence upload. These are development measurements, not distribution-signed,
 notarized, installed-production, or release evidence.
 
-Wasmtime and `wasmtime-wasi` are exactly pinned to 45.0.3 for this slice. That patch contains the fix for Wasmtime's
-June 2026 read-only-directory bypass advisory. Re-audit the current supported Wasmtime release and RustSec/GitHub
-advisories before any distributed build rather than treating this feasibility pin as permanent.
+The helper's Wasmtime and `wasmtime-wasi` are exactly pinned to 48.0.7. That release contains the fixes for the June
+2026 read-only-directory bypass and for the aarch64 `br_table` sandbox escape (GHSA-mghf-wjfp-p5xm). The second never
+applied to Bottie: the helper compiles for Pulley, not for aarch64, and loads only the CPython module that Bottie
+packages. The CPython build still runs under Wasmtime 45.0.3 on x86-64 Linux, which that advisory does not affect;
+changing it would change the runtime's build provenance. Re-audit the current supported Wasmtime release and
+RustSec/GitHub advisories before any distributed build rather than treating these pins as permanent.
 
 Sources:
 
@@ -318,7 +321,9 @@ Sources:
 - [CPython 3.14.7 source release](https://www.python.org/downloads/release/python-3147/)
 - [WASI SDK 24](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-24)
 - [Pinned unofficial CPython/WASI build](https://github.com/brettcannon/cpython-wasi-build/releases/tag/v3.14.7)
-- [Wasmtime 45.0.3](https://github.com/bytecodealliance/wasmtime/releases/tag/v45.0.3)
+- [Wasmtime 48.0.7 (helper)](https://github.com/bytecodealliance/wasmtime/releases/tag/v48.0.7)
+- [Wasmtime 45.0.3 (CPython build runner)](https://github.com/bytecodealliance/wasmtime/releases/tag/v45.0.3)
+- [Wasmtime aarch64 `br_table` advisory](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-mghf-wjfp-p5xm)
 - [Wasmtime read-only filesystem advisory](https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-4ch3-9j33-3pmj)
 - [Wasmtime Pulley design and usage](https://github.com/bytecodealliance/wasmtime/blob/main/docs/examples-pulley.md)
 

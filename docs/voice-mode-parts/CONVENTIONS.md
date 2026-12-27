@@ -24,7 +24,7 @@ only works with a speech-to-speech audio model fails this requirement.
 
 - **Local-only.** No cloud speech API, no telemetry, no remote inference for STT, TTS, wakeword, or VAD. Downloads
   happen only after explicit user action.
-- **Licences.** `DEPENDENCY-LICENCES.md` records no GPL, AGPL, LGPL, or SSPL declarations in the reviewed graphs.
+- **Licences.** `DEPENDENCY-LICENCES.md` records no package that is available only under GPL, AGPL, LGPL, or SSPL.
   Code and weights must be MIT-compatible (Apache-2.0, BSD, MIT, ISC, MPL-2.0 acceptable; GPL/AGPL/LGPL/SSPL and
   non-commercial or research-only weights not acceptable).
 - **Pinned assets.** Every runtime asset is pinned by exact repository revision plus SHA-256 and size in

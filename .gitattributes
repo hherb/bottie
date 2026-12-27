@@ -3,3 +3,7 @@ MODEL-NOTICE.txt text eol=lf
 THIRD-PARTY-NOTICES.txt text eol=lf
 distribution/linux/*.asc text eol=lf
 distribution/linux/*.pol text eol=lf
+# Vitest cannot parse a script that starts with `#!` and has Windows line endings.
+*.mjs text eol=lf
+# Its contract test compares lines of these sources.
+windows-python-appcontainer/* text eol=lf

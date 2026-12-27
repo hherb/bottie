@@ -116,7 +116,7 @@ const REVIEWED_NOTICE_PACKAGES = new Set([
   "cargo:selectors@0.36.1",
   "cargo:speech-dispatcher@0.16.0",
   "cargo:speech-dispatcher-sys@0.7.0",
-  "npm:argparse@3.0.0",
+  "npm:argparse@3.0.5",
 ]);
 const NO_NOTICE_ALTERNATIVES = ["0BSD", "CC0-1.0", "Unlicense"];
 const RECOGNISED_NOTICE_LICENCES = [
