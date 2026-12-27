@@ -2,16 +2,14 @@
 
 This roadmap favors complete vertical slices over building every backend subsystem in isolation. Each milestone should leave the desktop application usable and preserve the Rust/WebView security boundary.
 
-## Current focus (2026-12-27)
+## Current focus (2026-12-28)
 
-- PRs up to #341 are merged (storage audit slice: schemas 26 to 28, staged-migration, backup, restore, recovery and
-  memory-index fixes, causes in `storage-failures.log`; runtime, build-tool and website Dependabot alerts; #340).
-- Next: deploy the website after PR #341; SvelteKit 3.1.1 or later (last build-tool alerts); the native-tools and
-  workers slices of the `FIX_BOTTIE.md` follow-up audit; #334 and #337 (restore durability, test gaps). #317 (a store
-  that fails to start closes Bottie with no message) needs the running app, and #322 (migration lock) should be decided
-  with it.
-- `FIX_BOTTIE.md` items 9, 10, 14 and 19 need Linux, the DGX or the running app. Doable here: the
-  remaining follow-up audit slices listed in `FIX_BOTTIE.md`.
+- PRs up to #341 are merged. In review: PR #345 (SvelteKit 3, Vite 8, TypeScript 6; CI for the workflow guard, #342).
+- Owed by the user: deploy the website; review `lightningcss` (#344, blocks the release-candidate gate); run the app
+  once on SvelteKit 3.
+- Next: the native-tools and workers slices of the `FIX_BOTTIE.md` follow-up audit; #334 and #337 (restore durability,
+  test gaps); #343 (Svelte deprecation warnings). #317 and #322 (start-up failure message, migration lock) and
+  `FIX_BOTTIE.md` items 9, 10, 14 and 19 need the running app, Linux or the DGX.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime
   image and closure evidence (8.4) predate it, so rebuild and re-pin both before relying on them.
 

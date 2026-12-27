@@ -1,10 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-27 (branch `fix/sveltekit-3-and-workflow-guard-ci`, from `main` at PR #341's merge).
+Last verified: 2026-12-28 (branch `fix/sveltekit-3-and-workflow-guard-ci`, from `main` at PR #341's merge).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-27, PRs up to #341 are merged. Land all work through PRs.
+1. Check the PR list first. As of 2026-12-28, PRs up to #341 are merged. In review: PR #345 (SvelteKit 3 and #342;
+   branch `fix/sveltekit-3-and-workflow-guard-ci`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -31,14 +32,19 @@ Last verified: 2026-12-27 (branch `fix/sveltekit-3-and-workflow-guard-ci`, from 
    not stop an older Bottie that already has the store open. Closing that needs a lock held while the app runs, and a
    way to tell the user why a second Bottie does not start.
 
-   **Owed by the user:** deploy the website after PR #341 is merged (`website/README.md`). The merge alone does not
-   change bottie.org: until then it runs the build deployed last, with the React version that has the critical alert.
+   **Owed by the user:**
+   - Deploy the website (`website/README.md`). The merge of PR #341 alone does not change bottie.org: until then it
+     runs the build deployed last, with the React version that has the critical alert.
+   - #344: review `lightningcss 1.33.0` (MPL-2.0), which Vite 8 brought. Until the review is recorded, the
+     release-candidate gate fails on 12 `review-required` entries. The issue lists the steps.
+   - Run the app once on SvelteKit 3 (`npm run tauri dev`, then a packaged build). PR #345 was checked in a browser
+     only.
 
-   Dependabot, left and doable here:
-   - SvelteKit 3.1.1 or later with its adapter, Svelte plugin and Vite: closes the last four `@sveltejs/kit` alerts and
-     the `cookie` one. Bottie uses none of the affected features (remote functions, form actions, `setHeaders`,
-     cookies).
+   Doable here, left by PR #345:
+   - #343: Svelte 5.63 deprecates `class:` directives and `{@const}`; 86 warnings in the check, build and test output.
    - #338: LocalMail uses the `ring` provider that rustls 0.23.48 deprecates, so `Cargo.lock` holds rustls at 0.23.47.
+   - Dependabot alerts still open, none reachable (see 2026-12-26 below): `glib`, `transformers` (two files) and
+     `pillow`.
 
    Owed: PRs #324, #328, #335 and #336 ran on macOS only, and their backup, restore and recovery were not clicked
    through in the running app.
@@ -60,6 +66,32 @@ Last verified: 2026-12-27 (branch `fix/sveltekit-3-and-workflow-guard-ci`, from 
        bytes, so rerun both DGX rebuilds and closures before relying on that evidence.
 
 ## Audit fixes done
+
+2026-12-28 (SvelteKit 3, #342, PR #345): no schema change, no Rust change.
+
+- SvelteKit 3.7.0 with `adapter-static` 4.0.2, the Svelte plugin 7.4.0, Vite 8.4.6, Svelte 5.63.0 and TypeScript 6.0.3.
+  This closes the four `@sveltejs/kit` alerts and the `cookie` one. Node 22.17 or later is required (`package.json`,
+  README, programmer's manual); the workflows ask for Node 22 and get its newest release.
+- Done by `npx sv migrate sveltekit-3`, then checked by hand. `svelte.config.js` is gone: its options are in
+  `vite.config.js`. `tsconfig.json` extends `$app/tsconfig`, which SvelteKit writes into `node_modules/$app` when Vite
+  or `svelte-kit sync` starts, so a fresh checkout needs no extra step. The effective compiler options are the same.
+- `$lib` no longer exists. All 269 imports are `#lib/<file>` with the file's extension (`#lib/chat.ts`,
+  `#lib/Icon.svelte`), resolved by `imports` in `package.json`. The app imports no `$app/*` module, so nothing else
+  changed in `src/`.
+- SvelteKit 3 looks for a new deployment by fetching `_app/version.json` every hour and at each window focus. The
+  hourly timer is off (`version.pollInterval: 0`). The focus check cannot be switched off: the app's `connect-src`
+  policy refuses it, which prints two console errors per focus and changes nothing else. Seen with the build served
+  under the policy of `tauri.conf.json`; the page itself loads without a violation.
+- npm could not move the old lockfile to SvelteKit 3 (`ERESOLVE`), and a fresh lockfile would also have moved Tauri's
+  CLI and API, `markdown-it` and `prettier`. So only the entries of `@sveltejs/*`, `svelte`, `svelte-check`,
+  `typescript` and `vite` were deleted from `package-lock.json` before `npm install`; every other pin stayed.
+- Vite 8 builds with Rolldown and Lightning CSS instead of esbuild and Rollup: 129 npm paths, down from 157.
+  `third-party-notices.mjs` takes the licence text of their platform packages from the parent package, as it did for
+  esbuild and Rollup. `lightningcss` is MPL-2.0 and waits for a review (#344).
+- #342: the workflow `workflow-guard.yml` runs `scripts/windows-workflow-steps.test.mjs` on Linux for every pull
+  request that changes a workflow or the test.
+- Not exercised: the app in a Tauri window, on any system, and a packaged build. The Linux and Windows package smoke
+  workflows build the frontend in the PR's CI.
 
 2026-12-27 (Dependabot alerts of the build tools and the website, #340, PR #341, merged): no schema change, no Rust
 change.
@@ -210,38 +242,18 @@ change.
   not hide it.
 - `storage.rs` is below the cap again (`conversation_loading.rs`, a verbatim move).
 
-2026-12-23 (#319, PR #320, merged): no schema change. The contract is in `MIGRATION-ROLLBACK.md`.
-
-- An interrupted update whose recovery point is bad no longer locks the user out when the live store is still the valid
-  source: the start drops the marker and retries the update.
-- An update that keeps failing keeps one recovery point per source schema (`discard_superseded_points`), and those
-  copies no longer push out an older schema's last one, also when a restart finishes the update.
-- One process at a time prepares the store (`migration_rollback/lock.rs`, `.bottie-migration.lock`). A start that
-  cannot take the lock, as on a file system without locks, logs that and goes on.
-- `replace_database` (now in `migration_rollback/replace.rs`) moves the WAL aside with the live file and puts it back
-  first, instead of deleting it. The `-shm` file stays aside. Every restore opens its source read-only (`copy_store`),
-  so a missing recovery point is no longer created empty and restored.
-- A store, promotion marker or data folder that cannot be examined fails the start; it no longer looks like a first
-  start. A marker that cannot be looked up fails it as `internal`, not `migration_failed`.
-- Better causes: why a copy could not be removed, which part of a copy failed (`source:`, `destination:` or `copy:`),
-  why the live store was not taken for the source, that the replacement fallback was used, and unreadable
-  recovery-folder entries. Temporary marker files are swept.
-- Not exercised by a test: a failed rename of the live main file inside `replace_database` (its WAL's renames are,
-  through `Fault::MoveAside` and `Fault::PutBack`), an unreadable recovery-folder entry, a lock wait that a signal
-  interrupts, and the lock on Windows and Linux.
-
-2026-12-21 (#316, PR #318, merged): no schema change.
-
-- Every exit of the staged migration, and each failed step of the start around it, logs a path-free `step: cause` line
-  to stderr and to `storage-failures.log` beside the store (`error/failure_log.rs`, 64 KiB, then it starts over).
-- A failed prune no longer fails a start whose store is valid. Stale candidate and replacement copies are swept after
-  an hour; a displaced file never is, because it is a previous live store.
-- `migration_not_put_back` and `migration_unfinished` tell the user when the data was not, or may not have been, kept.
-- Four unix-only tests make a folder read-only or a store unreadable, so they fail when run as root. One more came with
-  #319.
-
 Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git history:
 
+- **Staged migration (2026-12-21 to 12-23, PRs #318, #320; contract in `MIGRATION-ROLLBACK.md`):** every exit of the
+  staged migration logs a path-free `step: cause` line to stderr and to `storage-failures.log` beside the store
+  (`error/failure_log.rs`, 64 KiB, then it starts over). An interrupted update whose recovery point is bad retries
+  from the live store instead of locking the user out. One process at a time prepares the store
+  (`migration_rollback/lock.rs`); where the file system has no locks, the start logs that and goes on.
+  `replace_database` moves the WAL aside with the live file and puts it back first. A store, marker or data folder
+  that cannot be examined fails the start instead of looking like a first start. Five unix-only tests make a folder
+  read-only or a store unreadable, so they fail when run as root. Not exercised by a test: a failed rename of the live
+  main file inside `replace_database`, an unreadable recovery-folder entry, a lock wait that a signal interrupts, and
+  the lock on Windows and Linux.
 - **Semantic counters and migration causes (2026-12-20, PR #315, schema 28):** the chunk triggers keep the progress
   counters by adding and subtracting instead of recounting for every chunk; `memory_semantic_tests/counters.rs` pins the
   counts and the cost. The validators return `CheckFailed`, which has no `From` for `StorageError`, so a bare `?` cannot
@@ -302,7 +314,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,
   `assemblyEligible`, and `distributionReviewed` are false. No bundle assembly, profile, signing, or release exists.
 
-## Validation (2026-12-27)
+## Validation (2026-12-28)
 
 - Rust: `cargo test` passes 1165 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
@@ -315,8 +327,11 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
   touch it. Close to the cap: `migration_rollback_tests.rs` (500), `semantic_indexer.rs` (492), `memory_semantic.rs`
   (490), `migration_rollback.rs` (476) and `restore_fault_tests.rs` (457).
-- Frontend: `npm test` passes 618 tests, `npm run performance:frontend` 7. The website passes its 2.
-  `page-state-runs.test.ts` is 515 lines; split it when it is next touched.
+- Frontend: `npm test` passes 618 tests, `npm run performance:frontend` 7. `npm run check` reports 0 errors and 86
+  deprecation warnings (#343). The website passes its 2 (not rerun on 2026-12-28). `page-state-runs.test.ts` is 515
+  lines; split it when it is next touched.
+- `dependencies:check`, `notices:check`, `release:assets:check` and `format:check` pass. The release-candidate gate
+  does not (#344).
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).
 - Prettier reports pre-existing unformatted files (docs JSON, website config, `FIX_BOTTIE.md`).
 
