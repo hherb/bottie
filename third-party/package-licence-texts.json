@@ -2666,10 +2666,10 @@
     "npm:@sveltejs/acorn-typescript@1.0.13": [
       "54e58ba168330ad6c315813fd50e729b2748d1ed38314fd30b833a4e89e15f2a"
     ],
-    "npm:@sveltejs/adapter-static@3.0.10": [
+    "npm:@sveltejs/adapter-static@3.0.11": [
       "3572965e1f08277c2edc0cca242bc4c27a50ec1d5bbe5b0918511e3d2a467178"
     ],
-    "npm:@sveltejs/kit@2.70.2": [
+    "npm:@sveltejs/kit@2.70.4": [
       "3572965e1f08277c2edc0cca242bc4c27a50ec1d5bbe5b0918511e3d2a467178"
     ],
     "npm:@sveltejs/load-config@0.2.3": [
@@ -2757,25 +2757,25 @@
     "npm:@types/trusted-types@2.0.7": [
       "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
     ],
-    "npm:@vitest/expect@4.1.10": [
+    "npm:@vitest/expect@4.1.12": [
       "04575fc5bfae19a9b63100f8691f901a2e15a399011ac02db435a9ef27295551"
     ],
-    "npm:@vitest/mocker@4.1.10": [
+    "npm:@vitest/mocker@4.1.12": [
       "04575fc5bfae19a9b63100f8691f901a2e15a399011ac02db435a9ef27295551"
     ],
-    "npm:@vitest/pretty-format@4.1.10": [
+    "npm:@vitest/pretty-format@4.1.12": [
       "04575fc5bfae19a9b63100f8691f901a2e15a399011ac02db435a9ef27295551"
     ],
-    "npm:@vitest/runner@4.1.10": [
+    "npm:@vitest/runner@4.1.12": [
       "04575fc5bfae19a9b63100f8691f901a2e15a399011ac02db435a9ef27295551"
     ],
-    "npm:@vitest/snapshot@4.1.10": [
+    "npm:@vitest/snapshot@4.1.12": [
       "04575fc5bfae19a9b63100f8691f901a2e15a399011ac02db435a9ef27295551"
     ],
-    "npm:@vitest/spy@4.1.10": [
+    "npm:@vitest/spy@4.1.12": [
       "04575fc5bfae19a9b63100f8691f901a2e15a399011ac02db435a9ef27295551"
     ],
-    "npm:@vitest/utils@4.1.10": [
+    "npm:@vitest/utils@4.1.12": [
       "04575fc5bfae19a9b63100f8691f901a2e15a399011ac02db435a9ef27295551"
     ],
     "npm:acorn@8.18.0": [
@@ -2793,7 +2793,7 @@
     "npm:axobject-query@4.1.0": [
       "c8df456c7ccba74b959087dff494d4ac2a12dfb0400c08b46b2494a08a000567"
     ],
-    "npm:chai@6.2.2": [
+    "npm:chai@6.3.0": [
       "b181da80336ff9dd1043fc8be1a764d7382363433319aa872e4d2cb5ce2a3066"
     ],
     "npm:chokidar@4.0.3": [
@@ -2814,7 +2814,7 @@
     "npm:deepmerge@4.3.1": [
       "6cfc4687cb2f2d86f4a77e6b526290d3878e5e512f3fec2f4cb36a9cb36f798b"
     ],
-    "npm:devalue@5.9.0": [
+    "npm:devalue@5.9.4": [
       "e399db7e952e45cae84f1b53d72ba8dbad2daaa7ab8cd1f0ab72fea5ab73b225"
     ],
     "npm:entities@8.1.0": [
@@ -2919,7 +2919,7 @@
     "npm:sirv@3.0.2": [
       "bec905ef2dc162c6055f11cfd6eaa68f6b799a444ac680cce5ab418e62067494"
     ],
-    "npm:source-map-js@1.2.1": [
+    "npm:source-map-js@1.3.0": [
       "6cb0631f71c7749763fd3dd1d5bee52dd1070ec17f2edc1710079ad070bd2fbd"
     ],
     "npm:stackback@0.0.2": [
@@ -2943,7 +2943,7 @@
     "npm:tinyglobby@0.2.17": [
       "22c68811e174cbbfb3813d4135918df4f540959c14d872e601d9abe83d3cde8f"
     ],
-    "npm:tinyrainbow@3.1.1": [
+    "npm:tinyrainbow@3.2.1": [
       "cebc084d54e6dd99e53292ddb4bc1cdb63d9bfcd9ce438fe3aa6eb106d79e2ea"
     ],
     "npm:totalist@3.0.1": [
@@ -2955,13 +2955,13 @@
     "npm:uc.micro@3.0.0": [
       "483acb265f182907d1caf6cff9c16c96f31325ed23792832cc5d8b12d5f88c8a"
     ],
-    "npm:vite@6.4.3": [
+    "npm:vite@6.4.6": [
       "4ac5cbeaa01f1f0fa060608f3b55ac48e98b443a0824b10bb8e3c31cb9d8cf89"
     ],
     "npm:vitefu@1.1.3": [
       "ed0b4f44d335645e243ff856c66b5ca7b353ed58d10307e6d4dbfb35658a7814"
     ],
-    "npm:vitest@4.1.10": [
+    "npm:vitest@4.1.12": [
       "881d660c26831481b697e39724d4a35c9f86e07b67156d4aeb693a0b39910435"
     ],
     "npm:why-is-node-running@2.3.0": [
