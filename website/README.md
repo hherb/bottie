@@ -5,7 +5,7 @@ capabilities, trust model, and product roadmap without claiming unreleased deskt
 
 ## Local development
 
-Requires Node.js 22.13 or newer.
+Requires Node.js 22.19 or newer.
 
 ```bash
 npm ci
@@ -20,6 +20,9 @@ Open `http://localhost:3000`.
 npm run lint
 npm test
 ```
+
+`npm test` builds the site first and runs the built worker in the Workers runtime. `npm run start` serves that build
+with `wrangler dev`.
 
 The production build emits a Cloudflare Worker-compatible ESM entry point and static assets under `dist/`.
 

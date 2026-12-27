@@ -1,21 +1,19 @@
 import assert from "node:assert/strict";
-import { access } from "node:fs/promises";
-import test from "node:test";
+import test, { after, before } from "node:test";
+import { createTestHarness } from "wrangler";
 
 const projectRoot = new URL("../", import.meta.url);
 
-async function render(path = "/") {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
-  const { default: worker } = await import(workerUrl.href);
+// The built worker imports `cloudflare:workers`, which Node cannot load. Wrangler's harness runs it in workerd, the
+// runtime that Cloudflare deploys it to, with the configuration that the build writes for `wrangler deploy`.
+const server = createTestHarness({ workers: [{ configPath: new URL("dist/server/wrangler.json", projectRoot) }] });
+before(() => server.listen());
+after(() => server.close());
 
-  return worker.fetch(
-    new Request(`https://bottie.org${path}`, {
-      headers: { accept: "text/html", host: "bottie.org", "x-forwarded-proto": "https" },
-    }),
-    { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } },
-    { waitUntil() {}, passThroughOnException() {} },
-  );
+function render(path = "/") {
+  return server.fetch(`https://bottie.org${path}`, {
+    headers: { accept: "text/html", "x-forwarded-proto": "https" },
+  });
 }
 
 test("server-renders the complete Bottie landing page", async () => {
@@ -53,9 +51,7 @@ test("emits production social metadata and assets", async () => {
   assert.match(html, /name="twitter:card" content="summary_large_image"/);
   assert.match(html, /<link(?=[^>]*\brel="canonical")(?=[^>]*\bhref="https:\/\/bottie\.org\/")[^>]*>/);
 
-  await Promise.all([
-    access(new URL("public/og.png", projectRoot)),
-    access(new URL("public/favicon.png", projectRoot)),
-    access(new URL("public/bottie-logo.png", projectRoot)),
-  ]);
+  for (const asset of ["/og.png", "/favicon.png", "/bottie-logo.png"]) {
+    assert.equal((await render(asset)).status, 200, asset);
+  }
 });

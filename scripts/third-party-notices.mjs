@@ -220,7 +220,7 @@ async function main() {
   const path = join(REPOSITORY_ROOT, OUTPUT_PATH);
   if (process.argv.includes("--check")) {
     if (!existsSync(path) || readFileSync(path, "utf8") !== generated) {
-      throw new Error(`${OUTPUT_PATH} is stale; run node scripts/third-party-notices.mjs --write.`);
+      throw new Error(`${OUTPUT_PATH} is stale; run node scripts/third-party-notices.mjs.`);
     }
     console.log(`[bottie] ${OUTPUT_PATH} matches the reviewed package licence texts.`);
     return;
