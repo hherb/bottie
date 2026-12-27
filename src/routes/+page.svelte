@@ -1,47 +1,51 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
 
-  import CommandPalette from "$lib/CommandPalette.svelte";
-  import Composer from "$lib/Composer.svelte";
-  import ContextPanel from "$lib/ContextPanel.svelte";
-  import ConversationView from "$lib/ConversationView.svelte";
-  import FirstRunSetup from "$lib/FirstRunSetup.svelte";
-  import ProviderSettingsDialog from "$lib/ProviderSettingsDialog.svelte";
-  import ProviderToolbar from "$lib/ProviderToolbar.svelte";
-  import PythonApproval from "$lib/PythonApproval.svelte";
-  import Sidebar from "$lib/Sidebar.svelte";
-  import StorageRecovery from "$lib/StorageRecovery.svelte";
-  import StorageStartup from "$lib/StorageStartup.svelte";
-  import { composerAttachmentNote } from "$lib/chat";
-  import { createAppearanceController, type AppearanceController, type AppearancePreferences } from "$lib/appearance";
-  import { webSearchProviderName } from "$lib/presentation";
-  import { canBatchExportConversations } from "$lib/storage";
+  import CommandPalette from "#lib/CommandPalette.svelte";
+  import Composer from "#lib/Composer.svelte";
+  import ContextPanel from "#lib/ContextPanel.svelte";
+  import ConversationView from "#lib/ConversationView.svelte";
+  import FirstRunSetup from "#lib/FirstRunSetup.svelte";
+  import ProviderSettingsDialog from "#lib/ProviderSettingsDialog.svelte";
+  import ProviderToolbar from "#lib/ProviderToolbar.svelte";
+  import PythonApproval from "#lib/PythonApproval.svelte";
+  import Sidebar from "#lib/Sidebar.svelte";
+  import StorageRecovery from "#lib/StorageRecovery.svelte";
+  import StorageStartup from "#lib/StorageStartup.svelte";
+  import { composerAttachmentNote } from "#lib/chat.ts";
+  import {
+    createAppearanceController,
+    type AppearanceController,
+    type AppearancePreferences,
+  } from "#lib/appearance.ts";
+  import { webSearchProviderName } from "#lib/presentation.ts";
+  import { canBatchExportConversations } from "#lib/storage.ts";
   import {
     commandForKeyboardEvent,
     isCommandPaletteShortcut,
     type CommandId,
     type CommandPaletteItem,
-  } from "$lib/command-palette";
-  import "$lib/styles/shell.css";
-  import "$lib/styles/conversation-nav.css";
-  import "$lib/styles/conversation.css";
-  import "$lib/styles/conversation-status.css";
-  import "$lib/styles/message-attachments.css";
-  import "$lib/styles/tool-activity.css";
-  import "$lib/styles/markdown.css";
-  import "$lib/styles/composer.css";
-  import "$lib/styles/local-image.css";
-  import "$lib/styles/command-palette.css";
-  import "$lib/styles/context.css";
-  import "$lib/styles/first-run.css";
-  import "$lib/styles/settings.css";
-  import "$lib/styles/diagnostics.css";
-  import "$lib/styles/localmail-settings.css";
-  import "$lib/styles/kastellan-settings.css";
-  import "$lib/styles/kastellan-progress.css";
-  import "$lib/styles/recovery.css";
-  import "$lib/styles/appearance.css";
-  import "$lib/styles/python-approval.css";
+  } from "#lib/command-palette.ts";
+  import "#lib/styles/shell.css";
+  import "#lib/styles/conversation-nav.css";
+  import "#lib/styles/conversation.css";
+  import "#lib/styles/conversation-status.css";
+  import "#lib/styles/message-attachments.css";
+  import "#lib/styles/tool-activity.css";
+  import "#lib/styles/markdown.css";
+  import "#lib/styles/composer.css";
+  import "#lib/styles/local-image.css";
+  import "#lib/styles/command-palette.css";
+  import "#lib/styles/context.css";
+  import "#lib/styles/first-run.css";
+  import "#lib/styles/settings.css";
+  import "#lib/styles/diagnostics.css";
+  import "#lib/styles/localmail-settings.css";
+  import "#lib/styles/kastellan-settings.css";
+  import "#lib/styles/kastellan-progress.css";
+  import "#lib/styles/recovery.css";
+  import "#lib/styles/appearance.css";
+  import "#lib/styles/python-approval.css";
 
   import { PageState } from "./page-state.svelte";
   import { applyPerformancePreview } from "./performance-preview";

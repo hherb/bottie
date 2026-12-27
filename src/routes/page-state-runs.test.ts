@@ -9,19 +9,19 @@ const inference = vi.hoisted(() => ({
   validateQwenImageConfiguration: vi.fn(),
 }));
 
-vi.mock("$lib/inference", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$lib/inference")>()),
+vi.mock("#lib/inference.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/inference.ts")>()),
   ...inference,
 }));
-vi.mock("$lib/microphone", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$lib/microphone")>()),
+vi.mock("#lib/microphone.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/microphone.ts")>()),
   getMicrophoneStatus: vi.fn().mockRejectedValue(new Error("no microphone in tests")),
 }));
 
-import { modelKey } from "$lib/chat";
-import type { ImageGenerationEvent, ModelInfo, StreamEvent } from "$lib/inference";
-import type { LocalImageAcquisitionStatus } from "$lib/local-image";
-import type { GeneratedAsset } from "$lib/presentation";
+import { modelKey } from "#lib/chat.ts";
+import type { ImageGenerationEvent, ModelInfo, StreamEvent } from "#lib/inference.ts";
+import type { LocalImageAcquisitionStatus } from "#lib/local-image.ts";
+import type { GeneratedAsset } from "#lib/presentation.ts";
 import { PageState } from "./page-state.svelte";
 
 const LOCAL_MODEL: ModelInfo = {
@@ -486,7 +486,7 @@ describe("PageState run wiring", () => {
 const FAILED_IMAGE_REPLY_ID = 7;
 
 /** One visible failed cloud image reply that Retry may restart from its durable request. */
-function failedImageReply(): import("$lib/presentation").Message {
+function failedImageReply(): import("#lib/presentation.ts").Message {
   return {
     id: FAILED_IMAGE_REPLY_ID,
     storageId: "failed-image-reply",
@@ -497,7 +497,7 @@ function failedImageReply(): import("$lib/presentation").Message {
 }
 
 /** The pending assistant record a native image command returns once it accepts a run. */
-function imageResponse(): import("$lib/storage").StoredMessage {
+function imageResponse(): import("#lib/storage.ts").StoredMessage {
   return {
     id: "image-response",
     role: "assistant",

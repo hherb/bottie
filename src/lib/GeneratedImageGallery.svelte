@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { copyGeneratedAsset } from "$lib/generated-asset-actions";
+  import { copyGeneratedAsset } from "#lib/generated-asset-actions.ts";
   import {
     imageEditingLineageLabel,
     imageEditingSourcePresentation,
     type ImageEditingPresentation,
-  } from "$lib/image-generation";
-  import Icon from "$lib/Icon.svelte";
-  import type { GeneratedAsset } from "$lib/presentation";
+  } from "#lib/image-generation.ts";
+  import Icon from "#lib/Icon.svelte";
+  import type { GeneratedAsset } from "#lib/presentation.ts";
 
   type Props = {
     assets: GeneratedAsset[];

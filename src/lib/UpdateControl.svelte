@@ -7,7 +7,7 @@
     installUpdate,
     updateErrorFromUnknown,
     type UpdateCheckResult,
-  } from "$lib/updater";
+  } from "#lib/updater.ts";
 
   let status = $state<"idle" | "checking" | "available" | "installing" | "installed" | "noUpdate" | "error">("idle");
   let result = $state<UpdateCheckResult | null>(null);

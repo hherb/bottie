@@ -8,7 +8,7 @@ import {
   listenForPythonApproval,
   type PythonApprovalDecision,
   type PythonApprovalStatus,
-} from "$lib/python-approval";
+} from "#lib/python-approval.ts";
 
 type PythonApprovalGateway = {
   get: () => Promise<PythonApprovalStatus | null>;

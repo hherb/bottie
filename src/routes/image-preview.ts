@@ -1,6 +1,6 @@
 /** Development-only fixture for durable generated-image lineage presentation. */
 
-import type { Message } from "$lib/presentation";
+import type { Message } from "#lib/presentation.ts";
 
 import type { PageState } from "./page-state.svelte";
 

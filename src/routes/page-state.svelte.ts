@@ -2,19 +2,19 @@
 
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
-import { applyAttachmentProcessingUpdateToMessages } from "$lib/attachment";
-import { DEFAULT_APPEARANCE, type AppearancePreferences } from "$lib/appearance";
-import { buildTranscriptComposerDraft, canUseTranscriptAsText } from "$lib/microphone";
+import { applyAttachmentProcessingUpdateToMessages } from "#lib/attachment.ts";
+import { DEFAULT_APPEARANCE, type AppearancePreferences } from "#lib/appearance.ts";
+import { buildTranscriptComposerDraft, canUseTranscriptAsText } from "#lib/microphone.ts";
 import {
   draftImageDeliveryBlocker,
   requestMessageForResponse,
   recordedAudioUnavailableReason,
   toggleReasoningEffort,
-} from "$lib/chat";
-import { getProviderSettings, type ReasoningEffort, type Usage } from "$lib/inference";
-import { isKastellanPrompt } from "$lib/kastellan";
-import { INITIAL_MESSAGES, nextMessageId, type Message, type RuntimeInfo } from "$lib/presentation";
-import type { ConversationSearchResult, ProviderRunContext } from "$lib/storage";
+} from "#lib/chat.ts";
+import { getProviderSettings, type ReasoningEffort, type Usage } from "#lib/inference.ts";
+import { isKastellanPrompt } from "#lib/kastellan.ts";
+import { INITIAL_MESSAGES, nextMessageId, type Message, type RuntimeInfo } from "#lib/presentation.ts";
+import type { ConversationSearchResult, ProviderRunContext } from "#lib/storage.ts";
 import { ConversationState } from "./conversation-state.svelte";
 import { AttachmentState } from "./attachment-state.svelte";
 import { RecoveryState } from "./recovery-state.svelte";

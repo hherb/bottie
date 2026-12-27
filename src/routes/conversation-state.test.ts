@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { StoredConversation } from "$lib/storage";
+import type { StoredConversation } from "#lib/storage.ts";
 
 import { ConversationState } from "./conversation-state.svelte";
 
@@ -16,8 +16,8 @@ const storage = vi.hoisted(() => ({
   restoreLatestAutomaticBackup: vi.fn(),
 }));
 
-vi.mock("$lib/storage", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$lib/storage")>()),
+vi.mock("#lib/storage.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/storage.ts")>()),
   ...storage,
 }));
 

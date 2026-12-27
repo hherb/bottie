@@ -13,7 +13,7 @@ import {
   stopSpeech,
   type SpeechStatus,
   type SpeechVoice,
-} from "$lib/speech";
+} from "#lib/speech.ts";
 
 const STATUS_POLL_INTERVAL_MS = 180;
 

@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { isTauri } from "@tauri-apps/api/core";
 
-  import Icon from "$lib/Icon.svelte";
+  import Icon from "#lib/Icon.svelte";
   import {
     getSemanticIndexProgress,
     memoryIndexCopy,
@@ -10,7 +10,7 @@
     memoryIndexPercent,
     reindexSemanticMemory,
     type SemanticIndexProgress,
-  } from "$lib/memory-index";
+  } from "#lib/memory-index.ts";
 
   type Props = {
     disabled: boolean;

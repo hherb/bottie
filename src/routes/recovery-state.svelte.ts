@@ -2,7 +2,7 @@
 
 import { isTauri } from "@tauri-apps/api/core";
 
-import { getStorageRecoveryStatus, storageErrorFromUnknown, type StorageRecoveryStatus } from "$lib/storage";
+import { getStorageRecoveryStatus, storageErrorFromUnknown, type StorageRecoveryStatus } from "#lib/storage.ts";
 
 import type { ConversationState } from "./conversation-state.svelte";
 

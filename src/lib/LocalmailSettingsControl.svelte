@@ -1,8 +1,8 @@
 <script lang="ts">
   import { isTauri } from "@tauri-apps/api/core";
 
-  import Icon from "$lib/Icon.svelte";
-  import { providerErrorFromUnknown } from "$lib/inference";
+  import Icon from "#lib/Icon.svelte";
+  import { providerErrorFromUnknown } from "#lib/inference.ts";
   import {
     getLocalmailConnectionStatus,
     localmailConnectionTestMessage,
@@ -11,7 +11,7 @@
     updateLocalmailConnection,
     type LocalmailConnectionStatus,
     type LocalmailProbeResult,
-  } from "$lib/localmail";
+  } from "#lib/localmail.ts";
 
   type Props = { disabled: boolean };
 

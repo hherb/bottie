@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-import { formatNativeLatency } from "$lib/latency";
+import { formatNativeLatency } from "#lib/latency.ts";
 
 /** Path-free capture phase returned by Bottie's native microphone worker. */
 export type MicrophonePhase = "idle" | "starting" | "recording" | "captured" | "error";

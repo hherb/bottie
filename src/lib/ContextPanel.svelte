@@ -1,12 +1,12 @@
 <script lang="ts">
-  import Icon from "$lib/Icon.svelte";
-  import AttachmentVisual from "$lib/AttachmentVisual.svelte";
-  import type { ModelInfo } from "$lib/inference";
-  import { attachmentFailure, attachmentStatusLabel } from "$lib/attachment";
-  import { attachmentDeliveryLabel } from "$lib/chat";
-  import type { MemoryCitation } from "$lib/memory-provenance";
-  import type { Attachment, MessageAttachment, ProviderStatus } from "$lib/presentation";
-  import type { WebSource } from "$lib/web-provenance";
+  import Icon from "#lib/Icon.svelte";
+  import AttachmentVisual from "#lib/AttachmentVisual.svelte";
+  import type { ModelInfo } from "#lib/inference.ts";
+  import { attachmentFailure, attachmentStatusLabel } from "#lib/attachment.ts";
+  import { attachmentDeliveryLabel } from "#lib/chat.ts";
+  import type { MemoryCitation } from "#lib/memory-provenance.ts";
+  import type { Attachment, MessageAttachment, ProviderStatus } from "#lib/presentation.ts";
+  import type { WebSource } from "#lib/web-provenance.ts";
 
   type Props = {
     open: boolean;

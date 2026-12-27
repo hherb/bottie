@@ -1,6 +1,6 @@
 /** Conversation export, data backup and restore, with the feedback each shows in Settings. */
 
-import type { Message } from "$lib/presentation";
+import type { Message } from "#lib/presentation.ts";
 import {
   backupConversationStore,
   conversationExportFeedback,
@@ -17,7 +17,7 @@ import {
   storageErrorFromUnknown,
   type ConversationExportFormat,
   type StorageError,
-} from "$lib/storage";
+} from "#lib/storage.ts";
 import type { ConversationState } from "./conversation-state.svelte";
 
 /** The parts of conversation state an export or restore reads and resets; `isManaging` serializes them. */

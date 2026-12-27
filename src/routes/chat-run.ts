@@ -1,9 +1,9 @@
 /** Starts one chat run for an already-saved request and applies its stream events to the page. */
 
-import { chatTurnsForMessages, completionMeta } from "$lib/chat";
-import { providerErrorFromUnknown, startChat, type StreamEvent } from "$lib/inference";
-import { nextMessageId } from "$lib/presentation";
-import type { ProviderRunContext } from "$lib/storage";
+import { chatTurnsForMessages, completionMeta } from "#lib/chat.ts";
+import { providerErrorFromUnknown, startChat, type StreamEvent } from "#lib/inference.ts";
+import { nextMessageId } from "#lib/presentation.ts";
+import type { ProviderRunContext } from "#lib/storage.ts";
 import { sendNativeCancel, STARTING_STAGE, STREAMING_STAGE } from "./generation-run.svelte";
 import type { PageState } from "./page-state.svelte";
 

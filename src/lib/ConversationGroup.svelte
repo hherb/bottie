@@ -1,10 +1,10 @@
 <script lang="ts">
   import { tick } from "svelte";
 
-  import Icon from "$lib/Icon.svelte";
-  import { FORGET_CONVERSATION_CONFIRMATION, forgetConversationActionLabel } from "$lib/conversation-forget";
-  import { conversationMemoryActionLabel } from "$lib/conversation-memory";
-  import type { ConversationSummary } from "$lib/storage";
+  import Icon from "#lib/Icon.svelte";
+  import { FORGET_CONVERSATION_CONFIRMATION, forgetConversationActionLabel } from "#lib/conversation-forget.ts";
+  import { conversationMemoryActionLabel } from "#lib/conversation-memory.ts";
+  import type { ConversationSummary } from "#lib/storage.ts";
 
   type Props = {
     label: string;

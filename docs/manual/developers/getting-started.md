@@ -4,10 +4,10 @@
 
 ## Prerequisites
 
-Install a current Node.js/npm, current Rust via `rustup` (including Cargo and rustfmt), Git, and the operating-system
-packages listed by Tauri 2. A real chat additionally needs oMLX, Ollama, or an explicitly configured OpenAI- or
-Anthropic-compatible endpoint. Linux native builds need the WebKit/audio development libraries used by Tauri and the
-native dependencies; packaged speech uses Speech Dispatcher.
+Install Node.js 22.17 or newer with npm (SvelteKit 3 needs it), current Rust via `rustup` (including Cargo and rustfmt),
+Git, and the operating-system packages listed by Tauri 2. A real chat additionally needs oMLX, Ollama, or an explicitly
+configured OpenAI- or Anthropic-compatible endpoint. Linux native builds need the WebKit/audio development libraries
+used by Tauri and the native dependencies; packaged speech uses Speech Dispatcher.
 
 ```sh
 node --version

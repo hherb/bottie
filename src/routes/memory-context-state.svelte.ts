@@ -1,7 +1,7 @@
 /** Reactive frontend-only visibility state for path-free memory provenance. */
 
-import { memoryCitationsForMessages, type MemoryCitation } from "$lib/memory-provenance";
-import type { Message } from "$lib/presentation";
+import { memoryCitationsForMessages, type MemoryCitation } from "#lib/memory-provenance.ts";
+import type { Message } from "#lib/presentation.ts";
 
 /** Owns explicit memory-tool enablement and session-local citation dismissals. */
 export class MemoryContextState {

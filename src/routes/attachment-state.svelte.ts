@@ -3,17 +3,17 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-import { ATTACHMENT_PROCESSING_EVENT, applyAttachmentProcessingUpdate } from "$lib/attachment";
-import { draftImageDeliveryBlocker, formatBytes } from "$lib/chat";
-import type { ModelInfo } from "$lib/inference";
-import type { Attachment } from "$lib/presentation";
+import { ATTACHMENT_PROCESSING_EVENT, applyAttachmentProcessingUpdate } from "#lib/attachment.ts";
+import { draftImageDeliveryBlocker, formatBytes } from "#lib/chat.ts";
+import type { ModelInfo } from "#lib/inference.ts";
+import type { Attachment } from "#lib/presentation.ts";
 import {
   ingestAttachments,
   mergeIngestedAttachments,
   storageErrorFromUnknown,
   type AttachmentIngestOutcome,
   type StoredAttachment,
-} from "$lib/storage";
+} from "#lib/storage.ts";
 
 const PREVIEW_ATTACHMENTS: Attachment[] = [
   {

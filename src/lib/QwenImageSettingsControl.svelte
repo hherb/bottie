@@ -1,13 +1,13 @@
 <script lang="ts">
   import { isTauri } from "@tauri-apps/api/core";
 
-  import Icon from "$lib/Icon.svelte";
+  import Icon from "#lib/Icon.svelte";
   import {
     providerErrorFromUnknown,
     validateQwenImageConfiguration,
     type ImageGenerationSetupStatus,
     type ProviderCredentialStatus,
-  } from "$lib/inference";
+  } from "#lib/inference.ts";
 
   type ValidationState = {
     status: "idle" | "testing" | "success" | "error";

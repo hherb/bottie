@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Accessible composer-mode tabs with controlled selection and standard keyboard navigation. */
-  import Icon from "$lib/Icon.svelte";
+  import Icon from "#lib/Icon.svelte";
   type Props = { imageMode: boolean; disabled: boolean; onselect: (image: boolean) => void };
   let { imageMode, disabled, onselect }: Props = $props();
   let chatTab: HTMLButtonElement;

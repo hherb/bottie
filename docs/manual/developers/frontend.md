@@ -16,6 +16,9 @@ hidden object/array mutation.
 `.svelte` files combine typed script and markup. `.svelte.ts` files can contain reactive controllers. Follow a nearby
 Bottie feature rather than older Svelte tutorials.
 
+- Import shared code as `#lib/<file>` with its extension, for example `#lib/chat.ts` or `#lib/Icon.svelte`. The
+  alias is the `imports` entry of `package.json`; SvelteKit 3 no longer provides `$lib`, and its options live in
+  `vite.config.js`, not in a `svelte.config.js`.
 - Keep calculations in plain TypeScript and props/callbacks small and typed.
 - Derive display state instead of maintaining duplicate flags.
 - Use `onMount` only for lifecycle setup and return cleanup for listeners/controllers.

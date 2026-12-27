@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_COMPOSER_DRAFT_BYTES, type MicrophoneStatus } from "$lib/microphone";
+import { MAX_COMPOSER_DRAFT_BYTES, type MicrophoneStatus } from "#lib/microphone.ts";
 import {
   INITIAL_VOICE_CONVERSATION_STATUS,
   voiceCaptureActivityFeedback,

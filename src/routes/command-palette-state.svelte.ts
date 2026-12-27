@@ -5,7 +5,7 @@ import {
   commandPaletteShortcutLabel,
   type CommandPaletteItem,
   type CommandPaletteOptions,
-} from "$lib/command-palette";
+} from "#lib/command-palette.ts";
 
 type CommandShellOptions = Omit<CommandPaletteOptions, "platform">;
 

@@ -14,7 +14,7 @@ import {
   stopMicrophoneCapture,
   type MicrophoneInputDeviceList,
   type MicrophoneStatus,
-} from "$lib/microphone";
+} from "#lib/microphone.ts";
 
 const STATUS_POLL_INTERVAL_MS = 150;
 

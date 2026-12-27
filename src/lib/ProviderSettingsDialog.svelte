@@ -2,18 +2,18 @@
   import { isTauri } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
 
-  import AppearancePreferences from "$lib/AppearancePreferences.svelte";
-  import Icon from "$lib/Icon.svelte";
-  import MemoryIndexControl from "$lib/MemoryIndexControl.svelte";
-  import QwenImageSettingsControl from "$lib/QwenImageSettingsControl.svelte";
-  import UpdateControl from "$lib/UpdateControl.svelte";
-  import LocalmailSettingsControl from "$lib/LocalmailSettingsControl.svelte";
-  import KastellanSettingsControl from "$lib/KastellanSettingsControl.svelte";
-  import LocalSpeechSettings from "$lib/LocalSpeechSettings.svelte";
-  import GenerationSettingsControl from "$lib/GenerationSettingsControl.svelte";
-  import ConversationRetentionControl from "$lib/ConversationRetentionControl.svelte";
-  import WebNetworkPolicyControl from "$lib/WebNetworkPolicyControl.svelte";
-  import { DEFAULT_PROVIDER_SETTINGS, diagnosticTime } from "$lib/presentation";
+  import AppearancePreferences from "#lib/AppearancePreferences.svelte";
+  import Icon from "#lib/Icon.svelte";
+  import MemoryIndexControl from "#lib/MemoryIndexControl.svelte";
+  import QwenImageSettingsControl from "#lib/QwenImageSettingsControl.svelte";
+  import UpdateControl from "#lib/UpdateControl.svelte";
+  import LocalmailSettingsControl from "#lib/LocalmailSettingsControl.svelte";
+  import KastellanSettingsControl from "#lib/KastellanSettingsControl.svelte";
+  import LocalSpeechSettings from "#lib/LocalSpeechSettings.svelte";
+  import GenerationSettingsControl from "#lib/GenerationSettingsControl.svelte";
+  import ConversationRetentionControl from "#lib/ConversationRetentionControl.svelte";
+  import WebNetworkPolicyControl from "#lib/WebNetworkPolicyControl.svelte";
+  import { DEFAULT_PROVIDER_SETTINGS, diagnosticTime } from "#lib/presentation.ts";
   import {
     exportDiagnostics,
     getDiagnostics,
@@ -29,12 +29,12 @@
     type ProviderId,
     type ProviderSettings,
     type WebSearchProviderId,
-  } from "$lib/inference";
-  import { cloneWebNetworkPolicy } from "$lib/web-policy";
-  import { focusFirstModalControl, trapModalFocus } from "$lib/modal-focus";
-  import type { AppearancePreferences as AppearancePreferenceValues } from "$lib/appearance";
-  import type { SpeechSettingsState } from "$lib/speech";
-  import { CONNECTION_POLICY, PROVIDER_SETTINGS, SEARCH_PROVIDER_SETTINGS } from "$lib/provider-settings-options";
+  } from "#lib/inference.ts";
+  import { cloneWebNetworkPolicy } from "#lib/web-policy.ts";
+  import { focusFirstModalControl, trapModalFocus } from "#lib/modal-focus.ts";
+  import type { AppearancePreferences as AppearancePreferenceValues } from "#lib/appearance.ts";
+  import type { SpeechSettingsState } from "#lib/speech.ts";
+  import { CONNECTION_POLICY, PROVIDER_SETTINGS, SEARCH_PROVIDER_SETTINGS } from "#lib/provider-settings-options.ts";
 
   type ConnectionTestState = {
     status: "idle" | "testing" | "success" | "error";

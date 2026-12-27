@@ -1,6 +1,6 @@
 <script lang="ts">
-  import Icon from "$lib/Icon.svelte";
-  import type { Attachment } from "$lib/presentation";
+  import Icon from "#lib/Icon.svelte";
+  import type { Attachment } from "#lib/presentation.ts";
 
   type Props = {
     attachment: Attachment;

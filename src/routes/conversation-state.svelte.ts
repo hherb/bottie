@@ -1,10 +1,10 @@
 /** Reactive durable-conversation state kept separate from provider orchestration. */
 
-import { conversationTitle, nextResponseRating } from "$lib/chat";
-import type { Message } from "$lib/presentation";
-import { applyAttachmentProcessingUpdate } from "$lib/attachment";
-import { setConversationMemoryExcluded } from "$lib/conversation-memory";
-import { forgetConversation } from "$lib/conversation-forget";
+import { conversationTitle, nextResponseRating } from "#lib/chat.ts";
+import type { Message } from "#lib/presentation.ts";
+import { applyAttachmentProcessingUpdate } from "#lib/attachment.ts";
+import { setConversationMemoryExcluded } from "#lib/conversation-memory.ts";
+import { forgetConversation } from "#lib/conversation-forget.ts";
 import {
   addConversationAttachments,
   appendConversationMessage,
@@ -37,7 +37,7 @@ import {
   type StoredConversation,
   type StoredAttachment,
   type GeneratedAssetActionOutcome,
-} from "$lib/storage";
+} from "#lib/storage.ts";
 
 import { storedMessageToPresentation } from "./conversation-presentation";
 import { BackupState } from "./backup-state.svelte";
@@ -54,7 +54,7 @@ export class ConversationState {
   activeConversationId = $state<string | null>(null);
   branches = $state<ConversationBranch[]>([]);
   currentBranchId = $state<string | null>(null);
-  conversationAttachments = $state<import("$lib/presentation").Attachment[]>([]);
+  conversationAttachments = $state<import("#lib/presentation.ts").Attachment[]>([]);
   storageError = $state<StorageError | null>(null);
   isManaging = $state(false);
   searchQuery = $state("");

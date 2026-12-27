@@ -11,7 +11,7 @@ import {
   startLocalImageAcquisition,
   type LocalImageAcquisitionError,
   type LocalImageAcquisitionStatus,
-} from "$lib/local-image";
+} from "#lib/local-image.ts";
 
 type LocalImageAcquisitionDependencies = {
   isNative: () => boolean;

@@ -5,7 +5,7 @@ import {
   localImageWorkerImportApproval,
   type LocalImageAvailabilityMetadata,
   type LocalImageWorkerImportOutcome,
-} from "$lib/local-image";
+} from "#lib/local-image.ts";
 
 type LocalImageWorkerImportDependencies = {
   importWorker: (approval: ReturnType<typeof localImageWorkerImportApproval>) => Promise<LocalImageWorkerImportOutcome>;

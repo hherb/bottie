@@ -1,12 +1,12 @@
 <script lang="ts">
-  import Icon from "$lib/Icon.svelte";
-  import ConversationGroup from "$lib/ConversationGroup.svelte";
+  import Icon from "#lib/Icon.svelte";
+  import ConversationGroup from "#lib/ConversationGroup.svelte";
   import {
     activeConversationDateGroups,
     conversationsForLifecycle,
     type ConversationSearchResult,
     type ConversationSummary,
-  } from "$lib/storage";
+  } from "#lib/storage.ts";
 
   type Props = {
     mobileOpen: boolean;

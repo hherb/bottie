@@ -1,8 +1,8 @@
 <script lang="ts">
   import { isTauri } from "@tauri-apps/api/core";
 
-  import Icon from "$lib/Icon.svelte";
-  import { providerErrorFromUnknown } from "$lib/inference";
+  import Icon from "#lib/Icon.svelte";
+  import { providerErrorFromUnknown } from "#lib/inference.ts";
   import {
     KASTELLAN_DEFAULT_HOST,
     KASTELLAN_PREFIX,
@@ -10,8 +10,8 @@
     testKastellanConnection,
     updateKastellanSettings,
     type KastellanSettings,
-  } from "$lib/kastellan";
-  import { kastellanDraftChanged, kastellanRouteLabel } from "$lib/kastellan-settings";
+  } from "#lib/kastellan.ts";
+  import { kastellanDraftChanged, kastellanRouteLabel } from "#lib/kastellan-settings.ts";
 
   type Props = { disabled: boolean };
 

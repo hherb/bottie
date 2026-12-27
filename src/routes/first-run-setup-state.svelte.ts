@@ -2,7 +2,7 @@
 
 import { isTauri } from "@tauri-apps/api/core";
 
-import { completeFirstRunSetup, providerErrorFromUnknown, type ProviderSettings } from "$lib/inference";
+import { completeFirstRunSetup, providerErrorFromUnknown, type ProviderSettings } from "#lib/inference.ts";
 
 /** Owns setup visibility, persistence progress, and path-redacted failure feedback. */
 export class FirstRunSetupState {

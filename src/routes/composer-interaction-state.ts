@@ -2,7 +2,7 @@
 
 import { tick } from "svelte";
 
-import { MAX_COMPOSER_HEIGHT_PX } from "$lib/presentation";
+import { MAX_COMPOSER_HEIGHT_PX } from "#lib/presentation.ts";
 
 const NEXT_EVENT_LOOP_TICK_MS = 0;
 

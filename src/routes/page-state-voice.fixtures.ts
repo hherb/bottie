@@ -2,9 +2,9 @@
 
 import { vi } from "vitest";
 
-import type { ModelInfo } from "$lib/inference";
-import type { MicrophoneStatus } from "$lib/microphone";
-import { INITIAL_VOICE_CONVERSATION_STATUS, type VoiceConversationStatus } from "$lib/voice-conversation";
+import type { ModelInfo } from "#lib/inference.ts";
+import type { MicrophoneStatus } from "#lib/microphone.ts";
+import { INITIAL_VOICE_CONVERSATION_STATUS, type VoiceConversationStatus } from "#lib/voice-conversation.ts";
 import type { PageState } from "./page-state.svelte";
 
 export const LOCAL_MODEL: ModelInfo = {

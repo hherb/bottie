@@ -1,6 +1,7 @@
 # Bottie dependency and licence review
 
-Reviewed: 2026-08-24 (figures refreshed and `argparse 3.0.5` reviewed 2026-12-26)
+Reviewed: 2026-08-24 (figures refreshed 2026-12-28; `argparse 3.0.5` reviewed 2026-12-26; `lightningcss 1.33.0` awaits
+review)
 
 This is a technical inventory, not legal advice. It records the exact locked package metadata and non-package runtime
 assets selected by the current Bottie source tree so release work has an explicit, reproducible starting point.
@@ -33,9 +34,9 @@ The Rust report is the union of the four reviewed graphs of the app and the Pyth
 45 direct packages, 622 entries in a normal runtime graph, and 41 build-only entries. The macOS arm64 graph contains 514
 crates, macOS x64 515, Windows x64 514, and Linux x64 578. The two `Cargo.lock` files contain 706 (app) and 188 (Python
 runner) package records as a conservative superset for architectures outside those four release targets. The npm lock
-contains 157 exact package paths: 14 direct packages, eight production-install entries, and 149 development-install
+contains 129 exact package paths: 14 direct packages, eight production-install entries, and 121 development-install
 entries. npm's `dev` marker describes installation scope, not whether a bundler copies code into the final frontend, so
-all 157 remain in the conservative notice review.
+all 129 remain in the conservative notice review.
 
 The separately deployed `website/` project has its own manifest, lockfile, build, and Node test command. It is not
 linked or bundled into the Tauri desktop application and is outside this inventory. The root Vitest command now
@@ -51,14 +52,14 @@ excludes `website/` and the unrelated repository-root `assets/` workspace so eac
   before release.
 - **Unknown** means the locked metadata contains no declared licence. Unknown entries fail the release gate.
 
-Across 663 Rust packages, 157 npm paths, and eight reviewed non-package asset groups, the result is:
+Across 663 Rust packages, 129 npm paths, and eight reviewed non-package asset groups, the result is:
 
-| Classification  | Entries | Result                                                                  |
-| --------------- | ------: | ----------------------------------------------------------------------- |
-| Compatible      |      16 | No further technical gap identified by this inventory                   |
-| Notice-required |     812 | Represented in the generated release notice/licence bundle              |
-| Review-required |       0 | Every exact declaration and non-package runtime asset has a disposition |
-| Unknown         |       0 | No missing declaration in any reviewed resolved graph or npm lock path  |
+| Classification  | Entries | Result                                                                 |
+| --------------- | ------: | ---------------------------------------------------------------------- |
+| Compatible      |      16 | No further technical gap identified by this inventory                  |
+| Notice-required |     772 | Represented in the generated release notice/licence bundle             |
+| Review-required |      12 | `lightningcss 1.33.0` and its platform packages; see below             |
+| Unknown         |       0 | No missing declaration in any reviewed resolved graph or npm lock path |
 
 No package in the reviewed graphs is available only under GPL, AGPL, LGPL, or SSPL. `speech-dispatcher 0.16.0` and
 `speech-dispatcher-sys 0.7.0` offer LGPL-2.1 as one of three choices, next to MIT and Apache-2.0. The five MPL-2.0
@@ -72,7 +73,13 @@ licence file is the Python Software Foundation part of the text reviewed before,
 licences. Only `markdown-it`'s command-line tool imports it, so Bottie's frontend does not contain it. Its text is in
 `THIRD-PARTY-NOTICES.txt` like that of every other notice-required package.
 
-`third-party/package-licence-texts.json` retains 807 exact locked package identities and 487 deduplicated text bodies.
+`lightningcss 1.33.0` and its eleven platform packages (MPL-2.0) are review-required and have no review yet (#344). They
+arrived on 2026-12-28 with Vite 8, which SvelteKit 3 needs and which depends on `lightningcss` to process CSS during a
+build. All twelve are development-install entries. Until a review is recorded in `REVIEWED_NOTICE_PACKAGES` of
+`scripts/dependency-inventory.mjs`, their text is not in `THIRD-PARTY-NOTICES.txt` and the release-candidate gate fails
+on them.
+
+`third-party/package-licence-texts.json` retains 767 exact locked package identities and 483 deduplicated text bodies.
 The generator prefers each published package's own top-level licence, copying, copyright, and notice files. When a
 workspace or platform-binary package intentionally omits the shared file, it records the authoritative package source
 and uses the matching canonical text from immutable SPDX License List 3.28.0. ONNX Runtime's exact versioned licence

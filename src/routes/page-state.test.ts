@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { modelKey } from "$lib/chat";
-import type { ModelInfo } from "$lib/inference";
-import { MAX_COMPOSER_DRAFT_BYTES } from "$lib/microphone";
+import { modelKey } from "#lib/chat.ts";
+import type { ModelInfo } from "#lib/inference.ts";
+import { MAX_COMPOSER_DRAFT_BYTES } from "#lib/microphone.ts";
 
 import { PageState } from "./page-state.svelte";
 
@@ -12,8 +12,8 @@ const imageInference = vi.hoisted(() => ({
   validateQwenImageConfiguration: vi.fn(),
 }));
 
-vi.mock("$lib/inference", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$lib/inference")>()),
+vi.mock("#lib/inference.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/inference.ts")>()),
   ...imageInference,
 }));
 
@@ -336,7 +336,7 @@ describe("PageState image execution", () => {
 });
 
 /** Builds one ready normalized image attachment without exposing native bytes or paths. */
-function readyImage(id: string): import("$lib/presentation").Attachment {
+function readyImage(id: string): import("#lib/presentation.ts").Attachment {
   return {
     id,
     name: `${id}.png`,
@@ -357,7 +357,7 @@ function readyImage(id: string): import("$lib/presentation").Attachment {
 }
 
 /** Builds one pending assistant record returned by accepted native image commands. */
-function pendingAssistantMessage(id: string): import("$lib/storage").StoredMessage {
+function pendingAssistantMessage(id: string): import("#lib/storage.ts").StoredMessage {
   return {
     id,
     role: "assistant",
@@ -375,7 +375,7 @@ function pendingAssistantMessage(id: string): import("$lib/storage").StoredMessa
 }
 
 /** Builds one visible completed generated image eligible for exact ancestry revalidation. */
-function completedGeneratedMessage(assetId: string): import("$lib/presentation").Message {
+function completedGeneratedMessage(assetId: string): import("#lib/presentation.ts").Message {
   return {
     id: 1,
     storageId: "prior-assistant",

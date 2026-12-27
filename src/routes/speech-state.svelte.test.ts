@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true, invoke: vi.fn() }));
-vi.mock("$lib/speech", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$lib/speech")>()),
+vi.mock("#lib/speech.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/speech.ts")>()),
   listSpeechVoices: vi.fn(),
   getSpeechStatus: vi.fn(),
   speakText: vi.fn(),
@@ -16,7 +16,7 @@ import {
   stopSpeech,
   type SpeechStatus,
   type SpeechVoice,
-} from "$lib/speech";
+} from "#lib/speech.ts";
 import { SpeechState } from "./speech-state.svelte";
 
 describe("native saved speech selection", () => {

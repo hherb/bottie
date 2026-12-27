@@ -2,14 +2,14 @@
   import { onMount } from "svelte";
   import { isTauri } from "@tauri-apps/api/core";
 
-  import Icon from "$lib/Icon.svelte";
+  import Icon from "#lib/Icon.svelte";
   import {
     CONVERSATION_RETENTION_OPTIONS,
     conversationRetentionDisclosure,
     getConversationRetentionPolicy,
     setConversationRetentionPeriod,
     type ConversationRetentionPeriod,
-  } from "$lib/conversation-retention";
+  } from "#lib/conversation-retention.ts";
 
   type Props = {
     disabled: boolean;
