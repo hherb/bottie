@@ -10,12 +10,16 @@ use super::{
 };
 use crate::inference::{
     ProviderError, Usage,
-    limits::{MAX_STREAMED_ARGUMENT_BYTES, ensure_round_text_within_limit},
+    limits::{
+        MAX_STREAMED_ARGUMENT_BYTES, MAX_STREAMED_TOOL_CALLS, ensure_round_text_within_limit,
+    },
 };
 
 const MAX_PROVIDER_CALL_ID_CHARACTERS: usize = 512;
 const MAX_TOOL_NAME_CHARACTERS: usize = 128;
-const MAX_STREAMED_TOOL_CALLS: usize = 64;
+/// Most content blocks one streamed response may carry. A reply has a few, and one with the
+/// most tool calls and a thought before each has about 130.
+const MAX_STREAMED_CONTENT_BLOCKS: usize = 1_024;
 
 /// Reconstructs ordered Messages content blocks and tool arguments across streamed fragments.
 #[derive(Default)]
@@ -88,7 +92,15 @@ impl AnthropicResponseAccumulator {
                 "stream ended with incomplete content blocks",
             ));
         }
-        let assistant_blocks = self.complete.into_values().collect::<Vec<_>>();
+        // A text block without text is left out: the Messages API refuses a request that
+        // sends one back.
+        let assistant_blocks = self
+            .complete
+            .into_values()
+            .filter(|block| {
+                !matches!(block, AnthropicAssistantBlock::Text { text } if text.trim().is_empty())
+            })
+            .collect::<Vec<_>>();
         let tool_calls = assistant_blocks
             .iter()
             .filter_map(|block| match block {
@@ -128,6 +140,21 @@ impl AnthropicResponseAccumulator {
         if self.active.contains_key(&index) || self.complete.contains_key(&index) {
             return Err(malformed_tool_call("duplicate content block index"));
         }
+        if self.active.len() + self.complete.len() >= MAX_STREAMED_CONTENT_BLOCKS {
+            return Err(malformed_tool_call("too many streamed content blocks"));
+        }
+        // What a block starts with counts toward the round's text like its deltas.
+        let text_bytes = match &block {
+            StartBlock::Text { text } => text.len(),
+            StartBlock::Thinking {
+                thinking,
+                signature,
+            } => thinking.len() + signature.len(),
+            StartBlock::RedactedThinking { data } => data.len(),
+            StartBlock::ToolUse { .. } | StartBlock::Unknown => 0,
+        };
+        self.streamed_text_bytes = self.streamed_text_bytes.saturating_add(text_bytes);
+        ensure_round_text_within_limit(self.streamed_text_bytes)?;
         let block = match block {
             StartBlock::Text { text } => PartialBlock::Text(text),
             StartBlock::Thinking {
@@ -150,6 +177,15 @@ impl AnthropicResponseAccumulator {
                 validate_identity(&name, MAX_TOOL_NAME_CHARACTERS, "invalid tool name")?;
                 if !input.is_object() {
                     return Err(malformed_tool_call("initial tool input was not an object"));
+                }
+                // The API starts a call with `{}`; arguments sent here have the same limit
+                // as arguments sent in fragments.
+                if serde_json::to_vec(&input)
+                    .is_ok_and(|written| written.len() > MAX_STREAMED_ARGUMENT_BYTES)
+                {
+                    return Err(malformed_tool_call(
+                        "initial tool arguments exceeded their limit",
+                    ));
                 }
                 PartialBlock::ToolUse {
                     call_id: id,

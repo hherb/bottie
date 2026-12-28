@@ -472,3 +472,29 @@ fn long_provider_error_messages_are_truncated_in_http_and_stream_errors() {
         assert!(error.message.ends_with('…'));
     }
 }
+
+#[test]
+fn rejects_more_tool_calls_and_longer_arguments_than_the_other_adapters_accept() {
+    use crate::inference::limits::{MAX_STREAMED_ARGUMENT_BYTES, MAX_STREAMED_TOOL_CALLS};
+
+    let call = |query: String| {
+        let function = serde_json::json!({"name": "search_memory", "arguments": {"query": query}});
+        serde_json::json!({"message": {"tool_calls": [{"function": function}]}}).to_string()
+    };
+    let mut round = OllamaToolRound {
+        thinking: String::new(),
+        content: String::new(),
+        tool_calls: Vec::new(),
+        usage: None,
+    };
+    let sink = RecordingSink::default();
+    // A stream that never sends `done` could otherwise add calls without end.
+    for _ in 0..MAX_STREAMED_TOOL_CALLS {
+        process_stream_line(&call("release".into()), &sink, &mut round, false).unwrap();
+    }
+    let error = process_stream_line(&call("release".into()), &sink, &mut round, false).unwrap_err();
+    assert_eq!(error.code, ProviderErrorCode::MalformedResponse);
+
+    let error = decode_stream_line(&call("x".repeat(MAX_STREAMED_ARGUMENT_BYTES))).unwrap_err();
+    assert_eq!(error.code, ProviderErrorCode::MalformedResponse);
+}

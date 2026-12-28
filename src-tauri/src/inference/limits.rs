@@ -6,6 +6,8 @@ use super::ProviderError;
 
 /// Largest streamed tool-call argument text accepted for one call.
 pub(crate) const MAX_STREAMED_ARGUMENT_BYTES: usize = 64 * 1_024;
+/// Most native tool calls one streamed response may carry.
+pub(crate) const MAX_STREAMED_TOOL_CALLS: usize = 64;
 
 /// Largest SSE frame or NDJSON line buffered while still waiting for its terminating boundary.
 pub(crate) const MAX_STREAM_FRAME_BYTES: usize = 1_024 * 1_024;

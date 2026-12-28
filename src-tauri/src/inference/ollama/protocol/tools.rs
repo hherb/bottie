@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::inference::limits::MAX_STREAMED_ARGUMENT_BYTES;
 use crate::tool_contract::ToolDefinition;
 
 const FUNCTION_TOOL_TYPE: &str = "function";
@@ -63,12 +64,18 @@ impl OllamaToolCall {
         &self.function.arguments
     }
 
-    /// Confirms the provider emitted Ollama's function-call kind, a bounded name, and object arguments.
+    /// Confirms the provider emitted Ollama's function-call kind, a bounded name, and object
+    /// arguments no longer than the other adapters accept.
+    ///
+    /// Ollama sends the arguments as a JSON object, not as text, so their length is taken
+    /// from the object written out again.
     pub(super) fn is_valid(&self) -> bool {
         self.kind == FUNCTION_TOOL_TYPE
             && !self.function.name.trim().is_empty()
             && self.function.name.chars().count() <= 128
             && self.function.arguments.is_object()
+            && serde_json::to_vec(&self.function.arguments)
+                .is_ok_and(|written| written.len() <= MAX_STREAMED_ARGUMENT_BYTES)
     }
 
     #[cfg(test)]

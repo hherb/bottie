@@ -407,3 +407,84 @@ fn long_provider_error_messages_are_truncated_in_http_and_stream_errors() {
         assert!(error.message.ends_with('…'));
     }
 }
+
+/// Applies stream payloads in order and returns the first failure.
+fn apply_all(
+    response: &mut AnthropicResponseAccumulator,
+    payloads: impl IntoIterator<Item = String>,
+) -> Result<(), ProviderError> {
+    payloads
+        .into_iter()
+        .try_for_each(|payload| response.apply(decode_stream_payload(&payload)?))
+}
+
+#[test]
+fn counts_what_a_block_starts_with_and_the_blocks_themselves() {
+    use crate::inference::limits::{MAX_ROUND_TEXT_BYTES, MAX_STREAMED_ARGUMENT_BYTES};
+
+    // Only deltas used to count, so a stream of block starts could grow without end.
+    let start = |index: usize, block: serde_json::Value| {
+        serde_json::json!({"type": "content_block_start", "index": index, "content_block": block})
+            .to_string()
+    };
+    let half = "x".repeat(MAX_ROUND_TEXT_BYTES / 2);
+    for last in [
+        serde_json::json!({"type": "text", "text": "!"}),
+        serde_json::json!({"type": "thinking", "thinking": "", "signature": "!"}),
+        serde_json::json!({"type": "redacted_thinking", "data": "!"}),
+    ] {
+        let mut response = AnthropicResponseAccumulator::default();
+        let within = [
+            start(0, serde_json::json!({"type": "text", "text": half})),
+            start(
+                1,
+                serde_json::json!({"type": "redacted_thinking", "data": half}),
+            ),
+        ];
+        apply_all(&mut response, within).unwrap();
+        let error = apply_all(&mut response, [start(2, last)]).unwrap_err();
+        assert_eq!(error.code.as_str(), "malformed_response");
+    }
+
+    let mut response = AnthropicResponseAccumulator::default();
+    let empty = |index| start(index, serde_json::json!({"type": "text", "text": ""}));
+    apply_all(&mut response, (0..1_024).map(empty)).unwrap();
+    let error = apply_all(&mut response, [empty(1_024)]).unwrap_err();
+    assert_eq!(error.code.as_str(), "malformed_response");
+
+    let mut response = AnthropicResponseAccumulator::default();
+    let input = serde_json::json!({"query": "x".repeat(MAX_STREAMED_ARGUMENT_BYTES)});
+    let call = serde_json::json!({"type": "tool_use", "id": "toolu_1", "name": "search_memory", "input": input});
+    let error = apply_all(&mut response, [start(0, call)]).unwrap_err();
+    assert_eq!(error.code.as_str(), "malformed_response");
+}
+
+#[test]
+fn a_text_block_without_text_is_not_sent_back_with_the_tool_results() {
+    // The Messages API refuses a request whose assistant turn holds an empty text block.
+    let mut response = AnthropicResponseAccumulator::default();
+    let payloads = [
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" \n"}}"#,
+        r#"{"type":"content_block_stop","index":0}"#,
+        r#"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"search_memory","input":{"query":"release"}}}"#,
+        r#"{"type":"content_block_stop","index":1}"#,
+        r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":7}}"#,
+        r#"{"type":"message_stop"}"#,
+    ];
+    apply_all(&mut response, payloads.map(str::to_owned)).unwrap();
+    let round = response.finish().unwrap();
+
+    assert_eq!(round.tool_calls.len(), 1);
+    let mut request = AnthropicChatRequest::from(text_request("Recall the release note"));
+    let result = AnthropicToolResult {
+        tool_use_id: "toolu_1".into(),
+        content: r#"{"ok":true}"#.into(),
+        is_error: false,
+    };
+    request.append_tool_exchange(round, vec![result]).unwrap();
+    let body = serde_json::to_value(request).unwrap();
+    let assistant = body["messages"][1]["content"].as_array().unwrap();
+    assert_eq!(assistant.len(), 1);
+    assert_eq!(assistant[0]["type"], "tool_use");
+}

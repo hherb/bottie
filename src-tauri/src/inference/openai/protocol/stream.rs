@@ -6,12 +6,11 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::super::super::{
-    limits::{MAX_STREAMED_ARGUMENT_BYTES, truncate_provider_message},
+    limits::{MAX_STREAMED_ARGUMENT_BYTES, MAX_STREAMED_TOOL_CALLS, truncate_provider_message},
     types::{ProviderError, Usage},
 };
 use super::{
-    FUNCTION_TOOL_TYPE, MAX_PROVIDER_CALL_ID_CHARACTERS, MAX_STREAMED_TOOL_CALLS,
-    MAX_TOOL_NAME_CHARACTERS, OpenAiToolCall,
+    FUNCTION_TOOL_TYPE, MAX_PROVIDER_CALL_ID_CHARACTERS, MAX_TOOL_NAME_CHARACTERS, OpenAiToolCall,
 };
 
 #[derive(Default, Deserialize)]

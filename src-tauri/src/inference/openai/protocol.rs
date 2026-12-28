@@ -16,7 +16,6 @@ pub(crate) use stream::{DecodedStreamEvent, OpenAiToolCallAccumulator, decode_st
 const FUNCTION_TOOL_TYPE: &str = "function";
 const MAX_PROVIDER_CALL_ID_CHARACTERS: usize = 512;
 const MAX_TOOL_NAME_CHARACTERS: usize = 128;
-const MAX_STREAMED_TOOL_CALLS: usize = 64;
 
 /// Native OpenAI streaming-chat request body.
 #[derive(Serialize)]
