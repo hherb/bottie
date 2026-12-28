@@ -84,7 +84,12 @@ pub(crate) fn decode_stream_payload(payload: &str) -> Result<DecodedStreamEvent,
             Some(error.to_string()),
         )
     })?;
-    if let Some(error) = chunk.error {
+    // Not an error: an `error` field that is present and empty.
+    let no_error = |error: &Value| {
+        error.as_str().is_some_and(str::is_empty)
+            || error.as_object().is_some_and(|it| it.is_empty())
+    };
+    if let Some(error) = chunk.error.filter(|error| !no_error(error)) {
         return Err(stream_error(&error));
     }
     let delta = chunk
@@ -288,9 +293,11 @@ mod tests {
             assert_eq!(error.message, message);
         }
 
-        let chunk = json!({"error": null, "choices": [{"delta": {"content": "hi"}}]});
-        let event = decode_stream_payload(&chunk.to_string()).unwrap();
-        assert_eq!(event.text_delta, "hi");
+        for no_error in [json!(null), json!({}), json!("")] {
+            let chunk = json!({"error": no_error, "choices": [{"delta": {"content": "hi"}}]});
+            let event = decode_stream_payload(&chunk.to_string()).unwrap();
+            assert_eq!(event.text_delta, "hi");
+        }
     }
 
     #[test]

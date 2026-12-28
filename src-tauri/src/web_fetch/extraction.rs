@@ -26,10 +26,11 @@ const MAX_WEB_FETCH_DOM_NODES: usize = 2 * MAX_WEB_FETCH_RESPONSE_BYTES;
 /// Elements whose text is not page content, and elements that the markup itself hides.
 ///
 /// `remove_hidden_content` also removes elements whose own `style` hides them. Text hidden by
-/// a style sheet or a class is not recognized: style sheets are not read.
+/// a style sheet or a class is not recognized: style sheets are not read. A hidden `body` is
+/// kept: some pages hide it until a script shows it.
 const NON_CONTENT_SELECTOR: &str = concat!(
     "script, style, template, noscript, noembed, noframes, svg, math, canvas, iframe, object, ",
-    "embed, [hidden]",
+    "embed, body [hidden]",
 );
 /// Elements that end a line. The text formatter knows `li`, so they are renamed to it.
 const LINE_SELECTOR: &str = "dt, dd, option, figcaption, legend, summary";
@@ -111,7 +112,7 @@ fn extract_html(source: &str) -> Result<ExtractedPage, WebFetchError> {
 fn remove_hidden_content(document: &Document) {
     document.select(NON_CONTENT_SELECTOR).remove();
     // The selector cannot skip the spaces that a style may have around its colon.
-    for styled in document.select("[style]").nodes() {
+    for styled in document.select("body [style]").nodes() {
         let style = styled.attr("style").unwrap_or_default();
         let compact = style
             .chars()

@@ -424,6 +424,14 @@ fn drops_text_that_the_markup_itself_hides() {
         "<p style=\"display: block\">Seen</p>",
     ));
     assert_eq!(page.content, "Seen");
+
+    // Some pages hide their whole body until a script shows it. That text is the page.
+    for body in ["<body hidden>", "<body style=\"display:none\">"] {
+        assert_eq!(
+            html_page(&format!("{body}<p>Shown by a script</p>")).content,
+            "Shown by a script"
+        );
+    }
 }
 
 #[test]
