@@ -268,6 +268,26 @@ async fn shared_cancellation_stops_an_already_approved_execution() {
     );
 }
 
+#[tokio::test]
+async fn invalid_arguments_are_reported_as_invalid_and_not_as_a_failed_approval() {
+    // The model can correct an invalid call; it cannot do anything about an approval.
+    let controller = PythonApprovalController::with_publisher(RecordingPublisher::default());
+    let runner = RecordingRunner::default();
+    let mut call = python_call();
+    call.arguments["timeout"] = json!(5);
+
+    let error =
+        execute_approved_python(&controller, &runner, call, &ToolLoopCancellation::default())
+            .await
+            .expect_err("an unknown argument must fail before any approval");
+
+    assert_eq!(
+        error.code,
+        crate::python_execution::PythonExecutionErrorCode::InvalidRequest
+    );
+    assert!(runner.requests.lock().unwrap().is_empty());
+}
+
 #[test]
 fn helper_request_uses_only_the_closed_stdin_shape() {
     let request = encode_helper_request(&PythonToolArguments {

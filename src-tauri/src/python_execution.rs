@@ -19,7 +19,10 @@ use serde::{Deserialize, Serialize};
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 use crate::python_process_transport::execute_private_pipe_process;
 use crate::{
-    python_approval::{PythonApprovalController, PythonApprovalError, PythonApprovalResolution},
+    python_approval::{
+        PythonApprovalController, PythonApprovalError, PythonApprovalErrorCode,
+        PythonApprovalResolution,
+    },
     tool_contract::{PythonToolArguments, validate_python_tool_arguments},
     tool_loop::{NativeToolCall, ToolLoopCancellation},
     tool_policy::authorize_tool_call,
@@ -435,8 +438,14 @@ pub(crate) fn decode_helper_result(
 }
 
 /// Maps approval lifecycle failures without reflecting proposal or event details.
-fn approval_execution_error(_error: PythonApprovalError) -> PythonExecutionError {
-    execution_error(PythonExecutionErrorCode::ApprovalFailed)
+///
+/// Arguments that fail the Python contract stay an invalid request, so that the model is told
+/// to correct its call and the audit does not record a missing approval.
+fn approval_execution_error(error: PythonApprovalError) -> PythonExecutionError {
+    execution_error(match error.code {
+        PythonApprovalErrorCode::InvalidRequest => PythonExecutionErrorCode::InvalidRequest,
+        _ => PythonExecutionErrorCode::ApprovalFailed,
+    })
 }
 
 /// Returns one fixed path-free error for a closed execution-boundary category.
