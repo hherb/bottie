@@ -308,7 +308,7 @@ Localmail connection and remains read-only.
 ### Prerequisites
 
 - A current Rust toolchain
-- Node.js and npm
+- Node.js 22.17 or newer, and npm
 - The [platform prerequisites for Tauri 2](https://v2.tauri.app/start/prerequisites/)
 - At least one supported inference provider
 

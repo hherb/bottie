@@ -1,8 +1,8 @@
 <script lang="ts">
-  import Icon from "$lib/Icon.svelte";
-  import { modelKey } from "$lib/chat";
-  import { PROVIDER_OPTIONS, type ProviderStatus } from "$lib/presentation";
-  import type { ModelInfo, ProviderId, ReasoningEffort } from "$lib/inference";
+  import Icon from "#lib/Icon.svelte";
+  import { modelKey } from "#lib/chat.ts";
+  import { PROVIDER_OPTIONS, type ProviderStatus } from "#lib/presentation.ts";
+  import type { ModelInfo, ProviderId, ReasoningEffort } from "#lib/inference.ts";
 
   type Props = {
     providerId: ProviderId | "";

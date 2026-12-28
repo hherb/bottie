@@ -1,7 +1,7 @@
 /** Reactive frontend-only state for Bottie's native Web tools and path-free provenance. */
 
-import type { Message } from "$lib/presentation";
-import { webSourcesForMessages, type WebSource } from "$lib/web-provenance";
+import type { Message } from "#lib/presentation.ts";
+import { webSourcesForMessages, type WebSource } from "#lib/web-provenance.ts";
 
 /** Owns explicit Web-tool availability and visible source-card dismissals. */
 export class WebToolState {

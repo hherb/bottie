@@ -2,7 +2,7 @@
 
 import { isTauri } from "@tauri-apps/api/core";
 
-import { filterUsableModels, isCloudProvider, modelKey, resolveModelSelection } from "$lib/chat";
+import { filterUsableModels, isCloudProvider, modelKey, resolveModelSelection } from "#lib/chat.ts";
 import {
   discoverModels,
   providerErrorFromUnknown,
@@ -11,8 +11,8 @@ import {
   type ProviderId,
   type ProviderError,
   type ProviderSettings,
-} from "$lib/inference";
-import { DEFAULT_PROVIDER_SETTINGS, type ProviderStatus } from "$lib/presentation";
+} from "#lib/inference.ts";
+import { DEFAULT_PROVIDER_SETTINGS, type ProviderStatus } from "#lib/presentation.ts";
 import {
   emailToolsAvailable,
   emailToolsUnavailableReason,

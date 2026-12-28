@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  import Icon from "$lib/Icon.svelte";
+  import Icon from "#lib/Icon.svelte";
 
   type Props = {
     providerName: string | null;

@@ -1,6 +1,6 @@
 /** Development-only fixture for the approval-required Python proposal review. */
 
-import type { Message } from "$lib/presentation";
+import type { Message } from "#lib/presentation.ts";
 import type { PageState } from "./page-state.svelte";
 
 const PYTHON_APPROVAL_PREVIEW_VALUE = "approval-review";

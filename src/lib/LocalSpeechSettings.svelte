@@ -1,6 +1,6 @@
 <script lang="ts">
-  import Icon from "$lib/Icon.svelte";
-  import { speechFeedback, type SpeechSettingsState } from "$lib/speech";
+  import Icon from "#lib/Icon.svelte";
+  import { speechFeedback, type SpeechSettingsState } from "#lib/speech.ts";
 
   let { speech, disabled }: { speech: SpeechSettingsState; disabled: boolean } = $props();
 </script>

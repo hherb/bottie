@@ -7,13 +7,13 @@ const native = vi.hoisted(() => ({
   startChat: vi.fn(),
 }));
 
-vi.mock("$lib/kastellan", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$lib/kastellan")>()),
+vi.mock("#lib/kastellan.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/kastellan.ts")>()),
   startKastellanTask: native.startKastellanTask,
 }));
 
-vi.mock("$lib/inference", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$lib/inference")>()),
+vi.mock("#lib/inference.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/inference.ts")>()),
   startChat: native.startChat,
 }));
 

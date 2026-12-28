@@ -2,17 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const inference = vi.hoisted(() => ({ startChat: vi.fn() }));
 
-vi.mock("$lib/inference", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$lib/inference")>()),
+vi.mock("#lib/inference.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/inference.ts")>()),
   startChat: inference.startChat,
 }));
-vi.mock("$lib/microphone", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$lib/microphone")>()),
+vi.mock("#lib/microphone.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/microphone.ts")>()),
   getMicrophoneStatus: vi.fn(),
   correctMicrophoneTranscript: vi.fn(),
 }));
-vi.mock("$lib/voice-conversation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$lib/voice-conversation")>()),
+vi.mock("#lib/voice-conversation.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/voice-conversation.ts")>()),
   startVoiceConversation: vi.fn(),
   resumeVoiceListening: vi.fn(),
   armVoiceReply: vi.fn(),
@@ -21,8 +21,8 @@ vi.mock("$lib/voice-conversation", async (importOriginal) => ({
   getVoiceConversationStatus: vi.fn(),
 }));
 
-import { modelKey } from "$lib/chat";
-import { correctMicrophoneTranscript, getMicrophoneStatus, type MicrophoneStatus } from "$lib/microphone";
+import { modelKey } from "#lib/chat.ts";
+import { correctMicrophoneTranscript, getMicrophoneStatus, type MicrophoneStatus } from "#lib/microphone.ts";
 import {
   armVoiceReply,
   endVoiceConversation,
@@ -30,7 +30,7 @@ import {
   resumeVoiceListening,
   startVoiceConversation,
   type VoiceConversationStatus,
-} from "$lib/voice-conversation";
+} from "#lib/voice-conversation.ts";
 import { PageState } from "./page-state.svelte";
 import {
   CAPTURED_TRANSCRIPT,

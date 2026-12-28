@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const storage = vi.hoisted(() => ({ getStorageRecoveryStatus: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true }));
-vi.mock("$lib/storage", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$lib/storage")>()),
+vi.mock("#lib/storage.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/storage.ts")>()),
   getStorageRecoveryStatus: storage.getStorageRecoveryStatus,
 }));
 

@@ -1,6 +1,6 @@
 /** Reactive frontend state for Bottie's explicitly configured Localmail tools. */
 
-import { getLocalmailConnectionStatus, localmailToolsConfigured } from "$lib/localmail";
+import { getLocalmailConnectionStatus, localmailToolsConfigured } from "#lib/localmail.ts";
 
 /** Owns remembered Email enablement and secret-free connector readiness. */
 export class EmailToolState {

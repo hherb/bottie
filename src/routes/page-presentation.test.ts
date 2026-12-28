@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { ProviderSettings } from "$lib/inference";
-import type { Attachment, Message } from "$lib/presentation";
+import type { ProviderSettings } from "#lib/inference.ts";
+import type { Attachment, Message } from "#lib/presentation.ts";
 
 import {
   emailToolsBoundaryNote,

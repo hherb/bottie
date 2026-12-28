@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
 
-  import { focusFirstModalControl, trapModalFocus } from "$lib/modal-focus";
-  import type { PythonApprovalDecision, PythonApprovalStatus } from "$lib/python-approval";
+  import { focusFirstModalControl, trapModalFocus } from "#lib/modal-focus.ts";
+  import type { PythonApprovalDecision, PythonApprovalStatus } from "#lib/python-approval.ts";
 
   type Props = {
     approval: PythonApprovalStatus;

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { KASTELLAN_SENDING_META } from "$lib/kastellan";
-import type { Message } from "$lib/presentation";
+import { KASTELLAN_SENDING_META } from "#lib/kastellan.ts";
+import type { Message } from "#lib/presentation.ts";
 
 import { KastellanState, type KastellanPage } from "./kastellan-state.svelte";
 
@@ -11,8 +11,8 @@ const native = vi.hoisted(() => ({
   correctKastellanTask: vi.fn(),
 }));
 
-vi.mock("$lib/kastellan", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$lib/kastellan")>()),
+vi.mock("#lib/kastellan.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/kastellan.ts")>()),
   startKastellanTask: native.startKastellanTask,
   stopKastellanTask: native.stopKastellanTask,
   correctKastellanTask: native.correctKastellanTask,

@@ -1,6 +1,6 @@
 /** Bookkeeping for the one chat or image run the page may have in flight. */
 
-import { cancelChat, cancelImageGeneration } from "$lib/inference";
+import { cancelChat, cancelImageGeneration } from "#lib/inference.ts";
 
 export const IDLE_STAGE = -1;
 export const STARTING_STAGE = 0;

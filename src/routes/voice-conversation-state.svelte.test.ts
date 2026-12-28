@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true, invoke: vi.fn() }));
-vi.mock("$lib/voice-conversation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("$lib/voice-conversation")>()),
+vi.mock("#lib/voice-conversation.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/voice-conversation.ts")>()),
   startVoiceConversation: vi.fn(),
   resumeVoiceListening: vi.fn(),
   armVoiceReply: vi.fn(),
@@ -20,7 +20,7 @@ import {
   resumeVoiceListening,
   startVoiceConversation,
   type VoiceConversationStatus,
-} from "$lib/voice-conversation";
+} from "#lib/voice-conversation.ts";
 import { VoiceConversationState } from "./voice-conversation-state.svelte";
 
 function status(patch: Partial<VoiceConversationStatus> = {}): VoiceConversationStatus {

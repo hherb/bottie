@@ -1,29 +1,29 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
 
-  import { copyAssistantResponse } from "$lib/clipboard";
-  import { DEFAULT_IMAGE_EDITING_PRESENTATION, type ImageEditingPresentation } from "$lib/image-generation";
-  import ConversationStatus from "$lib/ConversationStatus.svelte";
-  import GeneratedImageGallery from "$lib/GeneratedImageGallery.svelte";
-  import Icon from "$lib/Icon.svelte";
-  import AttachmentVisual from "$lib/AttachmentVisual.svelte";
-  import ToolActivity from "$lib/ToolActivity.svelte";
-  import KastellanProgress from "$lib/KastellanProgress.svelte";
-  import { renderAssistantMarkdown } from "$lib/markdown";
+  import { copyAssistantResponse } from "#lib/clipboard.ts";
+  import { DEFAULT_IMAGE_EDITING_PRESENTATION, type ImageEditingPresentation } from "#lib/image-generation.ts";
+  import ConversationStatus from "#lib/ConversationStatus.svelte";
+  import GeneratedImageGallery from "#lib/GeneratedImageGallery.svelte";
+  import Icon from "#lib/Icon.svelte";
+  import AttachmentVisual from "#lib/AttachmentVisual.svelte";
+  import ToolActivity from "#lib/ToolActivity.svelte";
+  import KastellanProgress from "#lib/KastellanProgress.svelte";
+  import { renderAssistantMarkdown } from "#lib/markdown.ts";
   import {
     assistantSpeechText,
     speechFeedback,
     speechTextWithinLimit,
     type SpeechStatus,
     type SpeechVoice,
-  } from "$lib/speech";
-  import { webSourcesForMessage } from "$lib/web-provenance";
-  import type { ConversationBranch } from "$lib/storage";
-  import { attachmentFailure, attachmentStatusLabel } from "$lib/attachment";
-  import { attachmentDeliveryLabel } from "$lib/chat";
-  import type { ResponseRating } from "$lib/storage";
-  import type { ModelInfo, ProviderError } from "$lib/inference";
-  import type { InferenceStage, Message, ProviderStatus } from "$lib/presentation";
+  } from "#lib/speech.ts";
+  import { webSourcesForMessage } from "#lib/web-provenance.ts";
+  import type { ConversationBranch } from "#lib/storage.ts";
+  import { attachmentFailure, attachmentStatusLabel } from "#lib/attachment.ts";
+  import { attachmentDeliveryLabel } from "#lib/chat.ts";
+  import type { ResponseRating } from "#lib/storage.ts";
+  import type { ModelInfo, ProviderError } from "#lib/inference.ts";
+  import type { InferenceStage, Message, ProviderStatus } from "#lib/presentation.ts";
 
   type Props = {
     messages: Message[];

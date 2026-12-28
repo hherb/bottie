@@ -1,15 +1,19 @@
 <script lang="ts">
-  import Icon from "$lib/Icon.svelte";
-  import ImageComposerOptions from "$lib/ImageComposerOptions.svelte";
-  import ComposerTabs from "$lib/ComposerTabs.svelte";
-  import AttachmentVisual from "$lib/AttachmentVisual.svelte";
-  import MicrophoneControl from "$lib/MicrophoneControl.svelte";
-  import { attachmentFailure } from "$lib/attachment";
-  import { type LocalImageAcquisitionStatus, type LocalImageAvailabilityMetadata } from "$lib/local-image";
-  import type { ImageGenerationExecution, ImageGenerationSize, ImageGenerationResolution } from "$lib/image-generation";
-  import { MAX_COMPOSER_ATTACHMENTS, type Attachment, type ProviderStatus } from "$lib/presentation";
-  import type { MicrophoneInputDeviceList, MicrophoneStatus } from "$lib/microphone";
-  import type { VoiceConversationStatus } from "$lib/voice-conversation";
+  import Icon from "#lib/Icon.svelte";
+  import ImageComposerOptions from "#lib/ImageComposerOptions.svelte";
+  import ComposerTabs from "#lib/ComposerTabs.svelte";
+  import AttachmentVisual from "#lib/AttachmentVisual.svelte";
+  import MicrophoneControl from "#lib/MicrophoneControl.svelte";
+  import { attachmentFailure } from "#lib/attachment.ts";
+  import { type LocalImageAcquisitionStatus, type LocalImageAvailabilityMetadata } from "#lib/local-image.ts";
+  import type {
+    ImageGenerationExecution,
+    ImageGenerationSize,
+    ImageGenerationResolution,
+  } from "#lib/image-generation.ts";
+  import { MAX_COMPOSER_ATTACHMENTS, type Attachment, type ProviderStatus } from "#lib/presentation.ts";
+  import type { MicrophoneInputDeviceList, MicrophoneStatus } from "#lib/microphone.ts";
+  import type { VoiceConversationStatus } from "#lib/voice-conversation.ts";
 
   type Props = {
     attachments: Attachment[];

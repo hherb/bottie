@@ -1,6 +1,6 @@
 /** Development-only browser fixture wiring for reproducible long-history scrolling measurements. */
 
-import { performanceConversations, performanceMessages } from "$lib/performance-fixtures";
+import { performanceConversations, performanceMessages } from "#lib/performance-fixtures.ts";
 
 import type { PageState } from "./page-state.svelte";
 

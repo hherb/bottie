@@ -2,7 +2,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
-import { buildTranscriptComposerDraft, type MicrophoneStatus } from "$lib/microphone";
+import { buildTranscriptComposerDraft, type MicrophoneStatus } from "#lib/microphone.ts";
 
 /** User-visible phase of the one native hands-free conversation session. */
 export type VoicePhase = "idle" | "listening" | "finalizing" | "thinking" | "speaking";

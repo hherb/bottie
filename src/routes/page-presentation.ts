@@ -1,8 +1,8 @@
 /** Pure presentation helpers for provider routing and visible attachment context. */
 
-import { displayEndpoint } from "$lib/chat";
-import type { ModelInfo, ProviderId, ProviderSettings, ReasoningEffort } from "$lib/inference";
-import type { Attachment, InferenceStage, Message, MessageAttachment } from "$lib/presentation";
+import { displayEndpoint } from "#lib/chat.ts";
+import type { ModelInfo, ProviderId, ProviderSettings, ReasoningEffort } from "#lib/inference.ts";
+import type { Attachment, InferenceStage, Message, MessageAttachment } from "#lib/presentation.ts";
 
 /** Providers with a Bottie-owned native tool loop after capability discovery. */
 const NATIVE_TOOL_PROVIDER_IDS: ReadonlySet<string> = new Set(["omlx", "ollama", "openai", "anthropic"]);

@@ -3,7 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import MarkdownIt from "markdown-it";
 
-import { formatNativeLatency } from "$lib/latency";
+import { formatNativeLatency } from "#lib/latency.ts";
 
 /** Exact UTF-8 ceiling enforced again by the native speech controller. */
 export const MAX_SPEECH_TEXT_BYTES = 32 * 1_024;

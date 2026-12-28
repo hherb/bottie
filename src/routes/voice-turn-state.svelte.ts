@@ -1,7 +1,7 @@
 /** Hands-free conversation turns: decides when a voice turn is sent and when listening reopens. */
 
-import { microphoneFeedback } from "$lib/microphone";
-import { voiceTurnAction, voiceTurnTranscript, type VoiceConversationStatus } from "$lib/voice-conversation";
+import { microphoneFeedback } from "#lib/microphone.ts";
+import { voiceTurnAction, voiceTurnTranscript, type VoiceConversationStatus } from "#lib/voice-conversation.ts";
 import type { PageState } from "./page-state.svelte";
 
 /** The parts of the page a voice turn reads and drives: capture, the draft and the ordinary send path. */

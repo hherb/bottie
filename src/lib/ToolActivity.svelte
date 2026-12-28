@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatToolPayload, type StoredToolInvocation } from "$lib/storage";
+  import { formatToolPayload, type StoredToolInvocation } from "#lib/storage.ts";
   import {
     pythonExecutionPresentation,
     pythonToolReview,
@@ -8,7 +8,7 @@
     toolAuditTime,
     toolDisplayName,
     untrustedWebResult,
-  } from "$lib/tool-audit";
+  } from "#lib/tool-audit.ts";
 
   type Props = {
     tools: StoredToolInvocation[];

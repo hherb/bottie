@@ -3,7 +3,7 @@
  * progress, relay Stop and Correct, and reload on completion.
  */
 
-import { providerErrorFromUnknown } from "$lib/inference";
+import { providerErrorFromUnknown } from "#lib/inference.ts";
 import {
   KASTELLAN_SENDING_META,
   appendKastellanProgress,
@@ -15,9 +15,9 @@ import {
   stopKastellanTask,
   type KastellanTaskFinished,
   type KastellanTaskProgress,
-} from "$lib/kastellan";
-import { nextMessageId, type Message } from "$lib/presentation";
-import type { ProviderRunContext } from "$lib/storage";
+} from "#lib/kastellan.ts";
+import { nextMessageId, type Message } from "#lib/presentation.ts";
+import type { ProviderRunContext } from "#lib/storage.ts";
 
 /** What the controller needs from the page that owns the conversation timeline. */
 export type KastellanPage = {

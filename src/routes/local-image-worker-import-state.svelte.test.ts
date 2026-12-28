@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { LocalImageAvailabilityMetadata } from "$lib/local-image";
+import type { LocalImageAvailabilityMetadata } from "#lib/local-image.ts";
 
 import { LocalImageWorkerImportState } from "./local-image-worker-import-state.svelte";
 

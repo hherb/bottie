@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Image-only settings, route disclosure, and optional local model management. */
-  import QwenResearchLicenseDisclosure from "$lib/QwenResearchLicenseDisclosure.svelte";
+  import QwenResearchLicenseDisclosure from "#lib/QwenResearchLicenseDisclosure.svelte";
   import {
     localImageAcquisitionPresentation,
     localImageAvailabilityPresentation,
@@ -8,7 +8,7 @@
     localImageWorkerImportPresentation,
     type LocalImageAcquisitionStatus,
     type LocalImageAvailabilityMetadata,
-  } from "$lib/local-image";
+  } from "#lib/local-image.ts";
   import {
     IMAGE_ASPECT_CHOICES,
     IMAGE_RESOLUTION_CHOICES,
@@ -18,8 +18,8 @@
     type ImageGenerationExecution,
     type ImageGenerationSize,
     type ImageGenerationResolution,
-  } from "$lib/image-options";
-  import type { Attachment } from "$lib/presentation";
+  } from "#lib/image-options.ts";
+  import type { Attachment } from "#lib/presentation.ts";
 
   type Props = {
     attachments: Attachment[];

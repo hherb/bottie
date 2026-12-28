@@ -1,8 +1,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
 
-  import type { WebNetworkPolicy } from "$lib/inference";
-  import { cloneWebNetworkPolicy, formatPolicyDomains, parsePolicyDomains } from "$lib/web-policy";
+  import type { WebNetworkPolicy } from "#lib/inference.ts";
+  import { cloneWebNetworkPolicy, formatPolicyDomains, parsePolicyDomains } from "#lib/web-policy.ts";
 
   type Props = {
     policy: WebNetworkPolicy;

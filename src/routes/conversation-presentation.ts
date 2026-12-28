@@ -1,11 +1,11 @@
 /** Pure reconstruction of durable native messages for the conversation surface. */
 
-import { persistedCompletionMeta, persistedMessagePresentation } from "$lib/chat";
-import { nextMessageId, type Message } from "$lib/presentation";
+import { persistedCompletionMeta, persistedMessagePresentation } from "#lib/chat.ts";
+import { nextMessageId, type Message } from "#lib/presentation.ts";
 import { convertFileSrc } from "@tauri-apps/api/core";
 
-import { kastellanResponsePresentation } from "$lib/kastellan";
-import { storedAttachmentToPresentation, type StoredMessage } from "$lib/storage";
+import { kastellanResponsePresentation } from "#lib/kastellan.ts";
+import { storedAttachmentToPresentation, type StoredMessage } from "#lib/storage.ts";
 
 /** Maps one durable record into the richer ephemeral presentation shape. */
 export function storedMessageToPresentation(message: StoredMessage): Message {

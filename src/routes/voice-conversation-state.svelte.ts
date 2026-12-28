@@ -13,7 +13,7 @@ import {
   voiceCommandErrorCode,
   voiceCommandErrorFeedback,
   type VoiceConversationStatus,
-} from "$lib/voice-conversation";
+} from "#lib/voice-conversation.ts";
 
 const STATUS_POLL_INTERVAL_MS = 200;
 

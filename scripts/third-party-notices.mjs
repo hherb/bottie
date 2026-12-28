@@ -125,10 +125,11 @@ export function collectPackageLicenceTexts(inventory, repositoryRoot = REPOSITOR
 /** Includes the matching parent package for platform-binary npm packages that intentionally omit duplicate licences. */
 function npmLicenceRoots(entry, repositoryRoot) {
   const roots = [join(repositoryRoot, entry.path)];
-  const parent = entry.name.startsWith("@esbuild/")
-    ? "esbuild"
-    : entry.name.startsWith("@rollup/rollup-")
-      ? "rollup"
+  // Vite 8 builds with Rolldown and Lightning CSS; their platform packages for other systems are not installed here.
+  const parent = entry.name.startsWith("@rolldown/binding-")
+    ? "rolldown"
+    : entry.name.startsWith("lightningcss-")
+      ? "lightningcss"
       : entry.name.startsWith("@tauri-apps/cli-")
         ? "@tauri-apps/cli"
         : entry.name.startsWith("@napi-rs/lzma-")

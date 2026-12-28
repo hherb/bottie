@@ -1,7 +1,7 @@
 <script lang="ts">
-  import Icon from "$lib/Icon.svelte";
-  import type { ProviderError } from "$lib/inference";
-  import type { ProviderStatus } from "$lib/presentation";
+  import Icon from "#lib/Icon.svelte";
+  import type { ProviderError } from "#lib/inference.ts";
+  import type { ProviderStatus } from "#lib/presentation.ts";
 
   type Props = {
     empty: boolean;

@@ -2,7 +2,7 @@
 
 import { isTauri } from "@tauri-apps/api/core";
 
-import { updateProviderSettings, type ProviderSettings } from "$lib/inference";
+import { updateProviderSettings, type ProviderSettings } from "#lib/inference.ts";
 import { EmailToolState } from "./email-tool-state.svelte";
 import { MemoryContextState } from "./memory-context-state.svelte";
 import { WebToolState } from "./web-tool-state.svelte";

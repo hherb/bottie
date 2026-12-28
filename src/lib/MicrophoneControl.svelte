@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from "$lib/Icon.svelte";
+  import Icon from "#lib/Icon.svelte";
   import {
     formatMicrophoneDuration,
     MAX_TRANSCRIPT_TURN_BYTES,
@@ -9,14 +9,14 @@
     normalizeTranscriptCorrection,
     type MicrophoneInputDeviceList,
     type MicrophoneStatus,
-  } from "$lib/microphone";
+  } from "#lib/microphone.ts";
   import {
     INITIAL_VOICE_CONVERSATION_STATUS,
     voiceCaptureActivityFeedback,
     voiceConversationFeedback,
     voiceMicrophoneGateFeedback,
     type VoiceConversationStatus,
-  } from "$lib/voice-conversation";
+  } from "#lib/voice-conversation.ts";
 
   let {
     status,

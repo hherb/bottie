@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { LocalImageAcquisitionStatus } from "$lib/local-image";
+import type { LocalImageAcquisitionStatus } from "#lib/local-image.ts";
 
 import { LocalImageAcquisitionState } from "./local-image-acquisition-state.svelte";
 

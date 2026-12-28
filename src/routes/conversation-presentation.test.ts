@@ -4,7 +4,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: (id: string, protocol: string) => `${protocol}://${id}`,
 }));
 
-import type { StoredMessage } from "$lib/storage";
+import type { StoredMessage } from "#lib/storage.ts";
 
 import { storedMessageToPresentation } from "./conversation-presentation";
 

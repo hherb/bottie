@@ -2,7 +2,7 @@
 
 import { isTauri } from "@tauri-apps/api/core";
 
-import type { LocalImageAcquisitionStatus, LocalImageAvailabilityMetadata } from "$lib/local-image";
+import type { LocalImageAcquisitionStatus, LocalImageAvailabilityMetadata } from "#lib/local-image.ts";
 import {
   providerErrorFromUnknown,
   startImageEditing as invokeImageEditing,
@@ -11,7 +11,7 @@ import {
   validateQwenImageConfiguration,
   type ImageEditingSourceRequest,
   type ImageGenerationEvent,
-} from "$lib/inference";
+} from "#lib/inference.ts";
 import {
   imageGenerationRequestOptions,
   prepareImageEditingSources,
@@ -19,10 +19,10 @@ import {
   type ImageGenerationExecution,
   type ImageGenerationSize,
   type ImageGenerationResolution,
-} from "$lib/image-generation";
-import { defaultImageResolution } from "$lib/image-options";
-import { nextMessageId, type GeneratedAsset } from "$lib/presentation";
-import type { ProviderRunContext, StoredMessage } from "$lib/storage";
+} from "#lib/image-generation.ts";
+import { defaultImageResolution } from "#lib/image-options.ts";
+import { nextMessageId, type GeneratedAsset } from "#lib/presentation.ts";
+import type { ProviderRunContext, StoredMessage } from "#lib/storage.ts";
 import { storedMessageToPresentation } from "./conversation-presentation";
 import { sendNativeCancel } from "./generation-run.svelte";
 import type { PageState } from "./page-state.svelte";

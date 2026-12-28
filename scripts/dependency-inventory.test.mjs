@@ -72,6 +72,9 @@ tauri-build v2.5.3|Apache-2.0 OR MIT|default
     expect(classifyReviewedLicence("cargo", "cssparser", "0.36.0", "MPL-2.0")).toBe("notice-required");
     expect(classifyReviewedLicence("npm", "argparse", "3.0.5", "PSF-2.0")).toBe("notice-required");
     expect(classifyReviewedLicence("npm", "argparse", "3.0.6", "PSF-2.0")).toBe("review-required");
+    expect(classifyReviewedLicence("npm", "lightningcss", "1.33.0", "MPL-2.0")).toBe("notice-required");
+    expect(classifyReviewedLicence("npm", "lightningcss-darwin-arm64", "1.33.0", "MPL-2.0")).toBe("notice-required");
+    expect(classifyReviewedLicence("npm", "lightningcss", "1.33.1", "MPL-2.0")).toBe("review-required");
     expect(classifyReviewedLicence("cargo", "speech-dispatcher", "0.16.0", "LGPL-2.1 OR MIT OR Apache-2.0")).toBe(
       "notice-required",
     );

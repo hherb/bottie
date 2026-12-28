@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { GenerationLimits } from "$lib/inference";
+  import type { GenerationLimits } from "#lib/inference.ts";
 
   let {
     limits,

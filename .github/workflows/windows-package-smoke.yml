@@ -16,7 +16,7 @@ on:
       - "src/**"
       - "src-tauri/**"
       - "static/**"
-      - "svelte.config.js"
+      - "vite.config.js"
       - "tsconfig.json"
   workflow_dispatch:
 
