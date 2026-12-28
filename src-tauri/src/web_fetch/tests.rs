@@ -352,3 +352,93 @@ fn fetches_one_public_https_page_under_production_network_policy() {
     assert!(!response.content.contains('<'));
     assert!(response.untrusted);
 }
+
+/// Extracts one HTML page that the tests expect to be accepted.
+fn html_page(source: &str) -> extraction::ExtractedPage {
+    extract_page_content("text/html", source).unwrap()
+}
+
+#[test]
+fn refuses_markup_that_multiplies_nodes_and_keeps_the_largest_plain_page() {
+    // Every `<p>` closes the paragraph before it, and the text after it opens each unclosed
+    // `<b>` again. The parser's limit of three equal elements does not apply, because each
+    // `<b>` has its own attribute. 1,500 of each make 2.25 million nodes from 17 KB.
+    let mut hostile = String::from("<p>");
+    for index in 0..1_500 {
+        hostile.push_str(&format!("<b {index}>"));
+    }
+    hostile.push_str(&"<p>x".repeat(1_500));
+    assert!(hostile.len() < MAX_WEB_FETCH_RESPONSE_BYTES);
+
+    let error = extract_page_content("text/html", &hostile).unwrap_err();
+    assert_eq!(error, errors::malformed_response());
+
+    // The most nodes an honest page of the largest size can have: one element and one text
+    // node for every four bytes.
+    let dense = "<p>x".repeat(MAX_WEB_FETCH_RESPONSE_BYTES / 4);
+    assert!(html_page(&dense).content.starts_with("x\n\nx"));
+}
+
+#[test]
+fn noscript_text_is_dropped_and_does_not_swallow_the_page() {
+    // As in a browser with scripting, `<noscript>` ends at its end tag whatever is open in it.
+    let unclosed = html_page("<body><noscript><p>Enable JS</noscript><main>Article</main>");
+    assert_eq!(unclosed.content, "Article");
+
+    let in_head = html_page("<head><noscript>Enable JS</noscript></head><body><p>Article</p>");
+    assert_eq!(in_head.content, "Article");
+}
+
+#[test]
+fn separates_the_text_of_neighbouring_elements() {
+    assert_eq!(
+        html_page("<dl><dt>Price</dt><dd>40</dd></dl>").content,
+        "Price\n40"
+    );
+    assert_eq!(
+        html_page("<header>News</header><nav>Home</nav><main>Body</main><footer>Foot</footer>")
+            .content,
+        "News\n\nHome\n\nBody\n\nFoot"
+    );
+    assert_eq!(
+        html_page("<select><option>One</option><option>Two</option></select>").content,
+        "One\nTwo"
+    );
+    assert_eq!(
+        html_page("<figure><img><figcaption>Caption</figcaption></figure>After").content,
+        "Caption\n\nAfter"
+    );
+    assert_eq!(
+        html_page("<pre>first<br>second</pre>").content,
+        "first\nsecond"
+    );
+}
+
+#[test]
+fn drops_text_that_the_markup_itself_hides() {
+    let page = html_page(concat!(
+        "<div hidden>hidden attribute</div>",
+        "<p style=\"color: red; DISPLAY : none\">inline display</p>",
+        "<p style=\"visibility:hidden\">inline visibility</p>",
+        "<noembed>no embed</noembed><noframes>no frames</noframes>",
+        "<p style=\"display: block\">Seen</p>",
+    ));
+    assert_eq!(page.content, "Seen");
+}
+
+#[test]
+fn the_title_of_a_drawing_is_not_the_title_of_the_page() {
+    let drawing_only = html_page("<body><svg><title>Close icon</title></svg><p>Text</p>");
+    assert_eq!(drawing_only.title, None);
+
+    let both = html_page("<title>Page</title><body><svg><title>Close icon</title></svg>");
+    assert_eq!(both.title.as_deref(), Some("Page"));
+}
+
+#[test]
+fn reads_markup_nested_as_deeply_as_the_largest_page_allows() {
+    // Nothing on the way from the parser to the text may recurse once per level.
+    let levels = MAX_WEB_FETCH_RESPONSE_BYTES / "<div>".len() - 1;
+    let page = html_page(&format!("{}deep", "<div>".repeat(levels)));
+    assert_eq!(page.content, "deep");
+}

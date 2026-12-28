@@ -1,8 +1,11 @@
 //! Pure conversion of bounded page source into inert text and metadata.
 
+mod bounded_dom;
+
 use dom_query::Document;
 
-use super::{WebFetchError, malformed_response};
+use super::{MAX_WEB_FETCH_RESPONSE_BYTES, WebFetchError, malformed_response};
+use bounded_dom::parse_html;
 
 /// Maximum UTF-8 bytes retained from one page's visible inert text.
 pub(super) const MAX_WEB_FETCH_TEXT_BYTES: usize = 24 * 1_024;
@@ -14,8 +17,25 @@ pub(super) const MAX_WEB_FETCH_PUBLICATION_BYTES: usize = 256;
 const HTML_MEDIA_TYPE: &str = "text/html";
 const XHTML_MEDIA_TYPE: &str = "application/xhtml+xml";
 const PLAIN_TEXT_MEDIA_TYPE: &str = "text/plain";
-const NON_CONTENT_SELECTOR: &str =
-    "script, style, template, noscript, svg, math, canvas, iframe, object, embed";
+/// Most nodes one page may ask the parser for.
+///
+/// Every element, comment and run of text takes at least one byte of the source, apart from
+/// the few elements that the parser adds itself (`html`, `head`, `body`, `tbody`). Twice the
+/// largest accepted source is therefore out of reach of a page that does not multiply nodes.
+const MAX_WEB_FETCH_DOM_NODES: usize = 2 * MAX_WEB_FETCH_RESPONSE_BYTES;
+/// Elements whose text is not page content, and elements that the markup itself hides.
+///
+/// `remove_hidden_content` also removes elements whose own `style` hides them. Text hidden by
+/// a style sheet or a class is not recognized: style sheets are not read.
+const NON_CONTENT_SELECTOR: &str = concat!(
+    "script, style, template, noscript, noembed, noframes, svg, math, canvas, iframe, object, ",
+    "embed, [hidden]",
+);
+/// Elements that end a line. The text formatter knows `li`, so they are renamed to it.
+const LINE_SELECTOR: &str = "dt, dd, option, figcaption, legend, summary";
+/// Elements that end a paragraph. The text formatter knows `div`, so they are renamed to it.
+const BLOCK_SELECTOR: &str =
+    "address, aside, details, fieldset, figure, footer, form, header, main, nav";
 const TITLE_META_KEYS: &[&str] = &["og:title", "twitter:title"];
 const PUBLICATION_META_KEYS: &[&str] = &[
     "article:published_time",
@@ -46,7 +66,7 @@ pub(super) fn extract_page_content(
     source: &str,
 ) -> Result<ExtractedPage, WebFetchError> {
     match media_type {
-        HTML_MEDIA_TYPE | XHTML_MEDIA_TYPE => Ok(extract_html(source)),
+        HTML_MEDIA_TYPE | XHTML_MEDIA_TYPE => extract_html(source),
         PLAIN_TEXT_MEDIA_TYPE => Ok(ExtractedPage {
             title: None,
             published_at: None,
@@ -57,12 +77,15 @@ pub(super) fn extract_page_content(
 }
 
 /// Parses tolerant HTML, reads metadata, removes non-content nodes, and formats body text.
-fn extract_html(source: &str) -> ExtractedPage {
-    let document = Document::from(source);
+///
+/// A page that asks for more than [`MAX_WEB_FETCH_DOM_NODES`] nodes is refused as malformed.
+fn extract_html(source: &str) -> Result<ExtractedPage, WebFetchError> {
+    let document = parse_html(source, MAX_WEB_FETCH_DOM_NODES).ok_or_else(malformed_response)?;
     let title =
         first_meta_content(&document, TITLE_META_KEYS, MAX_WEB_FETCH_TITLE_BYTES).or_else(|| {
             bounded_inline(
-                &document.select_single("title").text(),
+                // Not any `title`: a drawing (`svg`) names itself with one too.
+                &document.select_single("head > title").text(),
                 MAX_WEB_FETCH_TITLE_BYTES,
             )
         });
@@ -72,15 +95,44 @@ fn extract_html(source: &str) -> ExtractedPage {
         MAX_WEB_FETCH_PUBLICATION_BYTES,
     )
     .or_else(|| time_publication(&document));
-    document.select(NON_CONTENT_SELECTOR).remove();
+    remove_hidden_content(&document);
+    separate_block_text(&document);
     let visible = document
         .body()
         .map_or_else(String::new, |body| body.formatted_text().to_string());
-    ExtractedPage {
+    Ok(ExtractedPage {
         title,
         published_at,
         content: normalize_block_text(&visible, MAX_WEB_FETCH_TEXT_BYTES),
+    })
+}
+
+/// Removes the elements of [`NON_CONTENT_SELECTOR`], with everything inside them.
+fn remove_hidden_content(document: &Document) {
+    document.select(NON_CONTENT_SELECTOR).remove();
+    // The selector cannot skip the spaces that a style may have around its colon.
+    for styled in document.select("[style]").nodes() {
+        let style = styled.attr("style").unwrap_or_default();
+        let compact = style
+            .chars()
+            .filter(|character| !character.is_whitespace())
+            .collect::<String>()
+            .to_ascii_lowercase();
+        if compact.contains("display:none") || compact.contains("visibility:hidden") {
+            styled.remove_from_parent();
+        }
     }
+}
+
+/// Makes the text formatter break lines where it would join the words of two elements.
+///
+/// `formatted_text` breaks after a fixed list of elements. `<dt>Price</dt><dd>40</dd>` is not
+/// on it and came out as `Price40`. Inside `pre` it copies the text as it is, so a `<br>`
+/// there has to become a real line end.
+fn separate_block_text(document: &Document) {
+    document.select(LINE_SELECTOR).rename("li");
+    document.select(BLOCK_SELECTOR).rename("div");
+    document.select("pre br").replace_with_html("\n");
 }
 
 /// Returns the first recognized meta content value using key priority then document order.
