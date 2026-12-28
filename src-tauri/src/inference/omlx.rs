@@ -300,7 +300,13 @@ fn decode_omlx_stream_payload(payload: &str) -> Result<DecodedStreamEvent, Provi
 }
 
 /// Rewords shared protocol failures without exposing provider payload content.
+///
+/// An error that oMLX itself reported in the stream is not a protocol failure and stays as it
+/// is, with oMLX's own message.
 fn map_omlx_protocol_error(error: ProviderError) -> ProviderError {
+    if error.code != ProviderErrorCode::MalformedResponse {
+        return error;
+    }
     ProviderError::malformed(
         "oMLX sent an invalid streaming response or native tool call.",
         error.diagnostic,

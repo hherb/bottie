@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::super::super::{
-    limits::MAX_STREAMED_ARGUMENT_BYTES,
+    limits::{MAX_STREAMED_ARGUMENT_BYTES, truncate_provider_message},
     types::{ProviderError, Usage},
 };
 use super::{
@@ -19,6 +19,8 @@ struct StreamChunk {
     #[serde(default)]
     choices: Vec<Choice>,
     usage: Option<WireUsage>,
+    /// Sent in place of a chunk when the server fails in the middle of a reply.
+    error: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -30,8 +32,8 @@ struct Choice {
 struct Delta {
     content: Option<String>,
     reasoning_content: Option<String>,
-    #[serde(default)]
-    tool_calls: Vec<OpenAiToolCallDelta>,
+    /// An `Option`, because some servers send `null` here in every text chunk.
+    tool_calls: Option<Vec<OpenAiToolCallDelta>>,
 }
 
 #[derive(Deserialize)]
@@ -83,6 +85,9 @@ pub(crate) fn decode_stream_payload(payload: &str) -> Result<DecodedStreamEvent,
             Some(error.to_string()),
         )
     })?;
+    if let Some(error) = chunk.error {
+        return Err(stream_error(&error));
+    }
     let delta = chunk
         .choices
         .into_iter()
@@ -92,7 +97,7 @@ pub(crate) fn decode_stream_payload(payload: &str) -> Result<DecodedStreamEvent,
     Ok(DecodedStreamEvent {
         text_delta: delta.content.unwrap_or_default(),
         reasoning_delta: delta.reasoning_content.unwrap_or_default(),
-        tool_call_deltas: delta.tool_calls,
+        tool_call_deltas: delta.tool_calls.unwrap_or_default(),
         usage: chunk.usage.map(|usage| Usage {
             input_tokens: usage.prompt_tokens,
             output_tokens: usage.completion_tokens,
@@ -100,6 +105,26 @@ pub(crate) fn decode_stream_payload(payload: &str) -> Result<DecodedStreamEvent,
         }),
         done: false,
     })
+}
+
+/// Turns the error object of a stream event into the failure of the whole reply.
+///
+/// The message is the provider's own when it sent one, either as `{"message": …}` or as a
+/// bare string, cut to the length Bottie shows.
+fn stream_error(error: &Value) -> ProviderError {
+    let message = error
+        .get("message")
+        .unwrap_or(error)
+        .as_str()
+        .filter(|message| !message.trim().is_empty())
+        .map_or_else(
+            || {
+                "The OpenAI-compatible provider reported an error in the middle of its reply."
+                    .to_owned()
+            },
+            |message| truncate_provider_message(message.to_owned()),
+        );
+    ProviderError::server(message, Some("OpenAI-compatible stream error".into()))
 }
 
 #[derive(Default)]
@@ -163,7 +188,8 @@ impl OpenAiToolCallAccumulator {
                     MAX_PROVIDER_CALL_ID_CHARACTERS,
                     "missing or overlong provider call identity",
                 )?;
-                if call.kind.as_deref() != Some(FUNCTION_TOOL_TYPE) {
+                // Some servers leave the type out; a function call is the only kind there is.
+                if call.kind.is_some_and(|kind| kind != FUNCTION_TOOL_TYPE) {
                     return Err(malformed_tool_call("tool-call type was not function"));
                 }
                 let tool_name = bounded_identity(
@@ -171,8 +197,13 @@ impl OpenAiToolCallAccumulator {
                     MAX_TOOL_NAME_CHARACTERS,
                     "missing or overlong tool name",
                 )?;
-                let arguments: Value = serde_json::from_str(&call.arguments)
-                    .map_err(|_| malformed_tool_call("arguments were not complete JSON"))?;
+                // Some servers send "" for a tool that takes no arguments.
+                let arguments: Value = if call.arguments.trim().is_empty() {
+                    Value::Object(Default::default())
+                } else {
+                    serde_json::from_str(&call.arguments)
+                        .map_err(|_| malformed_tool_call("arguments were not complete JSON"))?
+                };
                 if !arguments.is_object() {
                     return Err(malformed_tool_call("arguments were not a JSON object"));
                 }
@@ -191,7 +222,8 @@ fn merge_identity(
     next: Option<String>,
     diagnostic: &'static str,
 ) -> Result<(), ProviderError> {
-    let Some(next) = next else {
+    // Some servers repeat the field as "" in every later fragment of a call.
+    let Some(next) = next.filter(|next| !next.is_empty()) else {
         return Ok(());
     };
     if current.as_ref().is_some_and(|current| current != &next) {
@@ -216,4 +248,103 @@ fn malformed_tool_call(diagnostic: &'static str) -> ProviderError {
         "The OpenAI-compatible provider sent an invalid native tool call.",
         Some(diagnostic.into()),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::super::super::super::types::ProviderErrorCode;
+    use super::*;
+
+    /// Feeds the `tool_calls` lists of successive stream events into one accumulator.
+    fn accumulate(events: &[Value]) -> Result<Vec<OpenAiToolCall>, ProviderError> {
+        let mut calls = OpenAiToolCallAccumulator::default();
+        for tool_calls in events {
+            let payload = json!({"choices": [{"delta": {"tool_calls": tool_calls}}]});
+            calls.extend(decode_stream_payload(&payload.to_string())?.tool_call_deltas)?;
+        }
+        calls.finish()
+    }
+
+    #[test]
+    fn an_error_object_in_the_stream_fails_the_reply() {
+        // vLLM and llama.cpp send this in place of a chunk when the engine fails mid-reply,
+        // and then `[DONE]`. Read as an empty chunk, it left a cut-off reply stored as complete.
+        for (payload, message) in [
+            (
+                json!({"error": {"message": "engine crashed"}}),
+                "engine crashed",
+            ),
+            (json!({"error": "engine crashed"}), "engine crashed"),
+            (
+                json!({"error": {"code": 500}}),
+                "The OpenAI-compatible provider reported an error in the middle of its reply.",
+            ),
+        ] {
+            let error = decode_stream_payload(&payload.to_string())
+                .err()
+                .expect("an error object must fail the stream");
+            assert_eq!(error.code, ProviderErrorCode::Server);
+            assert_eq!(error.message, message);
+        }
+
+        let chunk = json!({"error": null, "choices": [{"delta": {"content": "hi"}}]});
+        let event = decode_stream_payload(&chunk.to_string()).unwrap();
+        assert_eq!(event.text_delta, "hi");
+    }
+
+    #[test]
+    fn a_null_tool_call_list_is_an_empty_one() {
+        let chunk = json!({"choices": [{"delta": {"content": "hi", "tool_calls": null}}]});
+        let event = decode_stream_payload(&chunk.to_string()).unwrap();
+        assert_eq!(event.text_delta, "hi");
+        assert!(event.tool_call_deltas.is_empty());
+    }
+
+    #[test]
+    fn an_empty_identity_in_a_later_fragment_repeats_nothing() {
+        let calls = accumulate(&[
+            json!([{"index": 0, "id": "call_1", "type": "function",
+                "function": {"name": "search_memory", "arguments": "{\"query\":"}}]),
+            json!([{"index": 0, "id": "", "type": "",
+                "function": {"name": "", "arguments": "\"release\"}"}}]),
+        ])
+        .unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].call_id(), "call_1");
+        assert_eq!(calls[0].tool_name(), "search_memory");
+        assert_eq!(calls[0].arguments(), &json!({"query": "release"}));
+
+        let conflict = accumulate(&[
+            json!([{"index": 0, "id": "call_1", "type": "function"}]),
+            json!([{"index": 0, "id": "call_2"}]),
+        ]);
+        assert!(conflict.is_err());
+    }
+
+    #[test]
+    fn a_call_without_a_type_is_a_function_call() {
+        let calls = accumulate(&[json!([{"index": 0, "id": "call_1",
+            "function": {"name": "current_time", "arguments": "{}"}}])])
+        .unwrap();
+        assert_eq!(calls[0].tool_name(), "current_time");
+
+        let other = accumulate(&[json!([{"index": 0, "id": "call_1", "type": "custom",
+            "function": {"name": "current_time", "arguments": "{}"}}])]);
+        assert!(other.is_err());
+    }
+
+    #[test]
+    fn empty_arguments_are_an_empty_object() {
+        // Some servers send "" for a tool that takes no arguments, such as `current_time`.
+        let calls = accumulate(&[json!([{"index": 0, "id": "call_1", "type": "function",
+            "function": {"name": "current_time", "arguments": ""}}])])
+        .unwrap();
+        assert_eq!(calls[0].arguments(), &json!({}));
+
+        let cut_off = accumulate(&[json!([{"index": 0, "id": "call_1", "type": "function",
+            "function": {"name": "search_memory", "arguments": "{\"query\":"}}])]);
+        assert!(cut_off.is_err());
+    }
 }

@@ -11,9 +11,7 @@ use super::super::{
     multimodal::{OpenAiContent, openai_content},
     types::{ChatRequest, ChatRole, ProviderError, ReasoningEffort},
 };
-pub(crate) use stream::{
-    DecodedStreamEvent, OpenAiToolCallAccumulator, OpenAiToolCallDelta, decode_stream_payload,
-};
+pub(crate) use stream::{DecodedStreamEvent, OpenAiToolCallAccumulator, decode_stream_payload};
 
 const FUNCTION_TOOL_TYPE: &str = "function";
 const MAX_PROVIDER_CALL_ID_CHARACTERS: usize = 512;
@@ -253,6 +251,7 @@ pub(crate) struct OpenAiToolResult {
 #[cfg(test)]
 mod tests {
     use super::super::super::limits::MAX_STREAMED_ARGUMENT_BYTES;
+    use super::stream::OpenAiToolCallDelta;
     use super::*;
 
     /// Decodes one complete call delta and returns its accumulator.
