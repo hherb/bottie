@@ -331,9 +331,27 @@ shares the live store's migration marker), #322 (migration lock) and #323 (backu
 PR #328, with the dropped causes in the semantic indexer (#226).
 Found clean: branching, retention, lifecycle cascades, `memory_lexical/filters/open/tool/file_tool`.
 
+**Native tools, done 2026-12-28 (PR #356).** `credentials*.rs`, `tool_contract/**` argument validation,
+`generation*.rs` cancellation paths, `web_fetch/extraction.rs`, and the OpenAI, Ollama, oMLX and Anthropic tool-call
+decoding. Fixed:
+
+- A fetched page of 17 KB could make the HTML parser build 2.25 million nodes; the parser now counts and refuses.
+- Page text: `<noscript>` could take the rest of the page, the words of neighbouring elements were joined, text
+  that the markup itself hides was kept, and an inline SVG's title could become the page title.
+- An error object in an OpenAI-compatible or oMLX stream was read as an empty chunk, so a cut-off reply could be
+  stored as complete. Four harmless server variants ended the stream.
+- An Ollama stream could add tool calls without end, and Anthropic block starts did not count toward the text limit.
+  An empty Anthropic text block was sent back, which the Messages API refuses.
+- Python source could run something other than the approval showed (encoding declaration, lone carriage return,
+  direction controls). Invalid Python arguments were reported as a failed approval.
+
+Filed: #348 (a saved key follows a changed endpoint), #349 (credential follow-ups), #350 (reused tool-call ids),
+#351 (a reply cut at the token limit looks complete), #352 (Stop during a tool), #353 (a restore does not see a
+Kastellan task), #354 (web fetch leftovers) and #355 (schemas looser than the validators).
+Found clean: no secret reaches the WebView, a log or an error; SSE and NDJSON framing; result order and id pairing;
+closed field sets and numeric bounds of the tool contracts; run registration and the terminal-state guards.
+
 Not audited yet:
 
-- **Native tools:** `credentials*.rs`, `tool_contract/**` argument validation, `generation*.rs` cancellation paths,
-  `web_fetch/extraction.rs`, and the Ollama, oMLX and Anthropic tool-call decoding.
 - **Workers:** microphone and system speech, the diffusers worker scripts, the Swift, Windows AppContainer and macOS XPC
   code, and the release and packaging scripts in `scripts/`.

@@ -4,18 +4,30 @@ Last verified: 2026-12-28 (branch `audit/native-tools-followup`, from `main` at 
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-28, PRs up to #345 are merged. In work: the native-tools slice of the
-   follow-up audit (branch `audit/native-tools-followup`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-28, PRs up to #345 are merged. In review: PR #356 (native-tools slice of
+   the follow-up audit; branch `audit/native-tools-followup`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
    - **14** (answer links): click a link in the running app first; if dead, add a scoped opener.
    - **19** (batch export memory): low priority; stream conversations into the ZIP writer.
 
-   Doable here: the next slices of the follow-up audit in `FIX_BOTTIE.md` (native tools, then workers). Of #226 only
-   the spawners outside `SPAWN_LOCK` are left. That may have shown up once: on 2026-12-10 the Kastellan test
+   Doable here: the last slice of the follow-up audit in `FIX_BOTTIE.md` (workers). Of #226 only the spawners
+   outside `SPAWN_LOCK` are left. That may have shown up once: on 2026-12-10 the Kastellan test
    `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs on a heavily loaded Mac
    (details in the issue). If it recurs, do it.
+
+   Filed by the native-tools audit (PR #356). Each of the first three needs a decision from the user first; the
+   issue suggests one:
+   - #348: a saved API key goes to a changed endpoint (Localmail origin, OpenAI or Anthropic base URL).
+   - #350: a provider that reuses a tool-call id in a later round ends the generation.
+   - #351: a reply cut at the output-token limit is shown as complete.
+   - #352: Stop during a tool. The tool keeps running, its audit row gets no result, and Stop can be stored as
+     Failed.
+   - #353: a restore does not see a running Kastellan task.
+   - #349 (credentials: the unlock prompt can block the main thread, one bad keychain item locks all, dropped
+     causes), #354 (web fetch: a cut page is not marked, XHTML `<script/>`, slow deep nesting) and #355 (schemas
+     looser than the validators, two OpenAI stream variants).
 
    Also doable here, filed by the review of PR #328:
    - #334: folders a restore renames into place are not synced; test gaps left by PR #328. Two gaps are closed: the
@@ -67,6 +79,35 @@ Last verified: 2026-12-28 (branch `audit/native-tools-followup`, from `main` at 
        bytes, so rerun both DGX rebuilds and closures before relying on that evidence.
 
 ## Audit fixes done
+
+2026-12-28 (native-tools slice of the follow-up audit, PR #356): no schema change, no frontend change.
+
+- Five reviewers read the credentials, tool arguments, generation cancellation, web-page extraction and provider
+  tool-call decoding. What is fixed was first reproduced by a failing test, apart from the Ollama limit. What is
+  filed (#348 to #355) was read in the code, not reproduced.
+- Web fetch: a page of 17 KB could make the HTML parser build 2.25 million nodes (about 18 million at the 48 KiB
+  limit). The parser now runs behind `extraction/bounded_dom.rs`, which counts nodes and refuses the page as
+  malformed past twice the largest source size. `html5ever` is a direct dependency for that, at the version
+  `dom_query` already used.
+- Web fetch text: `<noscript>` is read as a browser with scripting reads it, so markup left open in it no longer
+  takes the rest of the page. `dt`, `dd`, `header`, `nav`, `main`, `footer`, `option` and others end a line or a
+  paragraph (`Price40` before), and a `<br>` in `<pre>` is a line end. `[hidden]`, `noembed`, `noframes` and elements
+  whose own style hides them are dropped. The page title is the one in `<head>`, not an inline SVG's.
+- OpenAI-compatible and oMLX: an error object sent in place of a stream chunk fails the reply with the provider's
+  message. Before, it was read as an empty chunk, and with `[DONE]` after it a cut-off reply was stored as complete.
+  Also accepted now: `"tool_calls": null`, an id or type repeated as `""`, a call without a type, and `""` as the
+  arguments of a tool that takes none.
+- Ollama: at most 64 tool calls in one response and 64 KiB of arguments per call (`MAX_STREAMED_TOOL_CALLS` in
+  `inference/limits.rs`, shared by the three adapters).
+- Anthropic: what a block starts with counts toward the round's text limit, a response has at most 1,024 blocks,
+  and a text block without text is not sent back with the tool results.
+- Python: source with an encoding declaration other than UTF-8 in its first two lines, a carriage return on its
+  own, or a direction control is refused (`runs_as_shown` in `tool_contract/python.rs`). Each made Python run
+  something other than the approval dialog showed; the first two were confirmed on CPython 3. Invalid Python
+  arguments are reported as invalid, no longer as a failed approval.
+- `inference/openai/protocol.rs` is below the cap: its stream half moved to `protocol/stream.rs` (a verbatim move).
+- Not exercised: any of this in the running app or against a real provider. The server behaviours behind the four
+  accepted OpenAI variants were recalled, not checked against a server.
 
 2026-12-28 (SvelteKit 3, #342, PR #345, merged): no schema change, no Rust change.
 
@@ -317,19 +358,21 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2026-12-28)
 
-- Rust: `cargo test` passes 1165 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1182 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 66 `warning:` lines (style lints, none new). The Python helper's 11 tests pass on
   Wasmtime 48.0.7 with the real runtime (`BOTTIE_PYTHON_WASI_RUNTIME`, `--release -- --include-ignored`; without
   `--release` a busy Mac can hit the 30 s limit).
-- Over 500 lines: 10 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
-  (562), then `storage/export.rs` and `inference/openai/protocol.rs` (540 each). Frontend:
-  `storage.ts` (583), `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next
-  touch it. Close to the cap: `migration_rollback_tests.rs` (500), `semantic_indexer.rs` (492), `memory_semantic.rs`
-  (490), `migration_rollback.rs` (476) and `restore_fault_tests.rs` (457).
-- Frontend: `npm test` passes 618 tests, `npm run performance:frontend` 7. `npm run check` reports 0 errors and 86
-  deprecation warnings (#343). The website passes its 2 (not rerun on 2026-12-28). `page-state-runs.test.ts` is 515
+- Over 500 lines: 9 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
+  (562), `storage/export.rs` (540) and `storage/attachments.rs` (532). Frontend: `storage.ts` (583),
+  `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next touch it. Close to
+  the cap: `migration_rollback_tests.rs` and `inference/ollama/tests.rs` (500 each), `semantic_indexer.rs` (492),
+  `memory_semantic.rs` and `inference/anthropic/tests.rs` (490 each), `python_execution_tests.rs` (489) and
+  `migration_rollback.rs` (476).
+- Frontend (not rerun for PR #356, which changes no frontend file): `npm test` passes 618 tests,
+  `npm run performance:frontend` 7. `npm run check` reports 0 errors and 86 deprecation warnings (#343). The website
+  passes its 2 (not rerun on 2026-12-28). `page-state-runs.test.ts` is 515
   lines; split it when it is next touched.
 - `dependencies:check`, `notices:check`, `release:assets:check` and `format:check` pass. No inventory entry is
   `review-required`; the release-candidate gate itself was not run.
