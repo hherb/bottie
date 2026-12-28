@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-28 (branch `fix/sveltekit-3-and-workflow-guard-ci`, from `main` at PR #341's merge).
+Last verified: 2026-12-28 (branch `audit/native-tools-followup`, from `main` at PR #345's merge).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-28, PRs up to #341 are merged. In review: PR #345 (SvelteKit 3 and #342;
-   branch `fix/sveltekit-3-and-workflow-guard-ci`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-28, PRs up to #345 are merged. In work: the native-tools slice of the
+   follow-up audit (branch `audit/native-tools-followup`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -68,7 +68,7 @@ Last verified: 2026-12-28 (branch `fix/sveltekit-3-and-workflow-guard-ci`, from 
 
 ## Audit fixes done
 
-2026-12-28 (SvelteKit 3, #342, PR #345): no schema change, no Rust change.
+2026-12-28 (SvelteKit 3, #342, PR #345, merged): no schema change, no Rust change.
 
 - SvelteKit 3.7.0 with `adapter-static` 4.0.2, the Svelte plugin 7.4.0, Vite 8.4.6, Svelte 5.63.0 and TypeScript 6.0.3.
   This closes the four `@sveltejs/kit` alerts and the `cookie` one. Node 22.17 or later is required (`package.json`,
