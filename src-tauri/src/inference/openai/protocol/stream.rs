@@ -20,6 +20,8 @@ struct StreamChunk {
     usage: Option<WireUsage>,
     /// Sent in place of a chunk when the server fails in the middle of a reply.
     error: Option<Value>,
+    /// `"error"` when the event itself is an error object, as an HTTP error body can be.
+    object: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -84,13 +86,22 @@ pub(crate) fn decode_stream_payload(payload: &str) -> Result<DecodedStreamEvent,
             Some(error.to_string()),
         )
     })?;
-    // Not an error: an `error` field that is present and empty.
-    let no_error = |error: &Value| {
-        error.as_str().is_some_and(str::is_empty)
-            || error.as_object().is_some_and(|it| it.is_empty())
+    // Not an error: an `error` field that is present and empty, in whatever type.
+    let no_error = |error: &Value| match error {
+        Value::Null => true,
+        Value::Bool(flag) => !flag,
+        Value::Number(number) => number.as_f64() == Some(0.0),
+        Value::String(text) => text.is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(fields) => fields.is_empty(),
     };
     if let Some(error) = chunk.error.filter(|error| !no_error(error)) {
         return Err(stream_error(&error));
+    }
+    if chunk.object.as_deref() == Some("error") {
+        return Err(stream_error(
+            &serde_json::from_str(payload).unwrap_or_default(),
+        ));
     }
     let delta = chunk
         .choices
@@ -114,21 +125,32 @@ pub(crate) fn decode_stream_payload(payload: &str) -> Result<DecodedStreamEvent,
 /// Turns the error object of a stream event into the failure of the whole reply.
 ///
 /// The message is the provider's own when it sent one, either as `{"message": …}` or as a
-/// bare string, cut to the length Bottie shows.
+/// bare string. Without one, a fixed sentence names the `type` or `code` that the provider
+/// sent. The sentence names no provider: oMLX shares it. Either is cut to the length Bottie
+/// shows.
 fn stream_error(error: &Value) -> ProviderError {
-    let message = error
+    const NO_MESSAGE: &str = "The provider reported an error in the middle of its reply";
+    let field = |key: &str| match error.get(key)? {
+        Value::String(text) => Some(text.trim().to_owned()).filter(|text| !text.is_empty()),
+        Value::Number(number) => Some(number.to_string()),
+        _ => None,
+    };
+    let own = error
         .get("message")
         .unwrap_or(error)
         .as_str()
-        .filter(|message| !message.trim().is_empty())
-        .map_or_else(
-            || {
-                "The OpenAI-compatible provider reported an error in the middle of its reply."
-                    .to_owned()
-            },
-            |message| truncate_provider_message(message.to_owned()),
-        );
-    ProviderError::server(message, Some("OpenAI-compatible stream error".into()))
+        .filter(|message| !message.trim().is_empty());
+    let message = match own {
+        Some(message) => message.to_owned(),
+        None => match field("type").or_else(|| field("code")) {
+            Some(kind) => format!("{NO_MESSAGE}: {kind}."),
+            None => format!("{NO_MESSAGE}."),
+        },
+    };
+    ProviderError::server(
+        truncate_provider_message(message),
+        Some("OpenAI-compatible stream error".into()),
+    )
 }
 
 #[derive(Default)]
@@ -182,7 +204,8 @@ impl OpenAiToolCallAccumulator {
         Ok(())
     }
 
-    /// Finalizes ordered calls only when identity, function kind, name, and object JSON are valid.
+    /// Finalizes ordered calls only when identity, name, and object JSON are valid, and the
+    /// kind is `function` or missing. Empty arguments are an empty object.
     pub(crate) fn finish(self) -> Result<Vec<OpenAiToolCall>, ProviderError> {
         self.calls
             .into_values()
@@ -192,7 +215,8 @@ impl OpenAiToolCallAccumulator {
                     MAX_PROVIDER_CALL_ID_CHARACTERS,
                     "missing or overlong provider call identity",
                 )?;
-                // Some servers leave the type out; a function call is the only kind there is.
+                // Some servers leave the type out; a function call is the only kind Bottie
+                // asks for.
                 if call.kind.is_some_and(|kind| kind != FUNCTION_TOOL_TYPE) {
                     return Err(malformed_tool_call("tool-call type was not function"));
                 }
@@ -258,6 +282,7 @@ fn malformed_tool_call(diagnostic: &'static str) -> ProviderError {
 mod tests {
     use serde_json::json;
 
+    use super::super::super::super::limits::MAX_PROVIDER_MESSAGE_CHARACTERS;
     use super::super::super::super::types::ProviderErrorCode;
     use super::*;
 
@@ -282,8 +307,21 @@ mod tests {
             ),
             (json!({"error": "engine crashed"}), "engine crashed"),
             (
+                json!({"error": {"code": 429, "type": "rate_limit_exceeded"}}),
+                "The provider reported an error in the middle of its reply: rate_limit_exceeded.",
+            ),
+            (
                 json!({"error": {"code": 500}}),
-                "The OpenAI-compatible provider reported an error in the middle of its reply.",
+                "The provider reported an error in the middle of its reply: 500.",
+            ),
+            (
+                json!({"error": true}),
+                "The provider reported an error in the middle of its reply.",
+            ),
+            // The event itself is the error object.
+            (
+                json!({"object": "error", "message": "overloaded", "code": 503}),
+                "overloaded",
             ),
         ] {
             let error = decode_stream_payload(&payload.to_string())
@@ -293,11 +331,55 @@ mod tests {
             assert_eq!(error.message, message);
         }
 
-        for no_error in [json!(null), json!({}), json!("")] {
+        for no_error in [
+            json!(null),
+            json!({}),
+            json!(""),
+            json!(false),
+            json!(0),
+            json!([]),
+        ] {
             let chunk = json!({"error": no_error, "choices": [{"delta": {"content": "hi"}}]});
             let event = decode_stream_payload(&chunk.to_string()).unwrap();
             assert_eq!(event.text_delta, "hi");
         }
+    }
+
+    #[test]
+    fn a_long_error_message_in_the_stream_is_cut() {
+        let long = "k".repeat(5_000);
+        for payload in [json!({"error": {"message": long}}), json!({"error": long})] {
+            let error = decode_stream_payload(&payload.to_string())
+                .err()
+                .expect("an error object must fail the stream");
+            assert_eq!(
+                error.message.chars().count(),
+                MAX_PROVIDER_MESSAGE_CHARACTERS + 1
+            );
+            assert!(error.message.ends_with('…'));
+        }
+    }
+
+    #[test]
+    fn a_stream_opens_no_more_calls_than_the_limit() {
+        let call = |index: usize| {
+            json!([{"index": index, "id": format!("call_{index}"), "type": "function",
+                "function": {"name": "current_time", "arguments": "{}"}}])
+        };
+        let full: Vec<Value> = (0..MAX_STREAMED_TOOL_CALLS).map(call).collect();
+        assert_eq!(accumulate(&full).unwrap().len(), MAX_STREAMED_TOOL_CALLS);
+
+        // A later fragment of a call that is already open is not one more call.
+        let mut continued = full.clone();
+        continued.push(json!([{"index": 0, "function": {"arguments": ""}}]));
+        assert_eq!(
+            accumulate(&continued).unwrap().len(),
+            MAX_STREAMED_TOOL_CALLS
+        );
+
+        let mut over = full;
+        over.push(call(MAX_STREAMED_TOOL_CALLS));
+        assert!(accumulate(&over).is_err());
     }
 
     #[test]

@@ -40,13 +40,20 @@ pub(crate) fn python_tool_definition() -> ToolDefinition {
             "properties": {
                 "source": {
                     "type": "string",
-                    "description": "Complete Python source to show for approval before execution.",
+                    "description": concat!(
+                        "Complete Python source to show for approval before execution. Refused: ",
+                        "an encoding declaration other than UTF-8, a carriage return on its own, ",
+                        "and text-direction control characters."
+                    ),
                     "minLength": 1,
                     "maxLength": MAX_PYTHON_SOURCE_BYTES
                 },
                 "purpose": {
                     "type": "string",
-                    "description": "Brief user-visible explanation of why the source should run.",
+                    "description": concat!(
+                        "Brief user-visible explanation of why the source should run. Refused: ",
+                        "text-direction control characters."
+                    ),
                     "minLength": 1,
                     "maxLength": MAX_PYTHON_PURPOSE_CHARACTERS
                 }

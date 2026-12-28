@@ -17,8 +17,9 @@ use crate::inference::{
 
 const MAX_PROVIDER_CALL_ID_CHARACTERS: usize = 512;
 const MAX_TOOL_NAME_CHARACTERS: usize = 128;
-/// Most content blocks one streamed response may carry. A reply has a few, and one with the
-/// most tool calls and a thought before each has about 130.
+/// Most content blocks kept from one streamed response. A reply has a few, and one with the
+/// most tool calls and a thought before each has about 130. A block of an unknown type is
+/// dropped when it stops and does not count.
 const MAX_STREAMED_CONTENT_BLOCKS: usize = 1_024;
 
 /// Reconstructs ordered Messages content blocks and tool arguments across streamed fragments.
@@ -30,7 +31,8 @@ pub(in crate::inference::anthropic) struct AnthropicResponseAccumulator {
     saw_usage: bool,
     stop_reason: Option<String>,
     completed: bool,
-    /// Text, thinking, and signature bytes streamed so far across every block in this round.
+    /// Text, thinking, signature, and redacted-thinking bytes streamed so far across every
+    /// block in this round.
     streamed_text_bytes: usize,
 }
 

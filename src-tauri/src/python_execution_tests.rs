@@ -285,6 +285,9 @@ async fn invalid_arguments_are_reported_as_invalid_and_not_as_a_failed_approval(
         error.code,
         crate::python_execution::PythonExecutionErrorCode::InvalidRequest
     );
+    // Nothing was approved, and the model needs the rules to correct its call.
+    assert!(!error.message.contains("approved"));
+    assert!(error.message.contains("encoding declaration"));
     assert!(runner.requests.lock().unwrap().is_empty());
 }
 
@@ -319,7 +322,8 @@ fn helper_request_uses_only_the_closed_stdin_shape() {
         oversized.code,
         crate::python_execution::PythonExecutionErrorCode::InvalidRequest
     );
-    assert!(!oversized.message.contains('x'));
+    // The fixed message has an `x` of its own; the source is a run of them.
+    assert!(!oversized.message.contains("xx"));
 }
 
 #[test]

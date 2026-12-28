@@ -107,7 +107,8 @@ The audit's baseline:
 - [x] **6. A hostile or buggy OpenAI-compatible server can make memory grow without limit**
   - **Status:** Done 2026-10-30: shared `inference/limits.rs`; per-round text cap is per round, not per field. Memory is bounded by the caps; stream duration is not, because the idle timeout still resets on every chunk.
   - **Where:**
-    - `src-tauri/src/inference/openai/protocol.rs:368-373` (`OpenAiToolCallAccumulator::extend`).
+    - `src-tauri/src/inference/openai/protocol/stream.rs` (`OpenAiToolCallAccumulator::extend`; in `protocol.rs`
+      when this was written).
     - `src-tauri/src/inference/sse.rs:13-16` and `:42-56` (`SseDecoder`).
     - `src-tauri/src/inference/ollama/protocol.rs:429-446` (NDJSON decoder).
     - Streamed content and reasoning: `openai.rs:242-249`, `ollama.rs:194-200`, `omlx.rs:220`, `anthropic.rs:166`.
@@ -336,6 +337,7 @@ Found clean: branching, retention, lifecycle cascades, `memory_lexical/filters/o
 decoding. Fixed:
 
 - A fetched page of 17 KB could make the HTML parser build 2.25 million nodes; the parser now counts and refuses.
+  The first version of that limit let a page of 5 KB panic the parser; the review of the PR found it.
 - Page text: `<noscript>` could take the rest of the page, the words of neighbouring elements were joined, text
   that the markup itself hides was kept, and an inline SVG's title could become the page title.
 - An error object in an OpenAI-compatible or oMLX stream was read as an empty chunk, so a cut-off reply could be
@@ -347,7 +349,8 @@ decoding. Fixed:
 
 Filed: #348 (a saved key follows a changed endpoint), #349 (credential follow-ups), #350 (reused tool-call ids),
 #351 (a reply cut at the token limit looks complete), #352 (Stop during a tool), #353 (a restore does not see a
-Kastellan task), #354 (web fetch leftovers) and #355 (schemas looser than the validators).
+Kastellan task), #354 (web fetch leftovers), #355 (schemas looser than the validators) and #357 (left by the review
+of the PR).
 Found clean: no secret reaches the WebView, a log or an error; SSE and NDJSON framing; result order and id pairing;
 closed field sets and numeric bounds of the tool contracts; run registration and the terminal-state guards.
 

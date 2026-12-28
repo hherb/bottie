@@ -17,11 +17,12 @@ pub(super) const MAX_WEB_FETCH_PUBLICATION_BYTES: usize = 256;
 const HTML_MEDIA_TYPE: &str = "text/html";
 const XHTML_MEDIA_TYPE: &str = "application/xhtml+xml";
 const PLAIN_TEXT_MEDIA_TYPE: &str = "text/plain";
-/// Most nodes one page may ask the parser for.
+/// Most nodes one page may ask the parser for. An attribute counts as a node.
 ///
-/// Every element, comment and run of text takes at least one byte of the source, apart from
-/// the few elements that the parser adds itself (`html`, `head`, `body`, `tbody`). Twice the
-/// largest accepted source is therefore out of reach of a page that does not multiply nodes.
+/// Every element, attribute, comment and run of text takes at least one byte of the source,
+/// apart from the few elements that the parser adds itself (`html`, `head`, `body`, and
+/// `tbody`, `tr` and `colgroup` in a table). Twice the largest accepted source is therefore
+/// out of reach of a page that does not multiply nodes.
 const MAX_WEB_FETCH_DOM_NODES: usize = 2 * MAX_WEB_FETCH_RESPONSE_BYTES;
 /// Elements whose text is not page content, and elements that the markup itself hides.
 ///
@@ -84,11 +85,11 @@ fn extract_html(source: &str) -> Result<ExtractedPage, WebFetchError> {
     let document = parse_html(source, MAX_WEB_FETCH_DOM_NODES).ok_or_else(malformed_response)?;
     let title =
         first_meta_content(&document, TITLE_META_KEYS, MAX_WEB_FETCH_TITLE_BYTES).or_else(|| {
-            bounded_inline(
-                // Not any `title`: a drawing (`svg`) names itself with one too.
-                &document.select_single("head > title").text(),
-                MAX_WEB_FETCH_TITLE_BYTES,
-            )
+            // Not any `title`: a drawing (`svg`) names itself with one too. Not only one in
+            // the head: the parser moves a title that follows other content into the body.
+            let titles = document.select("title");
+            let title = titles.nodes().iter().find(|title| !title.is("svg title"))?;
+            bounded_inline(&title.text(), MAX_WEB_FETCH_TITLE_BYTES)
         });
     let published_at = first_meta_content(
         &document,
@@ -108,21 +109,33 @@ fn extract_html(source: &str) -> Result<ExtractedPage, WebFetchError> {
     })
 }
 
-/// Removes the elements of [`NON_CONTENT_SELECTOR`], with everything inside them.
+/// Removes the elements of [`NON_CONTENT_SELECTOR`] and the elements inside `body` whose own
+/// `style` hides them, with everything inside them.
 fn remove_hidden_content(document: &Document) {
     document.select(NON_CONTENT_SELECTOR).remove();
-    // The selector cannot skip the spaces that a style may have around its colon.
     for styled in document.select("body [style]").nodes() {
-        let style = styled.attr("style").unwrap_or_default();
-        let compact = style
-            .chars()
-            .filter(|character| !character.is_whitespace())
-            .collect::<String>()
-            .to_ascii_lowercase();
-        if compact.contains("display:none") || compact.contains("visibility:hidden") {
+        if style_hides(&styled.attr("style").unwrap_or_default()) {
             styled.remove_from_parent();
         }
     }
+}
+
+/// Whether an inline style has the declaration `display: none` or `visibility: hidden`.
+///
+/// The property name is compared whole: `backface-visibility: hidden` hides nothing.
+fn style_hides(style: &str) -> bool {
+    style.split(';').any(|declaration| {
+        let Some((property, value)) = declaration.split_once(':') else {
+            return false;
+        };
+        // What follows `!` is `important`, which does not change the value.
+        let value = value.split('!').next().unwrap_or_default().trim();
+        match property.trim().to_ascii_lowercase().as_str() {
+            "display" => value.eq_ignore_ascii_case("none"),
+            "visibility" => value.eq_ignore_ascii_case("hidden"),
+            _ => false,
+        }
+    })
 }
 
 /// Makes the text formatter break lines where it would join the words of two elements.

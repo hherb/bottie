@@ -28,6 +28,8 @@ Last verified: 2026-12-28 (branch `audit/native-tools-followup`, from `main` at 
    - #349 (credentials: the unlock prompt can block the main thread, one bad keychain item locks all, dropped
      causes), #354 (web fetch: a cut page is not marked, XHTML `<script/>`, slow deep nesting) and #355 (schemas
      looser than the validators, two OpenAI stream variants).
+   - #357, left by the review of PR #356: a wrapper hidden until a script shows it comes out empty,
+     `finish_reason: "error"` is ignored, characters the approval dialog may draw differently, and test gaps.
 
    Also doable here, filed by the review of PR #328:
    - #334: folders a restore renames into place are not synced; test gaps left by PR #328. Two gaps are closed: the
@@ -86,26 +88,38 @@ Last verified: 2026-12-28 (branch `audit/native-tools-followup`, from `main` at 
   tool-call decoding. What is fixed was first reproduced by a failing test, apart from the Ollama limit. What is
   filed (#348 to #355) was read in the code, not reproduced.
 - Web fetch: a page of 17 KB could make the HTML parser build 2.25 million nodes (about 18 million at the 48 KiB
-  limit). The parser now runs behind `extraction/bounded_dom.rs`, which counts nodes and refuses the page as
-  malformed past twice the largest source size. `html5ever` is a direct dependency for that, at the version
-  `dom_query` already used.
+  limit). The parser now runs behind `extraction/bounded_dom.rs`, which counts nodes and attributes, feeds the
+  parser one tag at a time, and stops it and refuses the page as malformed past twice the largest source size.
+  `html5ever` is a direct dependency for that, at the version `dom_query` already used.
 - Web fetch text: `<noscript>` is read as a browser with scripting reads it, so markup left open in it no longer
   takes the rest of the page. `dt`, `dd`, `header`, `nav`, `main`, `footer`, `option` and others end a line or a
   paragraph (`Price40` before), and a `<br>` in `<pre>` is a line end. `[hidden]`, `noembed`, `noframes` and elements
-  whose own style hides them are dropped. The page title is the one in `<head>`, not an inline SVG's.
+  whose own style hides them are dropped. The page title is the first `title` outside an SVG.
 - OpenAI-compatible and oMLX: an error object sent in place of a stream chunk fails the reply with the provider's
   message. Before, it was read as an empty chunk, and with `[DONE]` after it a cut-off reply was stored as complete.
   Also accepted now: `"tool_calls": null`, an id or type repeated as `""`, a call without a type, and `""` as the
   arguments of a tool that takes none.
 - Ollama: at most 64 tool calls in one response and 64 KiB of arguments per call (`MAX_STREAMED_TOOL_CALLS` in
   `inference/limits.rs`, shared by the three adapters).
-- Anthropic: what a block starts with counts toward the round's text limit, a response has at most 1,024 blocks,
-  and a text block without text is not sent back with the tool results.
+- Anthropic: what a block starts with counts toward the round's text limit, at most 1,024 blocks of a response
+  are kept (a block of an unknown type is dropped and does not count), and a text block without text is not sent
+  back with the tool results.
 - Python: source with an encoding declaration other than UTF-8 in its first two lines, a carriage return on its
   own, or a direction control is refused (`runs_as_shown` in `tool_contract/python.rs`). Each made Python run
   something other than the approval dialog showed; the first two were confirmed on CPython 3. Invalid Python
   arguments are reported as invalid, no longer as a failed approval.
 - `inference/openai/protocol.rs` is below the cap: its stream half moved to `protocol/stream.rs` (a verbatim move).
+- The review of the PR found, and the PR now fixes, each reproduced by a failing test first:
+  - The first node limit handed the parser one stand-in element for every node over the budget. `html5ever` finds
+    its place by element names, so a page of 5 KB made it panic (`no current element`) in the generation task. The
+    sink now builds real nodes and only counts; `parse_html` stops between two tags.
+  - Attributes did not count, and the parser copies them with each reopened element. They count as nodes now.
+  - `backface-visibility: hidden` was read as `visibility: hidden` and dropped visible text. A `title` that the
+    parser moved into the body was lost.
+  - OpenAI-compatible and oMLX: an event that is itself an error object (`"object": "error"`) fails the reply,
+    `false`, `0` and `[]` in `error` are no error, and an error without a message names its `type` or `code`.
+  - A refused Python call told the model "The approved Python request is no longer valid". The message and the
+    schema now name the rules.
 - Not exercised: any of this in the running app or against a real provider. The server behaviours behind the four
   accepted OpenAI variants were recalled, not checked against a server.
 
@@ -358,7 +372,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2026-12-28)
 
-- Rust: `cargo test` passes 1182 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1187 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 66 `warning:` lines (style lints, none new). The Python helper's 11 tests pass on
@@ -367,13 +381,11 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 - Over 500 lines: 9 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
   (562), `storage/export.rs` (540) and `storage/attachments.rs` (532). Frontend: `storage.ts` (583),
   `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next touch it. Close to
-  the cap: `migration_rollback_tests.rs` and `inference/ollama/tests.rs` (500 each), `semantic_indexer.rs` (492),
-  `memory_semantic.rs` and `inference/anthropic/tests.rs` (490 each), `python_execution_tests.rs` (489) and
-  `migration_rollback.rs` (476).
-- Frontend (not rerun for PR #356, which changes no frontend file): `npm test` passes 618 tests,
-  `npm run performance:frontend` 7. `npm run check` reports 0 errors and 86 deprecation warnings (#343). The website
-  passes its 2 (not rerun on 2026-12-28). `page-state-runs.test.ts` is 515
-  lines; split it when it is next touched.
+  the cap: `migration_rollback_tests.rs` and `inference/ollama/tests.rs` (500 each), `python_execution_tests.rs`
+  (493), `semantic_indexer.rs` (492), `memory_semantic.rs` (490) and `migration_rollback.rs` (476).
+- Frontend (PR #356 changes no frontend file): `npm test` passes 618 tests, `npm run performance:frontend` 7 (not
+  rerun). `npm run check` reports 0 errors and 86 deprecation warnings (#343). The website passes its 2 (not rerun
+  on 2026-12-28). `page-state-runs.test.ts` is 515 lines; split it when it is next touched.
 - `dependencies:check`, `notices:check`, `release:assets:check` and `format:check` pass. No inventory entry is
   `review-required`; the release-candidate gate itself was not run.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).

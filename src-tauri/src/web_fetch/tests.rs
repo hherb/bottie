@@ -421,9 +421,13 @@ fn drops_text_that_the_markup_itself_hides() {
         "<p style=\"color: red; DISPLAY : none\">inline display</p>",
         "<p style=\"visibility:hidden\">inline visibility</p>",
         "<noembed>no embed</noembed><noframes>no frames</noframes>",
+        "<p style=\"display: none !important\">important display</p>",
+        "<div style=\"display:none\"><p style=\"display:block\">inside a hidden one</p></div>",
         "<p style=\"display: block\">Seen</p>",
+        // A property whose name only ends like one that hides.
+        "<p style=\"backface-visibility: hidden; --card-display:none\">Also seen</p>",
     ));
-    assert_eq!(page.content, "Seen");
+    assert_eq!(page.content, "Seen\n\nAlso seen");
 
     // Some pages hide their whole body until a script shows it. That text is the page.
     for body in ["<body hidden>", "<body style=\"display:none\">"] {
@@ -441,6 +445,10 @@ fn the_title_of_a_drawing_is_not_the_title_of_the_page() {
 
     let both = html_page("<title>Page</title><body><svg><title>Close icon</title></svg>");
     assert_eq!(both.title.as_deref(), Some("Page"));
+
+    // The `div` ends the head, so the parser puts the title into the body, as a browser does.
+    let moved = html_page("<head><div></div><title>Page</title></head><svg><title>Icon</title>");
+    assert_eq!(moved.title.as_deref(), Some("Page"));
 }
 
 #[test]

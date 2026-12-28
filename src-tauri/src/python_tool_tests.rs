@@ -196,8 +196,22 @@ fn refuses_source_that_would_not_run_as_the_approval_shows_it() {
             "{source:?} must be refused"
         );
     }
-    let purpose = json!({"source": "print(1)", "purpose": "Calculate\u{202e}."});
-    assert!(validate_python_tool_arguments(RUN_PYTHON_TOOL_NAME, &purpose).is_err());
+    // Every direction control on its own, in the source and in the purpose.
+    let controls = [
+        '\u{061c}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}',
+        '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
+    ];
+    for control in controls {
+        for arguments in [
+            json!({"source": format!("print(1)  # {control}"), "purpose": "Calculate."}),
+            json!({"source": "print(1)", "purpose": format!("Calculate{control}.")}),
+        ] {
+            assert!(
+                validate_python_tool_arguments(RUN_PYTHON_TOOL_NAME, &arguments).is_err(),
+                "{control:?} must be refused"
+            );
+        }
+    }
 
     let shown = [
         "# -*- coding: utf-8 -*-\nprint('é')",

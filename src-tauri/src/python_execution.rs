@@ -83,7 +83,7 @@ pub(crate) enum PythonExecutionOutcome {
 pub(crate) enum PythonExecutionErrorCode {
     /// Approval publication or exact-call resolution failed closed.
     ApprovalFailed,
-    /// The approved call no longer satisfied the closed Python contract.
+    /// The call did not satisfy the closed Python contract, before or after approval.
     InvalidRequest,
     /// The bundled helper could not be launched or completed safely.
     HelperFailed,
@@ -454,9 +454,13 @@ pub(super) fn execution_error(code: PythonExecutionErrorCode) -> PythonExecution
         PythonExecutionErrorCode::ApprovalFailed => {
             "Bottie could not complete Python approval safely."
         }
-        PythonExecutionErrorCode::InvalidRequest => {
-            "The approved Python request is no longer valid."
-        }
+        // The model reads this, so it names the rules that no schema states.
+        PythonExecutionErrorCode::InvalidRequest => concat!(
+            "The Python request is not valid. Send only source and purpose, as text within ",
+            "their size limits. Neither may hold a text-direction control character, and the ",
+            "source may not hold an encoding declaration other than UTF-8 or a carriage ",
+            "return on its own."
+        ),
         PythonExecutionErrorCode::HelperFailed => {
             "Bottie could not complete the isolated Python helper."
         }
