@@ -22,8 +22,8 @@
   "inputs": {
     "package.json": "264c2d785d8084943a7c023f410943eb82117e8c8e352840633fcfd88a4e5734",
     "package-lock.json": "9952f60c2e97c60f46102f079fbf9b08ea722d9a2850d8b8ec44ba6a629849fe",
-    "src-tauri/Cargo.toml": "debc9fa52cdddfd4733f374dddfac2e7c467c30958fd56544200e36ac88db150",
-    "src-tauri/Cargo.lock": "fb70e46f0deb70547bcdc18ccd9de52f7111672ddbe76144258b4aab2988b83a",
+    "src-tauri/Cargo.toml": "5704f4f2eedf73e5838921518541855a925690ea33642494e2d53bfb45d0dd5d",
+    "src-tauri/Cargo.lock": "6e3d164252124582dc490788007eb39a29bb555adfa4f8fe192c75ab52ccade7",
     "src-tauri/tauri.conf.json": "b09263d48196ed23471c93e379bcfb744ffa2ad0d62641b244e369b2c5056755",
     "src-tauri/tauri.updater.conf.json": "c1d7d16c801bc2b87747d5b0a71f8fae927122e4897453eea23e51e98b191e33",
     "src-tauri/src/semantic_indexer.rs": "6c9a68ce20dd3dfeb971faaae16095fb66440273063871cdadd282fd9e183c91",
@@ -4931,7 +4931,7 @@
       "version": "0.38.0",
       "licence": "MIT OR Apache-2.0",
       "classification": "notice-required",
-      "direct": false,
+      "direct": true,
       "scope": "runtime-graph",
       "targets": [
         "aarch64-apple-darwin",
