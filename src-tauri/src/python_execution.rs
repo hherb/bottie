@@ -19,7 +19,10 @@ use serde::{Deserialize, Serialize};
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 use crate::python_process_transport::execute_private_pipe_process;
 use crate::{
-    python_approval::{PythonApprovalController, PythonApprovalError, PythonApprovalResolution},
+    python_approval::{
+        PythonApprovalController, PythonApprovalError, PythonApprovalErrorCode,
+        PythonApprovalResolution,
+    },
     tool_contract::{PythonToolArguments, validate_python_tool_arguments},
     tool_loop::{NativeToolCall, ToolLoopCancellation},
     tool_policy::authorize_tool_call,
@@ -80,7 +83,7 @@ pub(crate) enum PythonExecutionOutcome {
 pub(crate) enum PythonExecutionErrorCode {
     /// Approval publication or exact-call resolution failed closed.
     ApprovalFailed,
-    /// The approved call no longer satisfied the closed Python contract.
+    /// The call did not satisfy the closed Python contract, before or after approval.
     InvalidRequest,
     /// The bundled helper could not be launched or completed safely.
     HelperFailed,
@@ -435,8 +438,14 @@ pub(crate) fn decode_helper_result(
 }
 
 /// Maps approval lifecycle failures without reflecting proposal or event details.
-fn approval_execution_error(_error: PythonApprovalError) -> PythonExecutionError {
-    execution_error(PythonExecutionErrorCode::ApprovalFailed)
+///
+/// Arguments that fail the Python contract stay an invalid request, so that the model is told
+/// to correct its call and the audit does not record a missing approval.
+fn approval_execution_error(error: PythonApprovalError) -> PythonExecutionError {
+    execution_error(match error.code {
+        PythonApprovalErrorCode::InvalidRequest => PythonExecutionErrorCode::InvalidRequest,
+        _ => PythonExecutionErrorCode::ApprovalFailed,
+    })
 }
 
 /// Returns one fixed path-free error for a closed execution-boundary category.
@@ -445,9 +454,13 @@ pub(super) fn execution_error(code: PythonExecutionErrorCode) -> PythonExecution
         PythonExecutionErrorCode::ApprovalFailed => {
             "Bottie could not complete Python approval safely."
         }
-        PythonExecutionErrorCode::InvalidRequest => {
-            "The approved Python request is no longer valid."
-        }
+        // The model reads this, so it names the rules that no schema states.
+        PythonExecutionErrorCode::InvalidRequest => concat!(
+            "The Python request is not valid. Send only source and purpose, as text within ",
+            "their size limits. Neither may hold a text-direction control character, and the ",
+            "source may not hold an encoding declaration other than UTF-8 or a carriage ",
+            "return on its own."
+        ),
         PythonExecutionErrorCode::HelperFailed => {
             "Bottie could not complete the isolated Python helper."
         }

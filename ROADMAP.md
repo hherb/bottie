@@ -4,11 +4,13 @@ This roadmap favors complete vertical slices over building every backend subsyst
 
 ## Current focus (2026-12-28)
 
-- PRs up to #341 are merged. In review: PR #345 (SvelteKit 3, Vite 8, TypeScript 6; CI for the workflow guard, #342).
+- PRs up to #345 are merged. In review: PR #356, the native-tools slice of the `FIX_BOTTIE.md` follow-up audit.
 - Owed by the user: deploy the website; run the app once on SvelteKit 3.
-- Next: the native-tools and workers slices of the `FIX_BOTTIE.md` follow-up audit; #334 and #337 (restore durability,
-  test gaps); #343 (Svelte deprecation warnings). #317 and #322 (start-up failure message, migration lock) and
-  `FIX_BOTTIE.md` items 9, 10, 14 and 19 need the running app, Linux or the DGX.
+- Next: the workers slice of the `FIX_BOTTIE.md` follow-up audit; #334 and #337 (restore durability, test gaps); #343
+  (Svelte deprecation warnings); #349, #352 to #355 and #357 (left by the native-tools audit). To decide first: #348 (a
+  saved key follows a changed endpoint), #350 (reused tool-call ids) and #351 (a reply cut at the token limit). #317 and
+  #322 (start-up failure message, migration lock) and `FIX_BOTTIE.md` items 9, 10, 14 and 19 need the running app, Linux
+  or the DGX.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime
   image and closure evidence (8.4) predate it, so rebuild and re-pin both before relying on them.
 

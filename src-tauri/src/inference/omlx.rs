@@ -294,13 +294,19 @@ fn process_stream_event(
     Ok(event.done)
 }
 
-/// Decodes an OpenAI-shaped oMLX event while keeping its provider identity in user-facing errors.
+/// Decodes an OpenAI-shaped oMLX event, naming oMLX in the protocol errors the user sees.
 fn decode_omlx_stream_payload(payload: &str) -> Result<DecodedStreamEvent, ProviderError> {
     decode_stream_payload(payload).map_err(map_omlx_protocol_error)
 }
 
 /// Rewords shared protocol failures without exposing provider payload content.
+///
+/// An error that oMLX itself reported in the stream is not a protocol failure and stays as it
+/// is: oMLX's own message when it sent one, else a sentence that names no provider.
 fn map_omlx_protocol_error(error: ProviderError) -> ProviderError {
+    if error.code != ProviderErrorCode::MalformedResponse {
+        return error;
+    }
     ProviderError::malformed(
         "oMLX sent an invalid streaming response or native tool call.",
         error.diagnostic,

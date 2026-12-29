@@ -17,7 +17,8 @@ pub(crate) enum WebFetchErrorCode {
     ResponseTooLarge,
     /// The destination was unreachable or returned an unsuccessful status.
     Unavailable,
-    /// The response body was not valid UTF-8 page source.
+    /// The response body was not page source Bottie can read: not UTF-8, or markup that asks
+    /// for more nodes than a page may have.
     MalformedResponse,
     /// A native client could not be initialized.
     Internal,
@@ -103,11 +104,11 @@ pub(super) fn response_too_large() -> WebFetchError {
     )
 }
 
-/// Builds one fixed invalid UTF-8 response error.
+/// Builds one fixed error for a body that is not UTF-8 or asks for too many nodes.
 pub(super) fn malformed_response() -> WebFetchError {
     WebFetchError::new(
         WebFetchErrorCode::MalformedResponse,
-        "The web response was not valid UTF-8 page source.",
+        "The web response was not page source that Bottie can read.",
     )
 }
 

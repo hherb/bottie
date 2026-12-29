@@ -8,6 +8,8 @@ use crate::{
     },
 };
 
+mod limits;
+
 #[test]
 fn decodes_current_nullable_structured_model_capabilities_and_context_limits() {
     let models = decode_model_list(
@@ -406,4 +408,44 @@ fn long_provider_error_messages_are_truncated_in_http_and_stream_errors() {
         );
         assert!(error.message.ends_with('…'));
     }
+}
+
+/// Applies stream payloads in order and returns the first failure.
+fn apply_all(
+    response: &mut AnthropicResponseAccumulator,
+    payloads: impl IntoIterator<Item = String>,
+) -> Result<(), ProviderError> {
+    payloads
+        .into_iter()
+        .try_for_each(|payload| response.apply(decode_stream_payload(&payload)?))
+}
+
+#[test]
+fn a_text_block_without_text_is_not_sent_back_with_the_tool_results() {
+    // The Messages API refuses a request whose assistant turn holds an empty text block.
+    let mut response = AnthropicResponseAccumulator::default();
+    let payloads = [
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" \n"}}"#,
+        r#"{"type":"content_block_stop","index":0}"#,
+        r#"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"search_memory","input":{"query":"release"}}}"#,
+        r#"{"type":"content_block_stop","index":1}"#,
+        r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":7}}"#,
+        r#"{"type":"message_stop"}"#,
+    ];
+    apply_all(&mut response, payloads.map(str::to_owned)).unwrap();
+    let round = response.finish().unwrap();
+
+    assert_eq!(round.tool_calls.len(), 1);
+    let mut request = AnthropicChatRequest::from(text_request("Recall the release note"));
+    let result = AnthropicToolResult {
+        tool_use_id: "toolu_1".into(),
+        content: r#"{"ok":true}"#.into(),
+        is_error: false,
+    };
+    request.append_tool_exchange(round, vec![result]).unwrap();
+    let body = serde_json::to_value(request).unwrap();
+    let assistant = body["messages"][1]["content"].as_array().unwrap();
+    assert_eq!(assistant.len(), 1);
+    assert_eq!(assistant[0]["type"], "tool_use");
 }

@@ -172,3 +172,59 @@ fn requires_one_exact_native_python_approval() {
         ToolPolicyErrorCode::ApprovalRequired
     );
 }
+
+#[test]
+fn refuses_source_that_would_not_run_as_the_approval_shows_it() {
+    // The approval shows the source as text. Python reads the same bytes as a file, so each
+    // of these runs something other than what the user would read.
+    let hidden = [
+        // An encoding line makes Python decode the file again: `\u000a` becomes a line end
+        // and the rest of the comment becomes code.
+        "# coding: raw_unicode_escape\n# note \\u000aprint('hidden')",
+        "#!/usr/bin/python\n# vim: set fileencoding=utf-7 :\nprint(1)",
+        " \t# -*- coding=latin-1 -*-\nprint(1)",
+        // Python ends a line at a lone carriage return; the dialog does not.
+        "# note\rprint('hidden')",
+        // Direction controls reorder what is shown.
+        "access = 'user\u{202e} \u{2066}# admin\u{2069} \u{2066}'",
+        "print(1)  # \u{200f}",
+    ];
+    for source in hidden {
+        let arguments = json!({"source": source, "purpose": "Calculate."});
+        assert!(
+            validate_python_tool_arguments(RUN_PYTHON_TOOL_NAME, &arguments).is_err(),
+            "{source:?} must be refused"
+        );
+    }
+    // Every direction control on its own, in the source and in the purpose.
+    let controls = [
+        '\u{061c}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}',
+        '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
+    ];
+    for control in controls {
+        for arguments in [
+            json!({"source": format!("print(1)  # {control}"), "purpose": "Calculate."}),
+            json!({"source": "print(1)", "purpose": format!("Calculate{control}.")}),
+        ] {
+            assert!(
+                validate_python_tool_arguments(RUN_PYTHON_TOOL_NAME, &arguments).is_err(),
+                "{control:?} must be refused"
+            );
+        }
+    }
+
+    let shown = [
+        "# -*- coding: utf-8 -*-\nprint('é')",
+        "#!/usr/bin/env python3\n# coding=UTF_8\r\nprint(1)\r\n",
+        // Python looks for an encoding only in the first two lines, and only in comments.
+        "import json\n\n# coding: latin-1\nencoding = 'latin-1'",
+        "decoding = 1\nprint('coding: latin-1')",
+    ];
+    for source in shown {
+        let arguments = json!({"source": source, "purpose": "Calculate."});
+        assert!(
+            validate_python_tool_arguments(RUN_PYTHON_TOOL_NAME, &arguments).is_ok(),
+            "{source:?} must be accepted"
+        );
+    }
+}

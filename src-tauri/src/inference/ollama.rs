@@ -5,8 +5,8 @@ use url::Url;
 use super::{
     InferenceProvider,
     limits::{
-        ensure_round_text_within_limit, read_discovery_body, read_error_body,
-        truncate_provider_message,
+        MAX_STREAMED_TOOL_CALLS, ensure_round_text_within_limit, read_discovery_body,
+        read_error_body, truncate_provider_message,
     },
     provider::StreamSink,
     settings::{CONNECT_TIMEOUT, DISCOVERY_TIMEOUT, STREAM_IDLE_TIMEOUT, validate_local_base_url},
@@ -306,6 +306,13 @@ fn process_stream_line(
         sink.text_delta(event.text_delta)?;
     }
     round.tool_calls.extend(event.tool_calls);
+    // The loop's own limit on calls applies only once the response is complete.
+    if round.tool_calls.len() > MAX_STREAMED_TOOL_CALLS {
+        return Err(ProviderError::malformed(
+            "Ollama sent an invalid native tool call.",
+            Some("too many tool calls in one response".into()),
+        ));
+    }
     if !event.done {
         return Ok(false);
     }

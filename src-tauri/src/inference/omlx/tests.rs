@@ -547,3 +547,12 @@ fn long_provider_error_messages_are_truncated_before_reaching_the_webview() {
     );
     assert!(error.message.ends_with('…'));
 }
+
+#[test]
+fn an_error_that_omlx_reports_in_the_stream_keeps_its_message() {
+    let error = decode_omlx_stream_payload(r#"{"error":{"message":"engine crashed"}}"#)
+        .err()
+        .expect("an error object must fail the stream");
+    assert_eq!(error.code, ProviderErrorCode::Server);
+    assert_eq!(error.message, "engine crashed");
+}
