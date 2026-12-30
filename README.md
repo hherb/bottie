@@ -255,6 +255,7 @@ Additional safeguards include:
   older entries migrate without dialogs when accessible, otherwise re-save their API keys in Settings;
 - Settings saves Localmail key replacements/removals with Save and reconnect once certificate trust is confirmed;
   connection tests use an entered replacement directly, without first unlocking an older saved key;
+- a saved API key stays with its endpoint: saving another endpoint for that service removes the key first;
 - public-network and destination policy checks for web tools;
 - Kastellan requests pass the task to `kastellan-cli` as data — an argv element locally, stdin over a fixed `ssh`
   command — never as shell text, and `ssh` runs in batch mode without Bottie holding credentials;
@@ -262,7 +263,8 @@ Additional safeguards include:
   `lmk_` API key rather than an expiring login token. The key is stored in the OS vault and sent as a Bearer credential;
 - saved Generation limits in Settings: defaults of 12 tool rounds, 24 total calls, and 8,192 output tokens per model
   request. Round/call budgets and output tokens are configurable and apply to newly started answers; the independent
-  five-minute tool-work budget and response-size/aggregate-output bounds still apply;
+  five-minute tool-work budget and response-size/aggregate-output bounds still apply. A reply cut at the output limit
+  says so below it, also after a restart;
 - no updater plugin permissions or JavaScript updater binding in the WebView; only Bottie's narrow native
   check/install/cancel commands are registered.
 - no WebView media-capture capability; microphone access and sample retention remain behind narrow Rust commands.

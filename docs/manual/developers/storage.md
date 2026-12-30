@@ -26,7 +26,8 @@ shape depend on installation history.
 ## Adding a migration
 
 1. Read `CURRENT_SCHEMA_VERSION`, the final migration, and migration dispatcher.
-2. Add the next ordered constant with deterministic SQL, constraints, indexes, defaults, and transformations.
+2. Add the next ordered constant with deterministic SQL, constraints, indexes, defaults, and transformations. The newest
+   migration must be safe to run again; for a new column, see `add_output_limit_column` in `storage/output_limit.rs`.
 3. Increment the version and add it to the ordered application list.
 4. Update migration validation/rollback and portable export/backup contracts as applicable.
 5. Test fresh initialization and upgrade from the previous/relevant older schema.
