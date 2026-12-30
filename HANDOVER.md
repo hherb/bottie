@@ -56,8 +56,9 @@ Last verified: 2026-12-30 (branch `fix/issues-348-350-351`, from `main` at PR #3
    Doable here, left by PR #345:
    - #343: Svelte 5.63 deprecates `class:` directives and `{@const}`; 81 warnings in the check, build and test output.
    - #346: Rolldown's platform packages ship a `THIRD-PARTY-LICENSE` file that the notice collection does not pick up.
-   - #347: the macOS packaged Python proof failed once in PR #345's CI ("The XPC-owned runner survived its client
-     process") and passed on the rerun. Not known: slow runner, or a runner that really outlives its client.
+   - #347: the macOS packaged Python proof failed in the CI of PRs #345 and #360 ("The XPC-owned runner survived its
+     client process") and passed on both reruns. Not known: slow runner, or a runner that really outlives its client.
+     On macOS only the XPC service's connection handler kills the runner early; else it stops at its 30 s deadline.
    - #338: LocalMail uses the `ring` provider that rustls 0.23.48 deprecates, so `Cargo.lock` holds rustls at 0.23.47.
    - Dependabot alerts still open, none reachable (see 2026-12-26 below): `glib`, `transformers` (two files) and
      `pillow`.
