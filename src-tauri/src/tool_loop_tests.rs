@@ -1,6 +1,8 @@
 //! Provider-neutral bounded native tool-loop policy tests.
 
 use std::{
+    future::Future,
+    pin::Pin,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -15,8 +17,9 @@ use crate::{
     storage::{ConversationStore, MessageState, NewStoredMessage, SemanticEmbedder, StoredRole},
     tool_dispatch::{MemoryToolExecution, bounded_memory_tool_success},
     tool_loop::{
-        MAX_TOOL_LOOP_CALLS, MAX_TOOL_LOOP_OUTPUT_BYTES, MAX_TOOL_LOOP_ROUNDS, NativeToolCall,
-        TOOL_LOOP_TIMEOUT, ToolLoopCancellation, ToolLoopErrorCode, ToolLoopState,
+        AsyncToolExecutor, MAX_TOOL_LOOP_CALLS, MAX_TOOL_LOOP_OUTPUT_BYTES, MAX_TOOL_LOOP_ROUNDS,
+        NativeToolCall, TOOL_LOOP_TIMEOUT, ToolLoopCancellation, ToolLoopErrorCode, ToolLoopState,
+        ToolRoundError,
     },
 };
 
@@ -237,6 +240,61 @@ fn configured_call_budget_is_independent_of_round_budget() {
             .code,
         ToolLoopErrorCode::CallLimitExceeded
     );
+}
+
+/// Records the ids an async round hands to its executor.
+#[derive(Default)]
+struct RecordingExecutor(Vec<String>);
+
+impl AsyncToolExecutor for RecordingExecutor {
+    type Error = std::convert::Infallible;
+
+    /// Accepts every call and keeps its id.
+    fn execute<'a>(
+        &'a mut self,
+        call: &'a NativeToolCall,
+    ) -> Pin<Box<dyn Future<Output = Result<MemoryToolExecution, Self::Error>> + Send + 'a>> {
+        self.0.push(call.call_id.clone());
+        Box::pin(async { Ok(bounded_memory_tool_success(json!({}))) })
+    }
+}
+
+#[test]
+fn an_async_round_scopes_reused_ids_and_refuses_a_repeat_inside_the_round() {
+    let cancellation = ToolLoopCancellation::default();
+    let mut state = ToolLoopState::new(Instant::now());
+    let mut executor = RecordingExecutor::default();
+    tauri::async_runtime::block_on(async {
+        for _ in 0..2 {
+            let results = state
+                .execute_round_try_with_async(
+                    vec![call("call_0", "search_memory")],
+                    &cancellation,
+                    Instant::now,
+                    &mut executor,
+                )
+                .await
+                .unwrap();
+            assert_eq!(results[0].call_id, "call_0");
+        }
+        // The store trims an id, so two ids that differ in outer whitespace are one id there.
+        let repeated = state
+            .execute_round_try_with_async(
+                vec![
+                    call("same", "search_memory"),
+                    call(" same", "search_memory"),
+                ],
+                &cancellation,
+                Instant::now,
+                &mut executor,
+            )
+            .await;
+        assert!(matches!(
+            repeated,
+            Err(ToolRoundError::Policy(error)) if error.code == ToolLoopErrorCode::RepeatedCallId
+        ));
+    });
+    assert_eq!(executor.0, ["1:call_0", "2:call_0"]);
 }
 
 #[test]

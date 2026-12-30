@@ -10,7 +10,8 @@ use super::{
 };
 
 const MAX_TOOL_NAME_CHARACTERS: usize = 128;
-pub(super) const MAX_PROVIDER_CALL_ID_CHARACTERS: usize = 512;
+/// The adapters accept 512 characters; the tool loop puts the round in front (`64:`).
+pub(super) const MAX_PROVIDER_CALL_ID_CHARACTERS: usize = 512 + 8;
 const MAX_TOOL_JSON_BYTES: usize = 1_048_576;
 
 /// Removes schema-21/22 audit state when older migration fixtures rewind an initialized store.

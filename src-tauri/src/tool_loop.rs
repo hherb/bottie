@@ -6,6 +6,7 @@
 )]
 
 use std::{
+    collections::HashSet,
     future::Future,
     pin::Pin,
     sync::{
@@ -40,7 +41,8 @@ pub(crate) const TOOL_LOOP_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// One provider-neutral raw call awaiting validation and native execution.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NativeToolCall {
-    /// Opaque provider-scoped identity returned unchanged with the result.
+    /// Opaque provider-scoped identity returned unchanged with the result. While a round runs,
+    /// the executor sees it with the round in front (see `ToolLoopState::begin_round`).
     pub(crate) call_id: String,
     /// Stable native tool definition name requested by the provider.
     pub(crate) tool_name: String,
@@ -68,6 +70,8 @@ pub(crate) enum ToolLoopErrorCode {
     RecursionLimitExceeded,
     /// Correlated serialized results exceeded the aggregate output budget.
     AggregateOutputExceeded,
+    /// Two calls of one provider response carried the same call id.
+    RepeatedCallId,
     /// The overall native tool-loop deadline elapsed.
     TimedOut,
     /// The shared generation cancellation signal was raised.
@@ -214,14 +218,15 @@ impl ToolLoopState {
         mut now: impl FnMut() -> Instant,
         mut execute: impl FnMut(&NativeToolCall) -> Result<MemoryToolExecution, E>,
     ) -> Result<Vec<NativeToolResult>, ToolRoundError<E>> {
-        self.begin_round(calls.len(), cancellation, now())
+        let calls = self
+            .begin_round(calls, cancellation, now())
             .map_err(ToolRoundError::Policy)?;
         let mut results = Vec::with_capacity(calls.len());
-        for call in calls {
+        for (provider_call_id, call) in calls {
             self.begin_call(cancellation, now())
                 .map_err(ToolRoundError::Policy)?;
             let result = NativeToolResult {
-                call_id: call.call_id.clone(),
+                call_id: provider_call_id,
                 execution: execute(&call).map_err(|error| {
                     self.status = ToolLoopStatus::Failed;
                     ToolRoundError::Execution(error)
@@ -242,10 +247,11 @@ impl ToolLoopState {
         mut now: impl FnMut() -> Instant,
         executor: &mut E,
     ) -> Result<Vec<NativeToolResult>, ToolRoundError<E::Error>> {
-        self.begin_round(calls.len(), cancellation, now())
+        let calls = self
+            .begin_round(calls, cancellation, now())
             .map_err(ToolRoundError::Policy)?;
         let mut results = Vec::with_capacity(calls.len());
-        for call in calls {
+        for (provider_call_id, call) in calls {
             self.begin_call(cancellation, now())
                 .map_err(ToolRoundError::Policy)?;
             let execution = executor.execute(&call).await.map_err(|error| {
@@ -253,7 +259,7 @@ impl ToolLoopState {
                 ToolRoundError::Execution(error)
             })?;
             let result = NativeToolResult {
-                call_id: call.call_id,
+                call_id: provider_call_id,
                 execution,
             };
             self.finish_call(&result, cancellation, now())
@@ -264,12 +270,19 @@ impl ToolLoopState {
     }
 
     /// Accepts one non-empty round only when all cross-round budgets remain available.
+    ///
+    /// Returns each call beside the id its provider gave it. The call itself carries that id with
+    /// the round in front (`2:call_0`): some servers number their calls per response, while the
+    /// store wants every id of a generation once (#350). Only the provider's own id goes back to
+    /// the provider, so an id that repeats inside one round is refused before any call runs: its
+    /// results could not be told apart.
     fn begin_round(
         &mut self,
-        call_count: usize,
+        calls: Vec<NativeToolCall>,
         cancellation: &ToolLoopCancellation,
         now: Instant,
-    ) -> Result<(), ToolLoopError> {
+    ) -> Result<Vec<(String, NativeToolCall)>, ToolLoopError> {
+        let call_count = calls.len();
         self.require_active()?;
         self.require_live(cancellation, now)?;
         if self.round_count >= self.limits.max_tool_rounds {
@@ -285,8 +298,19 @@ impl ToolLoopState {
         {
             return Err(self.fail(ToolLoopErrorCode::CallLimitExceeded));
         }
+        let mut seen = HashSet::new();
+        if !calls.iter().all(|call| seen.insert(call.call_id.trim())) {
+            return Err(self.fail(ToolLoopErrorCode::RepeatedCallId));
+        }
         self.round_count += 1;
-        Ok(())
+        let round = self.round_count;
+        Ok(calls
+            .into_iter()
+            .map(|mut call| {
+                let scoped = format!("{round}:{}", call.call_id.trim());
+                (std::mem::replace(&mut call.call_id, scoped), call)
+            })
+            .collect())
     }
 
     /// Marks one call as started only while cancellation and deadline policy remain live.
@@ -401,6 +425,9 @@ fn loop_error(code: ToolLoopErrorCode) -> ToolLoopError {
         }
         ToolLoopErrorCode::AggregateOutputExceeded => {
             "The native tool loop exceeded its aggregate output limit."
+        }
+        ToolLoopErrorCode::RepeatedCallId => {
+            "The provider sent two tool calls with the same id in one response."
         }
         ToolLoopErrorCode::TimedOut => "The native tool loop exceeded its time limit.",
         ToolLoopErrorCode::Cancelled => "The native tool loop was cancelled.",

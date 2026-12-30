@@ -321,6 +321,7 @@ fn tool_loop_error(error: ToolLoopError) -> ProviderError {
         ToolLoopErrorCode::CallLimitExceeded
         | ToolLoopErrorCode::RecursionLimitExceeded
         | ToolLoopErrorCode::AggregateOutputExceeded
+        | ToolLoopErrorCode::RepeatedCallId
         | ToolLoopErrorCode::InvalidState => {
             ProviderError::malformed(error.message, Some("native tool-loop policy".into()))
         }

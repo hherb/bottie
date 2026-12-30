@@ -24,7 +24,7 @@ use crate::{
     inference::{
         ChatRequest, ChatRole, ChatSettings, ChatTurn, ContentBlock, OllamaProvider,
         OllamaToolCall, OmlxProvider, OpenAiProvider, OpenAiToolCall, ProviderError,
-        ReasoningEffort, StreamSink, Usage,
+        ProviderErrorCode, ReasoningEffort, StreamSink, Usage,
     },
     semantic_indexer::SemanticIndexer,
     storage::{
@@ -564,3 +564,4 @@ mod omlx_python;
 mod openai;
 mod openai_email;
 mod openai_python;
+mod repeated_call_ids;
