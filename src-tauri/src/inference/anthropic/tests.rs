@@ -9,6 +9,7 @@ use crate::{
 };
 
 mod limits;
+mod output_limit;
 
 #[test]
 fn decodes_current_nullable_structured_model_capabilities_and_context_limits() {

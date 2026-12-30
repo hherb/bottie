@@ -10,6 +10,8 @@ mod openai;
 mod provider;
 mod settings;
 mod sse;
+#[cfg(test)]
+mod test_sinks;
 mod types;
 
 pub use anthropic::AnthropicProvider;

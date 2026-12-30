@@ -79,6 +79,22 @@ impl StreamSink for ChannelSink {
                 )
             })
     }
+
+    fn output_limit_reached(&self) -> Result<(), ProviderError> {
+        self.conversations
+            .mark_output_limit_reached(&self.run_id)
+            .map_err(checkpoint_error)?;
+        self.channel
+            .send(StreamEvent::OutputLimitReached {
+                run_id: self.run_id.clone(),
+            })
+            .map_err(|error| {
+                ProviderError::internal(
+                    "The output-limit notice could not reach the interface.",
+                    Some(error.to_string()),
+                )
+            })
+    }
 }
 
 /// Maps a secret-free checkpoint failure into the provider stream's stable error surface.

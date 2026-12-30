@@ -82,6 +82,11 @@ describe("chat presentation helpers", () => {
     const usage: Usage = { inputTokens: 18, outputTokens: 9, costUsd: 0.0025 };
     expect(persistedCompletionMeta(10_000, 11_250, usage)).toBe("1.3s · 9 tokens · $0.0025");
     expect(persistedCompletionMeta(10_000, null, usage)).toBeUndefined();
+    // A reply cut at the output-token limit says so first, live and after a reload (#351).
+    expect(completionMeta(1_000, 2_250, null, true)).toBe("Stopped at the output limit · 1.3s · usage unavailable");
+    expect(persistedCompletionMeta(10_000, 11_250, usage, true)).toBe(
+      "Stopped at the output limit · 1.3s · 9 tokens · $0.0025",
+    );
   });
 
   it("labels recovered interruption and terminal partial-response states", () => {

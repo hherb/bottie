@@ -43,6 +43,7 @@ export type StoredProviderRun = {
   completedAtMs: number | null;
   errorCode: string | null;
   usage: Usage | null;
+  outputLimitReached: boolean;
   toolInvocations: StoredToolInvocation[];
 };
 

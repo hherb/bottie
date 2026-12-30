@@ -258,6 +258,10 @@ fn process_stream_event(
         sink.text_delta(event.text_delta)?;
     }
     calls.extend(event.tool_call_deltas)?;
+    // A round with a tool call goes on, so its reply does not end here.
+    if event.output_limit_reached && calls.is_empty() {
+        sink.output_limit_reached()?;
+    }
     if let Some(usage) = event.usage {
         if emit_usage {
             sink.usage_updated(usage.clone())?;

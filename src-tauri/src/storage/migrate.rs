@@ -18,6 +18,7 @@ use super::{
         MIGRATION_14, MIGRATION_15, MIGRATION_26,
     },
     now_ms,
+    output_limit::add_output_limit_column,
     retention_migration::MIGRATION_20,
     tool_approval_migration::MIGRATION_22,
     tool_audit_migration::MIGRATION_21,
@@ -53,6 +54,7 @@ pub(super) const MIGRATION_NAMES: [&str; CURRENT_SCHEMA_VERSION as usize] = [
     "memory chunk repair and foreign-key indexes",
     "rowid-keyed lexical index maintenance",
     "arithmetic semantic progress counters",
+    "output-limit mark on provider runs",
 ];
 
 /// Returns the exact ledger name for one supported schema version.
@@ -166,6 +168,9 @@ impl ConversationStore {
         }
         if version < 28 {
             apply_migration(connection, MIGRATION_28, 28)?;
+        }
+        if version < 29 {
+            apply_migration_with_backfill(connection, "", 29, add_output_limit_column)?;
         }
         Ok(())
     }

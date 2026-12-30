@@ -15,6 +15,7 @@ export function storedMessageToPresentation(message: StoredMessage): Message {
         message.providerRun.startedAtMs,
         message.providerRun.completedAtMs,
         message.providerRun.usage,
+        message.providerRun.outputLimitReached,
       )
     : undefined;
   const hasContent = message.text.length > 0 || Boolean(message.reasoning);

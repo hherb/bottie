@@ -103,6 +103,10 @@ impl StreamSink for RecordingSink {
         *self.usage.lock().unwrap() = Some(usage);
         Ok(())
     }
+
+    fn output_limit_reached(&self) -> Result<(), ProviderError> {
+        Ok(())
+    }
 }
 
 /// Creates one active mapped-provider run that can retain tool checkpoints.

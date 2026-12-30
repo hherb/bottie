@@ -215,3 +215,61 @@ fn rejects_a_new_user_message_while_native_provider_work_is_running() {
 
     assert_eq!(error.code, "invalid_request");
 }
+
+#[test]
+fn a_reply_cut_at_the_output_limit_stays_marked_after_a_restart() {
+    let path = test_database_path();
+    let store = ConversationStore::initialize(path.clone()).unwrap();
+    let mut conversations = Vec::new();
+    for cut in [true, false] {
+        let (conversation, request) = stored_request(&store);
+        let run_id = start_run(&store, &conversation, &request);
+        if cut {
+            store.mark_output_limit_reached(&run_id).unwrap();
+        }
+        store
+            .finish_provider_run(&run_id, ProviderRunState::Completed, None, None)
+            .unwrap();
+        // A finished run takes no more marks.
+        assert!(store.mark_output_limit_reached(&run_id).is_err());
+        conversations.push((conversation.id, cut));
+    }
+    drop(store);
+
+    let reopened = ConversationStore::initialize(path).unwrap();
+    for (id, cut) in conversations {
+        let conversation = reopened.load_conversation(&id).unwrap();
+        let run = conversation.messages[1].provider_run.as_ref().unwrap();
+        assert_eq!(run.output_limit_reached, cut);
+    }
+}
+
+#[test]
+fn schema_29_adds_the_output_limit_mark_unset_and_can_run_again() {
+    let path = test_database_path();
+    let store = ConversationStore::initialize(path.clone()).unwrap();
+    let (conversation, request) = stored_request(&store);
+    let run_id = start_run(&store, &conversation, &request);
+    store
+        .finish_provider_run(&run_id, ProviderRunState::Completed, None, None)
+        .unwrap();
+    drop(store);
+
+    // First from a real schema-28 store, then once more with the column already there.
+    for drop_column in [
+        "ALTER TABLE provider_runs DROP COLUMN output_limit_reached;",
+        "",
+    ] {
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(&format!(
+                "{drop_column} DELETE FROM schema_migrations WHERE version = 29;
+                 PRAGMA user_version = 28;"
+            ))
+            .unwrap();
+        let reopened = ConversationStore::initialize(path.clone()).unwrap();
+        let conversation = reopened.load_conversation(&conversation.id).unwrap();
+        let run = conversation.messages[1].provider_run.as_ref().unwrap();
+        assert!(!run.output_limit_reached);
+    }
+}

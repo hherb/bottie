@@ -67,6 +67,7 @@ export type StreamEvent =
   | { type: "text_delta"; runId: string; delta: string }
   | { type: "reasoning_delta"; runId: string; delta: string }
   | { type: "usage_updated"; runId: string; usage: Usage }
+  | { type: "output_limit_reached"; runId: string }
   | { type: "completed"; runId: string; usage: Usage | null }
   | { type: "cancelled"; runId: string }
   | { type: "failed"; runId: string; error: ProviderError };

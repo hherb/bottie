@@ -4,6 +4,8 @@ use super::*;
 use crate::inference::ContentBlock;
 use crate::tool_contract::memory_tool_definitions;
 
+mod output_limit;
+
 #[test]
 fn long_provider_error_messages_are_truncated_before_reaching_the_webview() {
     let body = serde_json::json!({"error": {"message": "k".repeat(5_000)}}).to_string();
@@ -182,6 +184,10 @@ impl StreamSink for NoopSink {
     fn usage_updated(&self, _usage: Usage) -> Result<(), ProviderError> {
         Ok(())
     }
+
+    fn output_limit_reached(&self) -> Result<(), ProviderError> {
+        Ok(())
+    }
 }
 
 fn text_event(reasoning: String, text: String) -> DecodedStreamEvent {
@@ -190,6 +196,7 @@ fn text_event(reasoning: String, text: String) -> DecodedStreamEvent {
         reasoning_delta: reasoning,
         tool_call_deltas: Vec::new(),
         usage: None,
+        output_limit_reached: false,
         done: false,
     }
 }

@@ -14,6 +14,8 @@ use crate::tool_contract::{
     memory_tool_definitions, web_fetch_tool_definition, web_search_tool_definition,
 };
 
+mod output_limit;
+
 #[derive(Clone, Default)]
 struct RecordingSink {
     text: Arc<Mutex<String>>,
@@ -36,6 +38,10 @@ impl StreamSink for RecordingSink {
 
     fn usage_updated(&self, usage: Usage) -> Result<(), ProviderError> {
         *self.usage.lock().unwrap() = Some(usage);
+        Ok(())
+    }
+
+    fn output_limit_reached(&self) -> Result<(), ProviderError> {
         Ok(())
     }
 }
