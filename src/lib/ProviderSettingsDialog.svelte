@@ -22,8 +22,6 @@
     providerErrorFromUnknown,
     testProviderConnection,
     testWebSearchConnection,
-    updateProviderCredential,
-    updateProviderSettings,
     type CredentialProviderId,
     type DiagnosticEntry,
     type ProviderCredentialStatus,
@@ -33,6 +31,7 @@
   } from "#lib/inference.ts";
   import { endpointChanged } from "#lib/credential-status.ts";
   import { cloneWebNetworkPolicy } from "#lib/web-policy.ts";
+  import { saveSettingsThenKeys } from "#lib/provider-settings-save.ts";
   import { focusFirstModalControl, trapModalFocus } from "#lib/modal-focus.ts";
   import type { AppearancePreferences as AppearancePreferenceValues } from "#lib/appearance.ts";
   import type { SpeechSettingsState } from "#lib/speech.ts";
@@ -234,15 +233,12 @@
     try {
       await localmailControl?.savePendingChanges();
       await kastellanControl?.savePendingChanges();
-      const saved = await updateProviderSettings({ ...settingsDraft });
-      for (const providerId of ["openai", "anthropic", "brave", "exa", "qwen-image"] as const) {
-        const apiKey = credentialDrafts[providerId].trim();
-        if (apiKey || removeCredentials[providerId]) {
-          const status = await updateProviderCredential(providerId, apiKey || null, removeCredentials[providerId]);
-          credentialStatus[providerId] = status;
-        }
-      }
-      await onsaved(saved);
+      await saveSettingsThenKeys(
+        { ...settingsDraft },
+        { drafts: credentialDrafts, removals: removeCredentials },
+        (status) => (credentialStatus[status.providerId] = status),
+        onsaved,
+      );
       onclose();
     } catch (error) {
       settingsError = providerErrorFromUnknown(error).message;
