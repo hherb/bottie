@@ -2,6 +2,7 @@
   import { isTauri } from "@tauri-apps/api/core";
 
   import Icon from "#lib/Icon.svelte";
+  import { endpointChanged } from "#lib/credential-status.ts";
   import { providerErrorFromUnknown } from "#lib/inference.ts";
   import {
     getLocalmailConnectionStatus,
@@ -29,6 +30,8 @@
   let busy = $state<"loading" | "inspecting" | "saving" | "testing" | null>(null);
   let feedback = $state("");
   let failed = $state(false);
+  /** Whether saving moves the connection to another server, which removes the saved key (#348). */
+  const originChanged = $derived(endpointChanged(trustedOrigin, origin));
 
   $effect(() => {
     if (!initialized) {
@@ -211,7 +214,9 @@
       id="localmail-api-key"
       type="password"
       value={apiKey}
-      placeholder={credentialConfigured ? "Stored in OS credential vault" : "Paste a Localmail lmk_ API key"}
+      placeholder={credentialConfigured && !originChanged
+        ? "Stored in OS credential vault"
+        : "Paste a Localmail lmk_ API key"}
       oninput={(event) => {
         apiKey = event.currentTarget.value;
         removeApiKey = false;
@@ -230,18 +235,20 @@
       }}>{removeApiKey ? "Keep" : "Remove"}</button
     >
   </div>
-  <p class="credential-status">
+  <p class="credential-status" aria-live="polite">
     {removeApiKey
       ? "The saved API key will be removed when this connection is saved."
       : apiKey
         ? "Save this connection or Save and reconnect to store the replacement API key in the operating-system credential vault."
-        : credentialConfigured && biometricProtected && credentialUnlocked
-          ? "The vault API key is unlocked for this Bottie session."
-          : credentialConfigured && biometricProtected
-            ? "The saved API key unlocks with Touch ID or your login password."
-            : credentialConfigured
-              ? "An API key is configured in the operating-system credential vault."
-              : "No API key is configured."}
+        : credentialConfigured && originChanged
+          ? "The saved API key is for the previous origin and will be removed when this connection is saved. Enter a key for the new one."
+          : credentialConfigured && biometricProtected && credentialUnlocked
+            ? "The vault API key is unlocked for this Bottie session."
+            : credentialConfigured && biometricProtected
+              ? "The saved API key unlocks with Touch ID or your login password."
+              : credentialConfigured
+                ? "An API key is configured in the operating-system credential vault."
+                : "No API key is configured."}
   </p>
 
   <p class="localmail-boundary">

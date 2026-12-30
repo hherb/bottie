@@ -12,6 +12,7 @@ use crate::{
         ProviderConnectionTest, ProviderCredentialStatus, ProviderCredentialUpdate,
         ProviderSelection,
     },
+    credential_endpoints::save_settings_without_stale_keys,
     credentials::{
         draft_or_saved_credential, missing_test_key, provider_credential_status,
         provider_credential_statuses,
@@ -122,8 +123,24 @@ pub(crate) async fn update_provider_settings(
 ) -> Result<ProviderSettings, ProviderError> {
     let settings = settings.normalized()?;
     let providers = ProviderSet::from_settings(&settings)?;
-    save_provider_settings(&state.settings_path, &settings)?;
+    let current = state.providers.read().await.settings();
+    let removed_keys = save_settings_without_stale_keys(
+        &state.settings_path,
+        state.credentials.as_ref(),
+        &current,
+        &settings,
+    )?;
     *state.providers.write().await = providers;
+    for provider_id in removed_keys {
+        record_diagnostic(
+            &state.diagnostics,
+            "info",
+            "Remote credential removed",
+            Some(provider_id),
+            Some("The endpoint changed, and the saved key was for the previous one"),
+        )
+        .await;
+    }
     record_diagnostic(
         &state.diagnostics,
         "info",

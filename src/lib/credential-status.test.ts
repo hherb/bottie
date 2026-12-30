@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+
+import { credentialStatusText, endpointChanged } from "./credential-status";
+
+describe("endpointChanged", () => {
+  it("ignores spellings that the native side normalizes to the saved endpoint", () => {
+    const saved = "https://gateway.example/v1/";
+    for (const same of [saved, " https://gateway.example/v1 ", "https://GATEWAY.example:443/v1"]) {
+      expect(endpointChanged(saved, same)).toBe(false);
+    }
+    expect(endpointChanged("", "")).toBe(false);
+  });
+
+  it("sees another server, another path and a draft that is no URL", () => {
+    const saved = "https://gateway.example/v1/";
+    for (const other of ["https://other.example/v1/", "https://gateway.example/v2/", "https://", ""]) {
+      expect(endpointChanged(saved, other)).toBe(true);
+    }
+    expect(endpointChanged("", "https://gateway.example/")).toBe(true);
+  });
+});
+
+describe("credentialStatusText", () => {
+  const configured = { configured: true, unlocked: true, biometricProtected: true };
+  const idle = { credential: configured, draft: "", remove: false, endpointChanged: false };
+
+  it("warns that a changed endpoint loses the saved key (#348)", () => {
+    expect(credentialStatusText({ ...idle, endpointChanged: true })).toBe(
+      "The saved key is for the previous endpoint and will be removed when saved. Enter a key for the new one.",
+    );
+  });
+
+  it("does not warn when there is no key to lose or the user already decided", () => {
+    const changed = { ...idle, endpointChanged: true };
+    const none = { configured: false, unlocked: false, biometricProtected: true };
+    expect(credentialStatusText({ ...changed, credential: none })).toBe("No credential configured.");
+    expect(credentialStatusText({ ...changed, draft: "new-key" })).toContain("Replacement key");
+    expect(credentialStatusText({ ...changed, remove: true })).toBe("Credential will be removed when saved.");
+  });
+
+  it("describes a saved key by how it is protected", () => {
+    const text = (credential: typeof configured) => credentialStatusText({ ...idle, credential });
+    expect(text(configured)).toContain("Touch ID verified");
+    expect(text({ ...configured, unlocked: false })).toContain("Protected by Touch ID");
+    expect(text({ ...configured, biometricProtected: false })).toBe("Credential configured in the OS vault.");
+  });
+});

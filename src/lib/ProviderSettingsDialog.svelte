@@ -5,6 +5,7 @@
   import AppearancePreferences from "#lib/AppearancePreferences.svelte";
   import Icon from "#lib/Icon.svelte";
   import MemoryIndexControl from "#lib/MemoryIndexControl.svelte";
+  import ProviderCredentialField from "#lib/ProviderCredentialField.svelte";
   import QwenImageSettingsControl from "#lib/QwenImageSettingsControl.svelte";
   import UpdateControl from "#lib/UpdateControl.svelte";
   import LocalmailSettingsControl from "#lib/LocalmailSettingsControl.svelte";
@@ -30,6 +31,7 @@
     type ProviderSettings,
     type WebSearchProviderId,
   } from "#lib/inference.ts";
+  import { endpointChanged } from "#lib/credential-status.ts";
   import { cloneWebNetworkPolicy } from "#lib/web-policy.ts";
   import { focusFirstModalControl, trapModalFocus } from "#lib/modal-focus.ts";
   import type { AppearancePreferences as AppearancePreferenceValues } from "#lib/appearance.ts";
@@ -56,6 +58,12 @@
     webNetworkPolicy: cloneWebNetworkPolicy(DEFAULT_PROVIDER_SETTINGS.webNetworkPolicy),
   });
   let draftInitialized = false;
+  /** The endpoints the saved keys are for. */
+  const savedEndpoints = $derived({
+    openai: settings.openaiBaseUrl,
+    anthropic: settings.anthropicBaseUrl,
+    "qwen-image": settings.qwenImageBaseUrl,
+  });
   let settingsError = $state("");
   let settingsSaving = $state(false);
   let diagnostics = $state<DiagnosticEntry[]>([]);
@@ -155,6 +163,12 @@
     return settingsDraft.anthropicBaseUrl;
   }
 
+  /** Keeps a key being typed, which replaces an earlier Remove. */
+  function changeCredentialDraft(providerId: CredentialProviderId, apiKey: string): void {
+    credentialDrafts[providerId] = apiKey;
+    removeCredentials[providerId] = false;
+  }
+
   /** Updates the draft endpoint for one provider. */
   function updateEndpoint(providerId: ProviderId, baseUrl: string): void {
     if (providerId === "omlx") settingsDraft.omlxBaseUrl = baseUrl;
@@ -232,6 +246,8 @@
       onclose();
     } catch (error) {
       settingsError = providerErrorFromUnknown(error).message;
+      // A key whose endpoint changed may be gone although a later step of the save failed.
+      await refreshCredentialStatus();
     } finally {
       settingsSaving = false;
     }
@@ -277,7 +293,6 @@
       {#each PROVIDER_SETTINGS as provider}
         {@const test = connectionTests[provider.id]}
         {@const remoteProviderId = provider.id === "openai" || provider.id === "anthropic" ? provider.id : null}
-        {@const credential = remoteProviderId ? credentialStatus[remoteProviderId] : null}
         <div class="provider-setting">
           <div class="provider-setting-heading">
             <span><strong>{provider.name}</strong><small>{provider.description}</small></span>
@@ -287,42 +302,16 @@
             </span>
           </div>
           {#if remoteProviderId}
-            <label for={`${provider.id}-api-key`}>API key</label>
-            <div class="credential-row">
-              <input
-                id={`${provider.id}-api-key`}
-                type="password"
-                value={credentialDrafts[remoteProviderId]}
-                placeholder={credential?.configured ? "Stored in OS credential vault" : "Enter API key"}
-                oninput={(event) => {
-                  credentialDrafts[remoteProviderId] = event.currentTarget.value;
-                  removeCredentials[remoteProviderId] = false;
-                }}
-                disabled={!isTauri() || settingsSaving}
-                autocomplete="new-password"
-                spellcheck="false"
-              />
-              <button
-                type="button"
-                class:pending={removeCredentials[remoteProviderId]}
-                disabled={!credential?.configured || settingsSaving}
-                onclick={() => (removeCredentials[remoteProviderId] = !removeCredentials[remoteProviderId])}
-                >{removeCredentials[remoteProviderId] ? "Keep" : "Remove"}</button
-              >
-            </div>
-            <p class="credential-status">
-              {removeCredentials[remoteProviderId]
-                ? "Credential will be removed when saved."
-                : credentialDrafts[remoteProviderId]
-                  ? "Replacement key will be stored securely when saved."
-                  : credential?.configured && credential.biometricProtected && credential.unlocked
-                    ? "Touch ID verified; credential unlocked for this Bottie session."
-                    : credential?.configured && credential.biometricProtected
-                      ? "Protected by Touch ID; Bottie unlocks saved credentials together at app start."
-                      : credential?.configured
-                        ? "Credential configured in the OS vault."
-                        : "No credential configured."}
-            </p>
+            <ProviderCredentialField
+              id={`${remoteProviderId}-api-key`}
+              credential={credentialStatus[remoteProviderId]}
+              draft={credentialDrafts[remoteProviderId]}
+              remove={removeCredentials[remoteProviderId]}
+              endpointChanged={endpointChanged(savedEndpoints[remoteProviderId], endpoint(remoteProviderId))}
+              disabled={settingsSaving}
+              ondraftchange={(apiKey) => changeCredentialDraft(remoteProviderId, apiKey)}
+              onremovechange={(remove) => (removeCredentials[remoteProviderId] = remove)}
+            />
           {/if}
           <label for={`${provider.id}-endpoint`}>Endpoint</label>
           <div class="endpoint-row">
@@ -360,10 +349,8 @@
         removeCredential={removeCredentials["qwen-image"]}
         disabled={settingsSaving}
         onbaseurlchange={(baseUrl) => (settingsDraft.qwenImageBaseUrl = baseUrl)}
-        oncredentialdraftchange={(apiKey) => {
-          credentialDrafts["qwen-image"] = apiKey;
-          removeCredentials["qwen-image"] = false;
-        }}
+        endpointChanged={endpointChanged(savedEndpoints["qwen-image"], settingsDraft.qwenImageBaseUrl)}
+        oncredentialdraftchange={(apiKey) => changeCredentialDraft("qwen-image", apiKey)}
         onremovecredentialchange={(remove) => (removeCredentials["qwen-image"] = remove)}
         ondiagnosticschange={refreshDiagnostics}
       />
@@ -394,7 +381,6 @@
       </div>
 
       {#each SEARCH_PROVIDER_SETTINGS as provider}
-        {@const credential = credentialStatus[provider.id]}
         {@const test = webSearchTests[provider.id]}
         <div class="provider-setting">
           <div class="provider-setting-heading">
@@ -404,42 +390,15 @@
               Cloud
             </span>
           </div>
-          <label for={`${provider.id}-api-key`}>API key</label>
-          <div class="credential-row">
-            <input
-              id={`${provider.id}-api-key`}
-              type="password"
-              value={credentialDrafts[provider.id]}
-              placeholder={credential.configured ? "Stored in OS credential vault" : "Enter API key"}
-              oninput={(event) => {
-                credentialDrafts[provider.id] = event.currentTarget.value;
-                removeCredentials[provider.id] = false;
-              }}
-              disabled={!isTauri() || settingsSaving}
-              autocomplete="new-password"
-              spellcheck="false"
-            />
-            <button
-              type="button"
-              class:pending={removeCredentials[provider.id]}
-              disabled={!credential.configured || settingsSaving}
-              onclick={() => (removeCredentials[provider.id] = !removeCredentials[provider.id])}
-              >{removeCredentials[provider.id] ? "Keep" : "Remove"}</button
-            >
-          </div>
-          <p class="credential-status">
-            {removeCredentials[provider.id]
-              ? "Credential will be removed when saved."
-              : credentialDrafts[provider.id]
-                ? "Replacement key will be stored securely when saved."
-                : credential.configured && credential.biometricProtected && credential.unlocked
-                  ? "Touch ID verified; credential unlocked for this Bottie session."
-                  : credential.configured && credential.biometricProtected
-                    ? "Protected by Touch ID; Bottie unlocks saved credentials together at app start."
-                    : credential.configured
-                      ? "Credential configured in the OS vault."
-                      : "No credential configured."}
-          </p>
+          <ProviderCredentialField
+            id={`${provider.id}-api-key`}
+            credential={credentialStatus[provider.id]}
+            draft={credentialDrafts[provider.id]}
+            remove={removeCredentials[provider.id]}
+            disabled={settingsSaving}
+            ondraftchange={(apiKey) => changeCredentialDraft(provider.id, apiKey)}
+            onremovechange={(remove) => (removeCredentials[provider.id] = remove)}
+          />
           <div class="fixed-route-row">
             <span>{provider.hostname}</span>
             <button

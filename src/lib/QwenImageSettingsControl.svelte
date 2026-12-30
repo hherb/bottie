@@ -2,6 +2,7 @@
   import { isTauri } from "@tauri-apps/api/core";
 
   import Icon from "#lib/Icon.svelte";
+  import ProviderCredentialField from "#lib/ProviderCredentialField.svelte";
   import {
     providerErrorFromUnknown,
     validateQwenImageConfiguration,
@@ -19,6 +20,7 @@
     credential: ProviderCredentialStatus;
     credentialDraft: string;
     removeCredential: boolean;
+    endpointChanged: boolean;
     disabled: boolean;
     onbaseurlchange: (baseUrl: string) => void;
     oncredentialdraftchange: (apiKey: string) => void;
@@ -31,6 +33,7 @@
     credential,
     credentialDraft,
     removeCredential,
+    endpointChanged,
     disabled,
     onbaseurlchange,
     oncredentialdraftchange,
@@ -74,44 +77,23 @@
     </span>
   </div>
   <p class="credential-status"><code>qwen-image-2.0-2026-03-03</code></p>
-  <label for="qwen-image-api-key">Model Studio API key</label>
-  <div class="credential-row">
-    <input
-      id="qwen-image-api-key"
-      type="password"
-      value={credentialDraft}
-      placeholder={credential.configured ? "Stored in OS credential vault" : "Enter API key"}
-      oninput={(event) => {
-        oncredentialdraftchange(event.currentTarget.value);
-        clearValidation();
-      }}
-      disabled={!isTauri() || disabled}
-      autocomplete="new-password"
-      spellcheck="false"
-    />
-    <button
-      type="button"
-      class:pending={removeCredential}
-      disabled={!isTauri() || !credential.configured || disabled}
-      onclick={() => {
-        onremovecredentialchange(!removeCredential);
-        clearValidation();
-      }}>{removeCredential ? "Keep" : "Remove"}</button
-    >
-  </div>
-  <p class="credential-status">
-    {removeCredential
-      ? "Credential will be removed when saved."
-      : credentialDraft
-        ? "Replacement key will be stored securely when saved."
-        : credential.configured && credential.biometricProtected && credential.unlocked
-          ? "Touch ID verified; credential unlocked for this Bottie session."
-          : credential.configured && credential.biometricProtected
-            ? "Protected by Touch ID; Bottie unlocks saved credentials together at app start."
-            : credential.configured
-              ? "Credential configured in the OS vault."
-              : "No credential configured."}
-  </p>
+  <ProviderCredentialField
+    id="qwen-image-api-key"
+    label="Model Studio API key"
+    {credential}
+    draft={credentialDraft}
+    remove={removeCredential}
+    {endpointChanged}
+    {disabled}
+    ondraftchange={(apiKey) => {
+      oncredentialdraftchange(apiKey);
+      clearValidation();
+    }}
+    onremovechange={(remove) => {
+      onremovecredentialchange(remove);
+      clearValidation();
+    }}
+  />
   <label for="qwen-image-endpoint">Endpoint</label>
   <div class="endpoint-row">
     <input

@@ -6,6 +6,7 @@ mod attachment_preview_protocol;
 mod attachment_processor;
 mod audio_commands;
 mod command_types;
+mod credential_endpoints;
 mod credential_session;
 mod credentials;
 mod diagnostics;

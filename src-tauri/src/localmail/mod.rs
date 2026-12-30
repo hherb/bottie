@@ -319,6 +319,17 @@ fn update_connection(
         .filter(|value| !value.trim().is_empty())
         .map(normalize_api_key)
         .transpose()?;
+    // The saved key is for the origin it was entered with. For another origin it goes before that
+    // origin is saved: if the vault refuses, the old connection stays, and if the new key cannot
+    // be stored afterwards, the new origin has none (#348). A connection file that cannot be read
+    // names no origin, so its key goes too. A renewed certificate is still the same server.
+    let same_origin = load_config(path)
+        .ok()
+        .flatten()
+        .is_some_and(|saved| saved.origin == config.origin);
+    if !same_origin && credentials.configured(LOCALMAIL_CREDENTIAL_ID)? {
+        credentials.delete(LOCALMAIL_CREDENTIAL_ID)?;
+    }
     save_config(path, &config)?;
     if update.remove_api_key {
         credentials.delete(LOCALMAIL_CREDENTIAL_ID)?;
