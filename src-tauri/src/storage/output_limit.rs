@@ -6,8 +6,9 @@ use super::{ConversationStore, StorageError, runs::active_response_message_id};
 
 /// Schema 29: gives every provider run the mark, unset for the runs stored before it.
 ///
-/// The column is added only when it is missing, because the newest migration must be safe to run
-/// again and SQLite has no `ADD COLUMN IF NOT EXISTS`.
+/// The column is added only when it is missing, and SQLite has no `ADD COLUMN IF NOT EXISTS`. The
+/// newest migration must be safe to run again for the tests in `migration_rollback_tests.rs`, which
+/// rewind only the version and its ledger row.
 pub(super) fn add_output_limit_column(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
     let present: bool = transaction.query_row(
         "SELECT EXISTS (SELECT 1 FROM pragma_table_info('provider_runs')

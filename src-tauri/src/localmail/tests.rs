@@ -9,6 +9,8 @@ struct TestCredentialStore {
     values: Mutex<HashMap<String, String>>,
     /// Makes every change of the vault fail, as when the user cancels the unlock prompt.
     refuse_changes: std::sync::atomic::AtomicBool,
+    /// Makes only storing a key fail.
+    refuse_set: std::sync::atomic::AtomicBool,
 }
 
 impl TestCredentialStore {
@@ -52,6 +54,9 @@ impl CredentialStore for TestCredentialStore {
 
     fn set(&self, provider_id: &str, api_key: &str) -> Result<(), ProviderError> {
         self.check_change()?;
+        if self.refuse_set.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(ProviderError::internal("vault write failed", None));
+        }
         self.values
             .lock()
             .expect("credential lock")
@@ -258,6 +263,32 @@ fn a_saved_key_never_follows_the_connection_to_another_origin() {
     .unwrap();
     assert_eq!(origin(), "https://third.example/");
     assert_eq!(key().as_deref(), Some("lmk_third"));
+
+    // When only the new key cannot be stored, the new server has none, not the old one's.
+    credentials
+        .refuse_set
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    save(
+        &path,
+        &credentials,
+        "https://fourth.example",
+        "a",
+        Some("lmk_fourth"),
+    )
+    .unwrap_err();
+    assert_eq!(origin(), "https://fourth.example/");
+    assert_eq!(key(), None);
+    credentials
+        .refuse_set
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    save(
+        &path,
+        &credentials,
+        "https://third.example",
+        "a",
+        Some("lmk_third"),
+    )
+    .unwrap();
 
     // An unreadable connection file does not say which server the key was for.
     fs::write(&path, "damaged").unwrap();

@@ -1,6 +1,7 @@
 /** The order in which Settings stores provider settings and API keys. */
 
 import {
+  providerErrorFromUnknown,
   updateProviderCredential,
   updateProviderSettings,
   type CredentialProviderId,
@@ -18,7 +19,8 @@ export type CredentialChanges = {
  * Saves the settings, then each changed key.
  *
  * `onsaved` gets the saved settings even when a key cannot be stored. Otherwise the page would keep the settings
- * from before, and its next save, for example of the Web toggle, would write a changed endpoint back.
+ * from before, and its next save, for example of the Web toggle, would write a changed endpoint back. That call is
+ * not awaited after a failure: it also looks for models, which would hold the error back.
  */
 export async function saveSettingsThenKeys(
   settings: ProviderSettings,
@@ -33,7 +35,10 @@ export async function saveSettingsThenKeys(
       if (!apiKey && !removals[providerId]) continue;
       onkeysaved(await updateProviderCredential(providerId, apiKey || null, removals[providerId]));
     }
-  } finally {
-    await onsaved(saved);
+  } catch (error) {
+    void onsaved(saved);
+    const cause = providerErrorFromUnknown(error);
+    throw { ...cause, message: `The settings were saved, but not every API key change was. ${cause.message}` };
   }
+  await onsaved(saved);
 }

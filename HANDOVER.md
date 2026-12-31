@@ -1,6 +1,6 @@
 # Bottie handover
 
-Last verified: 2026-12-30 (branch `fix/issues-348-350-351`, from `main` at PR #356's merge).
+Last verified: 2027-01-01 (branch `fix/issues-348-350-351`, from `main` at PR #356's merge).
 
 ## Start here
 
@@ -20,7 +20,12 @@ Last verified: 2026-12-30 (branch `fix/issues-348-350-351`, from `main` at PR #3
    Decide first, filed by PR #360: #358. A damaged `settings.json` falls back to the default endpoints without a
    word, so the key of a gateway would go to them. The issue suggests an atomic write and holding the keys back.
 
-   Also filed by PR #360: #359. The conversation exports do not say that a reply was cut at the output limit.
+   Also filed by PR #360 and its review:
+   - #359: the conversation exports do not say that a reply was cut at the output limit.
+   - #361: the reason a generation failed disappears from the reply once it is reloaded from the store.
+   - #362: a tool call cut at the output limit is reported as an invalid tool call, or runs without arguments.
+   - #363: no lock around reading, writing and publishing the provider settings.
+   - #364: the key warnings in Settings are untested, and a cancelled unlock can be followed by a second prompt.
 
    Filed by the native-tools audit (PR #356):
    - #352: Stop during a tool. The tool keeps running, its audit row gets no result, and Stop can be stored as
@@ -91,8 +96,9 @@ Last verified: 2026-12-30 (branch `fix/issues-348-350-351`, from `main` at PR #3
 
 - #348: saving another endpoint (OpenAI, Anthropic, Qwen Image) or Localmail origin removes the saved key, and does so
   before the endpoint is written (`credential_endpoints.rs`, `update_connection`). A vault that refuses therefore leaves
-  the old endpoint with its key. A renewed certificate on the same origin keeps the key. Settings warns beforehand;
-  its comparison (`endpointChanged` in `credential-status.ts`) is only for that warning, the native side decides.
+  the old endpoint with its key. A key that is removed is not put back when a later step fails; the error names it. A
+  renewed certificate on the same origin keeps the key. Settings warns beforehand; its comparison (`endpointChanged` in
+  `credential-status.ts`) is only for that warning, the native side decides.
 - Found on the way: when a key could not be stored, the page kept the settings from before the save, and the next Web
   toggle wrote the old endpoint back. `saveSettingsThenKeys` now reports the saved settings in that case too.
 - #350: the tool loop stores a call as `<round>:<id>` and returns the provider's own id (`ToolLoopState::begin_round`).
@@ -101,6 +107,10 @@ Last verified: 2026-12-30 (branch `fix/issues-348-350-351`, from `main` at PR #3
   "Stopped at the output limit" stands before the time and token count. For Anthropic a full context window counts too.
   A round that goes on with a tool call is not marked. Replies stored before schema 29 are not marked.
 - `finish_reason` values other than `length` are still ignored (#357).
+- The review of the PR found, and the PR now fixes: a save that failed part-way did not say what was saved and which key
+  was gone, and Localmail's settings kept showing the old origin and key. The error waited for the model discovery.
+  A key status that could not be read showed as "No credential configured". The mark's way into the store and the
+  settings command had no test.
 
 2026-12-28 (native-tools slice of the follow-up audit, PR #356, merged): no schema change, no frontend change.
 
@@ -267,8 +277,9 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   every commit and unpacked file. A new backup no longer inherits the sidecars of the one it replaces. `StorageError`
   carries a path-free cause for the failure log (`because`, `during`, `log_text`), and paused starts, passed-over
   recovery points and marker errors log theirs. An index failure that cannot be stored is kept in memory
-  (`unsaved_semantic_failure`). Not exercised by a test: the command-layer changes that need the dialog, a real I/O
-  error in the middle of a check, and a power loss (#334).
+  (`unsaved_semantic_failure`) and lost at the next start. A marker left by a build from before PR #324 that was killed
+  during a staged migration is taken once for the live store's. Not exercised by a test: the command-layer changes that
+  need the dialog, a real I/O error in the middle of a check, and a power loss (#334).
 - **Staged migration (2026-12-21 to 12-23, PRs #318, #320; contract in `MIGRATION-ROLLBACK.md`):** every exit of the
   staged migration logs a path-free `step: cause` line to stderr and to `storage-failures.log` beside the store
   (`error/failure_log.rs`, 64 KiB, then it starts over). An interrupted update whose recovery point is bad retries
@@ -332,30 +343,30 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 - **Speech:** OS voices plus optional MOSS-TTS-Nano Ava/Adam (`docs/moss-nano-integration.md`). Push-to-talk dictation
   and the hands-free conversation (phase 0) use local Whisper and Silero.
 - **Docs:** README, the user manual (`docs/manual/users/index.html`, second edition) and the programmer's manual
-  (`docs/manual/developers/`) match `main` as of PR #307 (2026-12-18). Update them when a workflow or structure they
-  name changes.
+  (`docs/manual/developers/`) were last checked as a whole against `main` as of PR #307 (2026-12-18); later PRs updated
+  the parts they changed. Update them when a workflow or structure they name changes.
 - **Packaging:** development-signed contained-Python arm64 DMGs only. No notarization or production release.
 - **Linux image runtime (frozen, Roadmap 8.4):** two offline ARM64 rebuilds agree. The closure is complete
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,
   `assemblyEligible`, and `distributionReviewed` are false. No bundle assembly, profile, signing, or release exists.
 
-## Validation (2026-12-30)
+## Validation (2027-01-01)
 
-- Rust: `cargo test` passes 1202 library tests (44 ignored; the feature build was not rerun) plus the updater, adapter
-  and transport suites; the 19 ignored loopback tests of `generation_tools_tests` pass too. The ignored live Silero and
-  Whisper tests passed earlier on 2026-12-18 and were not rerun
+- Rust: `cargo test` passes 1205 library tests (44 ignored; the feature build was not rerun) plus the updater, adapter
+  and transport suites; the 19 ignored tests of `generation_tools_tests` pass too (18 need loopback access,
+  one a live oMLX). The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 66 `warning:` lines (style lints, none new). The Python helper's 11 tests pass on
   Wasmtime 48.0.7 with the real runtime (`BOTTIE_PYTHON_WASI_RUNTIME`, `--release -- --include-ignored`; without
   `--release` a busy Mac can hit the 30 s limit).
 - Over 500 lines: 9 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
   (562), `storage/export.rs` (540) and `storage/attachments.rs` (532). Frontend: `storage.ts` (584) and `+page.svelte`
-  (513). Split each one when you next touch it. Close to the cap: `migration_rollback_tests.rs` (500),
-  `ProviderSettingsDialog.svelte` (494), `python_execution_tests.rs` (493), `credentials.rs` (492),
+  (517). Split each one when you next touch it. Close to the cap: `migration_rollback_tests.rs` (500),
+  `ProviderSettingsDialog.svelte` (497), `python_execution_tests.rs` (493), `credentials.rs` (492),
   `semantic_indexer.rs` (492), `memory_semantic.rs` (490) and `migration_rollback.rs` (476).
 - Frontend: `npm test` passes 630 tests, `npm run performance:frontend` 7 (not rerun). `npm run check` reports 0 errors
-  and 81 deprecation warnings (#343). The website passes its 2 (not rerun on 2026-12-28). `page-state-runs.test.ts` is
-  515 lines; split it when it is next touched.
+  and 81 deprecation warnings (#343). The website passes its 2 (not rerun for PR #360). `page-state-runs.test.ts` is 515
+  lines; split it when it is next touched.
 - `dependencies:check`, `notices:check`, `release:assets:check` and `format:check` pass. No inventory entry is
   `review-required`; the release-candidate gate itself was not run.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).

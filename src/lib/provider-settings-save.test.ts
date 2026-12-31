@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const inference = vi.hoisted(() => ({ updateProviderCredential: vi.fn(), updateProviderSettings: vi.fn() }));
-vi.mock("./inference", () => inference);
+vi.mock("./inference", async (original) => ({ ...(await original<object>()), ...inference }));
 
 import { DEFAULT_PROVIDER_SETTINGS } from "./presentation";
 import { saveSettingsThenKeys } from "./provider-settings-save";
@@ -30,12 +30,13 @@ it("stores only the changed keys, after the settings", async () => {
 });
 
 it("reports the saved settings although a key could not be stored, and still fails", async () => {
-  const onsaved = vi.fn(async () => {});
+  // Looking for models at the new endpoint must not hold the error back.
+  const onsaved = vi.fn(() => new Promise<void>(() => {}));
   inference.updateProviderCredential.mockRejectedValue(new Error("unlock cancelled"));
 
-  await expect(saveSettingsThenKeys(saved, { drafts, removals: NO_REMOVALS }, vi.fn(), onsaved)).rejects.toThrow(
-    "unlock cancelled",
-  );
+  await expect(saveSettingsThenKeys(saved, { drafts, removals: NO_REMOVALS }, vi.fn(), onsaved)).rejects.toMatchObject({
+    message: "The settings were saved, but not every API key change was. unlock cancelled",
+  });
   expect(onsaved).toHaveBeenCalledWith(saved);
 });
 

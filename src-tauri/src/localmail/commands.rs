@@ -62,6 +62,12 @@ pub(crate) async fn update_localmail_connection(
     update: LocalmailConnectionUpdate,
     state: State<'_, AppState>,
 ) -> Result<LocalmailConnectionStatus, ProviderError> {
+    // Only for the diagnostic below, so a vault that cannot answer here does not stop the save.
+    let key_expected = !update.remove_api_key
+        && state
+            .credentials
+            .configured(LOCALMAIL_CREDENTIAL_ID)
+            .unwrap_or(false);
     let status = match update_connection(
         &state.localmail_config_path,
         state.credentials.as_ref(),
@@ -87,6 +93,8 @@ pub(crate) async fn update_localmail_connection(
         Some(LOCALMAIL_CREDENTIAL_ID),
         Some(if status.credential_configured {
             "Certificate trust and vault credential are configured"
+        } else if key_expected {
+            "The origin changed or could not be read, so the API key saved for it was removed"
         } else {
             "Certificate trust is configured without an API key credential"
         }),

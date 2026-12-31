@@ -28,7 +28,7 @@ ALTER TABLE tool_results DROP COLUMN duration_ms;
 pub(crate) struct NewToolInvocation {
     /// Native provider run that owns the call.
     pub(crate) provider_run_id: String,
-    /// Provider-scoped call identity used to correlate one result.
+    /// Call identity with its round in front (`2:call_0`), used to correlate one result.
     pub(crate) provider_call_id: String,
     /// Stable tool definition name requested by the provider.
     pub(crate) tool_name: String,
@@ -43,7 +43,7 @@ pub(crate) struct NewToolInvocation {
 pub(crate) struct NewToolResult {
     /// Native provider run that owns the matching call.
     pub(crate) provider_run_id: String,
-    /// Provider-scoped call identity previously retained for the run.
+    /// Call identity, as in `NewToolInvocation`, previously retained for the run.
     pub(crate) provider_call_id: String,
     /// Structured result value retained without lossy string conversion.
     pub(crate) output: Value,

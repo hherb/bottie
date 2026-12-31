@@ -150,8 +150,11 @@
 
   /** Refreshes remote credential availability without reading secret values. */
   async function refreshCredentialStatus(): Promise<void> {
-    const statuses = await getProviderCredentialStatus().catch(() => [] as ProviderCredentialStatus[]);
-    for (const status of statuses) credentialStatus[status.providerId] = status;
+    try {
+      for (const status of await getProviderCredentialStatus()) credentialStatus[status.providerId] = status;
+    } catch (error) {
+      settingsError ||= `The saved API keys could not be checked. ${providerErrorFromUnknown(error).message}`;
+    }
   }
 
   /** Returns the draft endpoint for one provider. */

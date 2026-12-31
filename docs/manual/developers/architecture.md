@@ -102,6 +102,7 @@ Shared mutation uses Rust synchronization types. Blocking SQLite/file/model work
 6. Tool requests pass through contract parsing, policy, dispatch, bounded rounds, and durable audit. Approved Python is
    exact and one-use. Round, call, and output-token limits come from the saved Generation limits. A round's calls are
    stored under `<round>:<provider call id>`, because some servers reuse their ids; the provider gets its own id back.
+   Ollama sends no ids, so Bottie makes one per call.
 7. Cancellation follows the native run identity through provider/tool work.
 8. Completion/failure writes a terminal state; startup repairs interrupted runs.
 

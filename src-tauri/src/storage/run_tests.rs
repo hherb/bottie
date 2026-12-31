@@ -255,7 +255,7 @@ fn schema_29_adds_the_output_limit_mark_unset_and_can_run_again() {
         .unwrap();
     drop(store);
 
-    // First from a real schema-28 store, then once more with the column already there.
+    // First from a store rewound to schema 28, then once more with the column already there.
     for drop_column in [
         "ALTER TABLE provider_runs DROP COLUMN output_limit_reached;",
         "",

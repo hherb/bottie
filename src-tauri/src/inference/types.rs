@@ -250,7 +250,7 @@ pub enum StreamEvent {
         /// Latest normalized usage values.
         usage: Usage,
     },
-    /// The provider cut the reply at the output-token limit; `Completed` still follows.
+    /// The provider cut the reply at the output-token limit; a terminal event still follows.
     OutputLimitReached {
         /// Opaque identity of the generation.
         run_id: String,

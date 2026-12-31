@@ -323,7 +323,11 @@ fn tool_loop_error(error: ToolLoopError) -> ProviderError {
         | ToolLoopErrorCode::AggregateOutputExceeded
         | ToolLoopErrorCode::RepeatedCallId
         | ToolLoopErrorCode::InvalidState => {
-            ProviderError::malformed(error.message, Some("native tool-loop policy".into()))
+            // The stored reply keeps only the error code, so Recent diagnostics must name the cause.
+            ProviderError::malformed(
+                error.message,
+                Some(format!("native tool-loop policy: {}", error.message)),
+            )
         }
     }
 }

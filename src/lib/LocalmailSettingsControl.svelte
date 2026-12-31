@@ -43,6 +43,11 @@
   /** Copies secret-free native status into the connector presentation state. */
   function applyStatus(status: LocalmailConnectionStatus): void {
     origin = status.origin ?? "";
+    applyStored(status);
+  }
+
+  /** Copies what is stored and leaves the drafts alone. */
+  function applyStored(status: LocalmailConnectionStatus): void {
     trustedOrigin = status.origin ?? "";
     trustedCertificate = status.certificateSha256 ?? "";
     credentialConfigured = status.credentialConfigured;
@@ -135,6 +140,10 @@
       feedback = status.credentialConfigured
         ? "Certificate trust and the vault-held API key are saved."
         : "Certificate trust is saved. Add an API key to verify authentication.";
+    } catch (error) {
+      // The old key may be gone, or the new origin saved, although a later step failed.
+      await getLocalmailConnectionStatus().then(applyStored, () => {});
+      throw error;
     } finally {
       busy = null;
     }
