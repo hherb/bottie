@@ -88,8 +88,23 @@ impl Config {
     /// Does what the app start does with the two files.
     fn start(&self, vault: &Arc<Vault>) -> (HeldKeyStore, ProviderSet, Option<String>) {
         let keys = HeldKeyStore::open(vault.clone(), self.held());
-        let (providers, problem) = providers_at_start(&self.settings(), &keys);
-        (keys, providers, problem)
+        let start = providers_at_start(&self.settings(), &keys);
+        (keys, start.providers, start.problem)
+    }
+
+    /// Returns whether the first-run screen of the next start says that the settings were reset.
+    fn reset(&self) -> bool {
+        let keys = HeldKeyStore::open(Vault::with_keys(&[]), self.held());
+        providers_at_start(&self.settings(), &keys).reset
+    }
+
+    /// Writes good settings, as the page does soon after a start.
+    fn save(&self, setup_completed: bool) {
+        let settings = ProviderSettings {
+            setup_completed,
+            ..ProviderSettings::default()
+        };
+        save_provider_settings(&self.settings(), &settings).unwrap();
     }
 }
 
@@ -217,16 +232,65 @@ fn a_provider_without_a_saved_key_just_has_none() {
 }
 
 #[test]
-fn a_good_or_missing_settings_file_holds_nothing() {
+fn a_good_settings_file_holds_nothing() {
+    let config = Config::new();
+    config.save(false);
+    let (keys, _, problem) = config.start(&Vault::with_keys(&ALL));
+    assert!(problem.is_none());
+    assert!(ALL.iter().all(|id| keys.get(id).unwrap().is_some()));
+    assert!(!config.held().exists());
+}
+
+#[test]
+fn a_missing_settings_file_holds_the_keys_that_are_still_in_the_vault() {
+    // The config folder was deleted to reset the app, so the endpoint of a gateway key is lost (#365).
     let config = Config::new();
     let vault = Vault::with_keys(&ALL);
-    for _ in ["missing", "good"] {
-        let (keys, _, problem) = config.start(&vault);
-        assert!(problem.is_none());
-        assert!(ALL.iter().all(|id| keys.get(id).unwrap().is_some()));
-        assert!(!config.held().exists());
-        save_provider_settings(&config.settings(), &ProviderSettings::default()).unwrap();
+    for _ in ["missing", "saved since"] {
+        let (keys, ..) = config.start(&vault);
+        for id in ["openai", "anthropic", "qwen-image"] {
+            let error = keys.get(id).unwrap_err();
+            assert!(error.message.contains("missing"), "{}", error.message);
+        }
+        assert!(keys.get("brave").unwrap().is_some());
+        config.save(false);
     }
+}
+
+#[test]
+fn a_true_first_start_is_silent_and_takes_new_keys() {
+    let config = Config::new();
+    fs::remove_dir(&config.0).unwrap(); // the config folder does not exist yet
+    let vault = Vault::with_keys(&[]);
+    let (keys, _, problem) = config.start(&vault);
+    assert!(problem.is_none());
+    assert_eq!(keys.get("openai").unwrap(), None);
+    assert!(!provider_credential_status(&keys, "openai").unwrap().held);
+
+    config.save(true);
+    keys.set("openai", "first-key").unwrap();
+    for keys in [keys, config.start(&vault).0] {
+        assert_eq!(keys.get("openai").unwrap().as_deref(), Some("first-key"));
+    }
+}
+
+#[test]
+fn a_reset_is_reported_until_the_setup_is_finished_again() {
+    let config = Config::damaged();
+    assert!(config.reset());
+    // Bottie was closed before the setup was finished. The file it wrote meanwhile is good.
+    config.save(false);
+    assert!(config.reset());
+    config.save(true);
+    assert!(!config.reset());
+
+    assert!(!Config::new().reset(), "a first start is no reset");
+
+    // The unusable file could not be put aside, because the hold could not be stored.
+    let config = Config::damaged();
+    fs::create_dir_all(config.held()).unwrap();
+    assert!(config.reset());
+    assert!(!config.unusable().exists());
 }
 
 #[test]
@@ -245,6 +309,18 @@ fn a_list_of_held_keys_that_cannot_be_read_holds_them_all() {
         let problem = problem.expect("the diagnostics should say why");
         assert!(problem.contains("list of held API keys"), "{problem}");
     }
+}
+
+#[test]
+fn a_hold_for_a_missing_file_that_cannot_be_stored_is_reported() {
+    let config = Config::new();
+    let keys = HeldKeyStore::open(Vault::with_keys(&ALL), config.held());
+    // Only now, so that the list could be read and not be written.
+    fs::create_dir_all(config.held()).unwrap();
+    let problem = providers_at_start(&config.settings(), &keys).problem;
+
+    assert!(keys.get("openai").is_err());
+    assert!(problem.unwrap().contains("could not be stored"));
 }
 
 #[test]

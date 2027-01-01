@@ -46,4 +46,26 @@ describe("FirstRunSetup", () => {
     expect(html).toContain("Open provider settings");
     expect(html).toContain("disabled");
   });
+
+  it("says that a settings file that could not be used also reset the Web restrictions (#367)", () => {
+    const screen = (settingsReset: boolean) =>
+      render(FirstRunSetup, {
+        props: {
+          providerName: "Ollama",
+          modelName: "Gemma",
+          isLocalRoute: true,
+          canComplete: true,
+          isSaving: false,
+          settingsReset,
+          error: "",
+          onopensettings: vi.fn(),
+          oncomplete: vi.fn(),
+        },
+      }).body;
+
+    expect(screen(true)).toContain("Your settings were reset");
+    expect(screen(true)).toContain("Web restrictions");
+    expect(screen(true)).toContain("providers.json.unusable");
+    expect(screen(false)).not.toContain("Your settings were reset");
+  });
 });

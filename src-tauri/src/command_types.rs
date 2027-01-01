@@ -2,8 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Static identity and storage information for the running native application.
+/// Identity, storage and start information that does not change while the native application runs.
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct AppInfo {
     /// Application display name.
     pub(crate) name: &'static str,
@@ -11,6 +12,8 @@ pub(crate) struct AppInfo {
     pub(crate) version: &'static str,
     /// Current storage-routing label.
     pub(crate) storage: &'static str,
+    /// Whether the first-run screen must say that the settings were lost (see `held_keys::StartSettings`).
+    pub(crate) settings_reset: bool,
 }
 
 /// Draft provider endpoint submitted for a connection test.
