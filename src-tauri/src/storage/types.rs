@@ -238,6 +238,8 @@ pub(crate) struct StoredProviderRun {
     pub(crate) error_code: Option<String>,
     /// Latest provider-reported cumulative usage totals, when supplied.
     pub(crate) usage: Option<StoredUsage>,
+    /// Whether the reply was cut at the output-token limit; false for runs stored before schema 29.
+    pub(crate) output_limit_reached: bool,
     /// Ordered native-owned tool calls and any appended results.
     pub(crate) tool_invocations: Vec<StoredToolInvocation>,
 }

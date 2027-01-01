@@ -79,6 +79,22 @@ impl StreamSink for ChannelSink {
                 )
             })
     }
+
+    fn output_limit_reached(&self) -> Result<(), ProviderError> {
+        self.conversations
+            .mark_output_limit_reached(&self.run_id)
+            .map_err(checkpoint_error)?;
+        self.channel
+            .send(StreamEvent::OutputLimitReached {
+                run_id: self.run_id.clone(),
+            })
+            .map_err(|error| {
+                ProviderError::internal(
+                    "The output-limit notice could not reach the interface.",
+                    Some(error.to_string()),
+                )
+            })
+    }
 }
 
 /// Maps a secret-free checkpoint failure into the provider stream's stable error surface.
@@ -106,7 +122,12 @@ mod tests {
     };
 
     use super::*;
-    use crate::speech::streaming::{SpeechSink, StreamingSpeechSession};
+    use crate::{
+        speech::streaming::{SpeechSink, StreamingSpeechSession},
+        storage::{
+            MessageState, NewProviderRun, NewStoredMessage, StoredReasoningEffort, StoredRole,
+        },
+    };
 
     #[derive(Default)]
     struct RecordingSink {
@@ -126,6 +147,65 @@ mod tests {
         fn stop(&self) -> Result<(), ()> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_cut_reply_is_marked_in_the_store_and_reported_to_the_window() {
+        let folder = std::env::temp_dir().join(format!("bottie-sink-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let conversations = ConversationStore::initialize(folder.join("bottie.sqlite3")).unwrap();
+        let conversation = conversations.create_conversation("Cut reply").unwrap();
+        let request = conversations
+            .append_message_with_attachments(
+                NewStoredMessage {
+                    conversation_id: conversation.id.clone(),
+                    role: StoredRole::User,
+                    text: "Tell me everything".into(),
+                    reasoning: None,
+                    state: MessageState::Final,
+                    provider_id: None,
+                    model_id: None,
+                },
+                &[],
+            )
+            .unwrap();
+        conversations
+            .start_provider_run(NewProviderRun {
+                id: "run".into(),
+                conversation_id: conversation.id.clone(),
+                request_message_id: request.id,
+                provider_id: "ollama".into(),
+                model_id: "m".into(),
+                reasoning_effort: StoredReasoningEffort::Off,
+                temperature: None,
+                max_output_tokens: None,
+            })
+            .unwrap();
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let received = sent.clone();
+        let sink = ChannelSink {
+            run_id: "run".into(),
+            channel: Channel::new(move |body| {
+                received
+                    .lock()
+                    .unwrap()
+                    .push(body.deserialize::<serde_json::Value>()?);
+                Ok(())
+            }),
+            conversations: conversations.clone(),
+            speech: None,
+        };
+
+        sink.output_limit_reached().unwrap();
+
+        // The window matches this literal type (`StreamEvent` in `src/lib/inference.ts`).
+        assert_eq!(
+            *sent.lock().unwrap(),
+            [serde_json::json!({ "type": "output_limit_reached", "runId": "run" })]
+        );
+        let stored = conversations.load_conversation(&conversation.id).unwrap();
+        let run = stored.messages[1].provider_run.as_ref().unwrap();
+        assert!(run.output_limit_reached);
     }
 
     #[test]

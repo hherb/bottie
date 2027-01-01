@@ -36,6 +36,8 @@ export type Message = {
   featured?: boolean;
   model?: string;
   meta?: string;
+  /** The running reply was cut at the output-token limit; its closing meta line says so. */
+  outputLimitReached?: boolean;
   error?: boolean;
   retryable?: boolean;
   rating?: ResponseRating;

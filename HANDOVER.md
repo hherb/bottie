@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2026-12-28 (branch `audit/native-tools-followup`, from `main` at PR #345's merge).
+Last verified: 2027-01-01 (branch `fix/issues-348-350-351`, from `main` at PR #356's merge).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-28, PRs up to #345 are merged. In review: PR #356 (native-tools slice of
-   the follow-up audit; branch `audit/native-tools-followup`). Land all work through PRs.
+1. Check the PR list first. As of 2026-12-30, PRs up to #356 are merged. In review: PR #360 (#348, #350 and #351;
+   branch `fix/issues-348-350-351`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -17,11 +17,17 @@ Last verified: 2026-12-28 (branch `audit/native-tools-followup`, from `main` at 
    `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs on a heavily loaded Mac
    (details in the issue). If it recurs, do it.
 
-   Filed by the native-tools audit (PR #356). Each of the first three needs a decision from the user first; the
-   issue suggests one:
-   - #348: a saved API key goes to a changed endpoint (Localmail origin, OpenAI or Anthropic base URL).
-   - #350: a provider that reuses a tool-call id in a later round ends the generation.
-   - #351: a reply cut at the output-token limit is shown as complete.
+   Decide first, filed by PR #360: #358. A damaged `settings.json` falls back to the default endpoints without a
+   word, so the key of a gateway would go to them. The issue suggests an atomic write and holding the keys back.
+
+   Also filed by PR #360 and its review:
+   - #359: the conversation exports do not say that a reply was cut at the output limit.
+   - #361: the reason a generation failed disappears from the reply once it is reloaded from the store.
+   - #362: a tool call cut at the output limit is reported as an invalid tool call, or runs without arguments.
+   - #363: no lock around reading, writing and publishing the provider settings.
+   - #364: the key warnings in Settings are untested, and a cancelled unlock can be followed by a second prompt.
+
+   Filed by the native-tools audit (PR #356):
    - #352: Stop during a tool. The tool keeps running, its audit row gets no result, and Stop can be stored as
      Failed.
    - #353: a restore does not see a running Kastellan task.
@@ -53,13 +59,17 @@ Last verified: 2026-12-28 (branch `audit/native-tools-followup`, from `main` at 
      only.
 
    Doable here, left by PR #345:
-   - #343: Svelte 5.63 deprecates `class:` directives and `{@const}`; 86 warnings in the check, build and test output.
+   - #343: Svelte 5.63 deprecates `class:` directives and `{@const}`; 81 warnings in the check, build and test output.
    - #346: Rolldown's platform packages ship a `THIRD-PARTY-LICENSE` file that the notice collection does not pick up.
-   - #347: the macOS packaged Python proof failed once in PR #345's CI ("The XPC-owned runner survived its client
-     process") and passed on the rerun. Not known: slow runner, or a runner that really outlives its client.
+   - #347: the macOS packaged Python proof failed in the CI of PRs #345 and #360 ("The XPC-owned runner survived its
+     client process") and passed on both reruns. Not known: slow runner, or a runner that really outlives its client.
+     On macOS only the XPC service's connection handler kills the runner early; else it stops at its 30 s deadline.
    - #338: LocalMail uses the `ring` provider that rustls 0.23.48 deprecates, so `Cargo.lock` holds rustls at 0.23.47.
    - Dependabot alerts still open, none reachable (see 2026-12-26 below): `glib`, `transformers` (two files) and
      `pillow`.
+
+   Owed for PR #360: click through a changed endpoint in Settings (the warning under the key field, and an unlock prompt
+   that is cancelled), and see one reply cut by a real provider (set a low output limit in Settings).
 
    Owed: PRs #324, #328, #335 and #336 ran on macOS only, and their backup, restore and recovery were not clicked
    through in the running app.
@@ -82,7 +92,27 @@ Last verified: 2026-12-28 (branch `audit/native-tools-followup`, from `main` at 
 
 ## Audit fixes done
 
-2026-12-28 (native-tools slice of the follow-up audit, PR #356): no schema change, no frontend change.
+2026-12-30 (#348, #350, #351, PR #360): schema 29. The three behaviours were decided by the user on 2026-12-29.
+
+- #348: saving another endpoint (OpenAI, Anthropic, Qwen Image) or Localmail origin removes the saved key, and does so
+  before the endpoint is written (`credential_endpoints.rs`, `update_connection`). A vault that refuses therefore leaves
+  the old endpoint with its key. A key that is removed is not put back when a later step fails; the error names it. A
+  renewed certificate on the same origin keeps the key. Settings warns beforehand; its comparison (`endpointChanged` in
+  `credential-status.ts`) is only for that warning, the native side decides.
+- Found on the way: when a key could not be stored, the page kept the settings from before the save, and the next Web
+  toggle wrote the old endpoint back. `saveSettingsThenKeys` now reports the saved settings in that case too.
+- #350: the tool loop stores a call as `<round>:<id>` and returns the provider's own id (`ToolLoopState::begin_round`).
+  An id repeated inside one round fails the reply before any call of that round runs.
+- #351: the adapters report a cut reply through `StreamSink::output_limit_reached`; `provider_runs` keeps the mark, and
+  "Stopped at the output limit" stands before the time and token count. For Anthropic a full context window counts too.
+  A round that goes on with a tool call is not marked. Replies stored before schema 29 are not marked.
+- `finish_reason` values other than `length` are still ignored (#357).
+- The review of the PR found, and the PR now fixes: a save that failed part-way did not say what was saved and which key
+  was gone, and Localmail's settings kept showing the old origin and key. The error waited for the model discovery.
+  A key status that could not be read showed as "No credential configured". The mark's way into the store and the
+  settings command had no test.
+
+2026-12-28 (native-tools slice of the follow-up audit, PR #356, merged): no schema change, no frontend change.
 
 - Five reviewers read the credentials, tool arguments, generation cancellation, web-page extraction and provider
   tool-call decoding. What is fixed was first reproduced by a failing test, apart from the Ollama limit. What is
@@ -239,67 +269,17 @@ change.
   for it is tested), an entry that the folder cannot list, and the command's call of the settle step and its
   diagnostic, which need the dialog.
 
-2026-12-25 (#329 to #332, PR #335, merged): no schema change.
-
-- #329: a backup that could not be read while it was checked (drive gone, locked, no access) is no longer called
-  invalid. A restore or guided recovery says "Bottie could not start the restore (the backup could not be read: …)".
-  `CheckFailed::could_not_read` draws the line: SQLite's "corrupt" and "not a database", an error of rusqlite's own
-  and every mismatch still mean "Choose a valid Bottie backup."
-- #330: an index failure whose `failed` state cannot be stored, as on a full disk, is kept in memory on the store
-  (`unsaved_semantic_failure`, shared by its clones). `semantic_index_progress` reports it until a state is stored
-  again, so Settings stops showing "Indexing". It is lost at relaunch; the stored row then shows the earlier state
-  until the worker's next attempt. The labels for storage and model-folder failures say "check disk space and folder
-  access", because one stored code covers both.
-- #331: every start that a marker pauses runs the corruption check again, only for its log line. A normal start
-  runs the same check, so this costs no more. A store that a failed restore paused is not corrupt and logs the marker
-  line only: the restore's own cause is still logged once, under `restore:`.
-- #332: the diagnostic for a restore worker that stopped holds a fixed text, not the panic's. A failed count of
-  missing files after a restore is `internal` and keeps SQLite's cause. A picker result that is not a file path no
-  longer blames the backup.
-- Not exercised by a test: the two command-layer changes of #332 (panic text, picker path), which need the dialog,
-  and a real I/O error in the middle of a backup's check. The tests use a backup whose file is gone
-  (`SQLITE_CANTOPEN`) and pin the classification of the other codes in `migration_validation.rs`.
-
-2026-12-24 (#325, #326, #327, indexer causes of #226, PR #328, merged): no schema change.
-
-- #325: a restore that fails before the live store changes says that it did not start and that nothing changed. It no
-  longer calls a good backup invalid because the disk was full, or promises a safety copy that does not exist. When the
-  copy of the backup cannot be updated, the message names both possible reasons; the log has the real one.
-- #326: a start paused for recovery, a recovery point that is passed over, and a recovery marker that cannot be read,
-  written or cleared now log their cause. A guided recovery also logs a backup folder that could not be listed in
-  full, and that it found no usable recovery point.
-- #327: the connection a restore writes through syncs every commit (`open_for_restore`), and unpacked files are synced,
-  so a restore with many attachments takes longer. An earlier backup's WAL and journal go back when the new backup
-  cannot take its place (`install_backup`). A power loss itself cannot be tested; a test pins the settings, and
-  `Fault::OpenForRestore` pins that the restore uses that connection. Left: #333 (a kill can strand the moved-aside
-  files) and #334 (renamed folders are not synced).
-- #226: a failed indexing batch names its code plus SQLite's text or FastEmbed's kind of failure in Recent
-  diagnostics. A batch that cannot be saved, and a worker step that fails outside a batch, mark the index failed
-  (`index_storage`) instead of leaving it on "Indexing". Model-load codes carry the kind of their cause
-  (`model_cache_dir: permission denied`, `model_download: RequestError`).
-- The database file helpers are in `storage/database_files.rs`, payload unpacking in
-  `storage/portable_backup/unpacking.rs`.
-
-2026-12-24 (#321, #323, rest of #319, PR #324, merged): no schema change.
-
-- #321: a restore or guided recovery updates its copy of the backup in one private `.bottie-restore-staging-<uuid>`
-  folder (`restore_staging.rs`), with its own marker, lock and recovery points. Before, a recovery killed during that
-  update replaced the damaged store it had promised to keep, and each restore of an older backup counted in the
-  rotation of the live store's own recovery points. Tests stand in for the kill with `Fault::KillStagingMigration`.
-  The start-up sweep also removes the `.bottie-recovery-*` staging that earlier builds left and never swept; a start
-  that is paused for recovery sweeps nothing. Not covered: a marker that an earlier build left when it was killed at
-  that moment is still taken for the live store's, once, by the first start of this build.
-- #323: a new backup no longer inherits the `-wal`, `-shm` or `-journal` file of the backup it replaces. Guided recovery
-  and `replace_database` move a `-journal` file away with the store too.
-- #319: `StorageError` carries a path-free cause for the failure log (`because`, `during`, `log_text`); since PR #328
-  Recent diagnostics shows it for indexing failures too. No command result carries it. The
-  start steps after the preflight, a restore (`restore:`) and a guided recovery (`guided recovery:`) log it. Once they
-  change live data they log each failure at once (`log_failed`), so a put-back or clean-up that fails afterwards does
-  not hide it.
-- `storage.rs` is below the cap again (`conversation_loading.rs`, a verbatim move).
-
 Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git history:
 
+- **Restore follow-ups (2026-12-24 to 12-25, PRs #324, #328, #335):** a restore updates its copy of the backup in a
+  private `.bottie-restore-staging-<uuid>` folder (`restore_staging.rs`). A restore that fails before the live store
+  changes says so. A backup that could not be read is not called invalid (`CheckFailed::could_not_read`). Restores sync
+  every commit and unpacked file. A new backup no longer inherits the sidecars of the one it replaces. `StorageError`
+  carries a path-free cause for the failure log (`because`, `during`, `log_text`), and paused starts, passed-over
+  recovery points and marker errors log theirs. An index failure that cannot be stored is kept in memory
+  (`unsaved_semantic_failure`) and lost at the next start. A marker left by a build from before PR #324 that was killed
+  during a staged migration is taken once for the live store's. Not exercised by a test: the command-layer changes that
+  need the dialog, a real I/O error in the middle of a check, and a power loss (#334).
 - **Staged migration (2026-12-21 to 12-23, PRs #318, #320; contract in `MIGRATION-ROLLBACK.md`):** every exit of the
   staged migration logs a path-free `step: cause` line to stderr and to `storage-failures.log` beside the store
   (`error/failure_log.rs`, 64 KiB, then it starts over). An interrupted update whose recovery point is bad retries
@@ -363,29 +343,30 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 - **Speech:** OS voices plus optional MOSS-TTS-Nano Ava/Adam (`docs/moss-nano-integration.md`). Push-to-talk dictation
   and the hands-free conversation (phase 0) use local Whisper and Silero.
 - **Docs:** README, the user manual (`docs/manual/users/index.html`, second edition) and the programmer's manual
-  (`docs/manual/developers/`) match `main` as of PR #307 (2026-12-18). Update them when a workflow or structure they
-  name changes.
+  (`docs/manual/developers/`) were last checked as a whole against `main` as of PR #307 (2026-12-18); later PRs updated
+  the parts they changed. Update them when a workflow or structure they name changes.
 - **Packaging:** development-signed contained-Python arm64 DMGs only. No notarization or production release.
 - **Linux image runtime (frozen, Roadmap 8.4):** two offline ARM64 rebuilds agree. The closure is complete
   (`docs/local-image-linux-clean-runtime-closure-review.json`). 66 licence-only blockers remain, and `licenseReviewed`,
   `assemblyEligible`, and `distributionReviewed` are false. No bundle assembly, profile, signing, or release exists.
 
-## Validation (2026-12-28)
+## Validation (2027-01-01)
 
-- Rust: `cargo test` passes 1187 library tests (43 ignored; the feature build was not rerun) plus the updater, adapter
-  and transport suites. The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
+- Rust: `cargo test` passes 1205 library tests (44 ignored; the feature build was not rerun) plus the updater, adapter
+  and transport suites; the 19 ignored tests of `generation_tools_tests` pass too (18 need loopback access,
+  one a live oMLX). The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 66 `warning:` lines (style lints, none new). The Python helper's 11 tests pass on
   Wasmtime 48.0.7 with the real runtime (`BOTTIE_PYTHON_WASI_RUNTIME`, `--release -- --include-ignored`; without
   `--release` a busy Mac can hit the 30 s limit).
 - Over 500 lines: 9 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
-  (562), `storage/export.rs` (540) and `storage/attachments.rs` (532). Frontend: `storage.ts` (583),
-  `ProviderSettingsDialog.svelte` (539) and `+page.svelte` (513). Split each one when you next touch it. Close to
-  the cap: `migration_rollback_tests.rs` and `inference/ollama/tests.rs` (500 each), `python_execution_tests.rs`
-  (493), `semantic_indexer.rs` (492), `memory_semantic.rs` (490) and `migration_rollback.rs` (476).
-- Frontend (PR #356 changes no frontend file): `npm test` passes 618 tests, `npm run performance:frontend` 7 (not
-  rerun). `npm run check` reports 0 errors and 86 deprecation warnings (#343). The website passes its 2 (not rerun
-  on 2026-12-28). `page-state-runs.test.ts` is 515 lines; split it when it is next touched.
+  (562), `storage/export.rs` (540) and `storage/attachments.rs` (532). Frontend: `storage.ts` (584) and `+page.svelte`
+  (517). Split each one when you next touch it. Close to the cap: `migration_rollback_tests.rs` (500),
+  `ProviderSettingsDialog.svelte` (497), `python_execution_tests.rs` (493), `credentials.rs` (492),
+  `semantic_indexer.rs` (492), `memory_semantic.rs` (490) and `migration_rollback.rs` (476).
+- Frontend: `npm test` passes 630 tests, `npm run performance:frontend` 7 (not rerun). `npm run check` reports 0 errors
+  and 81 deprecation warnings (#343). The website passes its 2 (not rerun for PR #360). `page-state-runs.test.ts` is 515
+  lines; split it when it is next touched.
 - `dependencies:check`, `notices:check`, `release:assets:check` and `format:check` pass. No inventory entry is
   `review-required`; the release-candidate gate itself was not run.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).

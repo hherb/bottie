@@ -195,6 +195,9 @@
             <p>
               Enter API keys only in the credential field in Settings. Bottie
               stores configured keys in the operating-system credential vault.
+              A saved key belongs to the server it was entered for: if you
+              save a different endpoint for that service, Bottie removes the
+              key and you enter the one for the new server.
             </p>
           </div>
         </section>
@@ -307,7 +310,10 @@
             Settings → <strong>Generation limits</strong> caps how much work one
             answer may do: tool rounds (default 12), total tool calls (default
             24), and output tokens per model request (default 8,192). New limits
-            apply to answers started after you save them.
+            apply to answers started after you save them. An answer that ends
+            because it reached the output limit says
+            <em>Stopped at the output limit</em> below it: it is cut off, not
+            finished.
           </p>
         </section>
 

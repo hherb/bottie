@@ -22,7 +22,7 @@ newer schema, and it does not introduce reverse SQL migrations.
   staging database, validate it, and retain a safety copy or damaged bundle before replacement.
 - Attachment processing, semantic indexing, automatic backup rotation, retention, and attachment garbage collection
   begin only after healthy store initialization. They must remain outside the migration transaction.
-- The live schema is version 28. SQLite, attachment paths, hashes, SQL, migration detail, and backup filenames remain
+- The live schema is version 29. SQLite, attachment paths, hashes, SQL, migration detail, and backup filenames remain
   native-only.
 
 ## Decisions

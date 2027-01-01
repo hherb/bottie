@@ -58,7 +58,7 @@ fn executes_and_persists_omlx_email_with_exact_call_identity() {
     assert!(results[0].content.contains(r#""untrusted":true"#));
     assert_eq!(
         localmail.calls.lock().unwrap()[0].call_id,
-        "call_omlx_email_1"
+        "1:call_omlx_email_1"
     );
     store
         .finish_provider_run(&run_id, ProviderRunState::Completed, None, None)

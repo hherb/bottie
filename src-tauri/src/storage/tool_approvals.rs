@@ -16,7 +16,7 @@ use super::{
 pub(crate) struct NewToolApproval {
     /// Native provider run that owns the matching call.
     pub(crate) provider_run_id: String,
-    /// Provider-scoped call identity retained only for native correlation.
+    /// Call identity with its round in front, as in `NewToolInvocation`.
     pub(crate) provider_call_id: String,
     /// Exact user decision applied to the unchanged call.
     pub(crate) decision: ToolApprovalDecision,

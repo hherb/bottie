@@ -71,8 +71,13 @@ export function formatBytes(bytes: number): string {
 }
 
 /** Builds the completion metadata shown under an assistant response. */
-export function completionMeta(startedAt: number, finishedAt: number, usage: Usage | null): string {
-  return completionMetaForDuration(finishedAt - startedAt, usage);
+export function completionMeta(
+  startedAt: number,
+  finishedAt: number,
+  usage: Usage | null,
+  outputLimitReached = false,
+): string {
+  return completionMetaForDuration(finishedAt - startedAt, usage, outputLimitReached);
 }
 
 /** Reconstructs completion metadata from a terminal durable provider run. */
@@ -80,9 +85,10 @@ export function persistedCompletionMeta(
   startedAtMs: number,
   completedAtMs: number | null,
   usage: Usage | null,
+  outputLimitReached = false,
 ): string | undefined {
   if (completedAtMs === null) return undefined;
-  return completionMetaForDuration(Math.max(0, completedAtMs - startedAtMs), usage);
+  return completionMetaForDuration(Math.max(0, completedAtMs - startedAtMs), usage, outputLimitReached);
 }
 
 /** Derives stable reopened-response labels without exposing provider diagnostics. */
@@ -207,14 +213,19 @@ export function composerAttachmentNote(attachments: Attachment[], model: ModelIn
   return "Document attachments stay linked locally; only your text is sent.";
 }
 
-/** Formats measured duration and provider-reported usage without estimating missing values. */
-function completionMetaForDuration(durationMs: number, usage: Usage | null): string {
+/**
+ * Formats measured duration and provider-reported usage without estimating missing values.
+ *
+ * A reply cut at the output-token limit says so first: it looks finished otherwise (#351).
+ */
+function completionMetaForDuration(durationMs: number, usage: Usage | null, outputLimitReached: boolean): string {
   const seconds = (durationMs / MILLISECONDS_PER_SECOND).toFixed(1);
   const outputTokens = usage?.outputTokens;
   const cost = usage?.costUsd;
   const usageLabel = outputTokens == null ? "usage unavailable" : `${outputTokens} tokens`;
   const costLabel = cost == null ? "" : ` · $${cost.toFixed(4)}`;
-  return `${seconds}s · ${usageLabel}${costLabel}`;
+  const limitLabel = outputLimitReached ? "Stopped at the output limit · " : "";
+  return `${limitLabel}${seconds}s · ${usageLabel}${costLabel}`;
 }
 
 /** Retains models that can participate in the current streaming text interface. */

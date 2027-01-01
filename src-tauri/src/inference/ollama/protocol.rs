@@ -332,6 +332,8 @@ struct OllamaStreamChunk {
     message: Option<OllamaStreamMessage>,
     #[serde(default)]
     done: bool,
+    /// Any JSON type, so an unknown value here does not fail the reply.
+    done_reason: Option<Value>,
     prompt_eval_count: Option<u64>,
     eval_count: Option<u64>,
     error: Option<String>,
@@ -358,6 +360,8 @@ pub(super) struct DecodedStreamEvent {
     pub(super) tool_calls: Vec<OllamaToolCall>,
     /// Whether the provider marked the stream complete.
     pub(super) done: bool,
+    /// Whether the reply was cut at the output-token limit.
+    pub(super) output_limit_reached: bool,
     /// Provider-reported prompt token count.
     pub(super) prompt_eval_count: Option<u64>,
     /// Provider-reported generated token count.
@@ -402,6 +406,7 @@ pub(super) fn decode_stream_line(line: &str) -> Result<DecodedStreamEvent, Provi
             .unwrap_or_default(),
         tool_calls,
         done: chunk.done,
+        output_limit_reached: chunk.done_reason.is_some_and(|reason| reason == "length"),
         prompt_eval_count: chunk.prompt_eval_count,
         eval_count: chunk.eval_count,
     })

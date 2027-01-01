@@ -110,6 +110,7 @@ fn renders_tool_activity_as_structured_markdown_without_opaque_call_ids() {
         completed_at_ms: Some(3),
         error_code: None,
         usage: None,
+        output_limit_reached: false,
         tool_invocations: vec![StoredToolInvocation {
             ordinal: 0,
             tool_name: "search_memory".into(),
@@ -260,6 +261,7 @@ fn renders_a_versioned_portable_json_contract_without_storage_identifiers() {
             output_tokens: Some(4),
             cost_usd: None,
         }),
+        output_limit_reached: false,
         tool_invocations: vec![StoredToolInvocation {
             ordinal: 0,
             tool_name: "search_memory".into(),

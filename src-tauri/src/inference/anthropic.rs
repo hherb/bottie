@@ -243,6 +243,9 @@ fn process_stream_event(
     if let Some(delta) = event.reasoning_delta().filter(|delta| !delta.is_empty()) {
         sink.reasoning_delta(delta.into())?;
     }
+    if event.output_limit_reached() {
+        sink.output_limit_reached()?;
+    }
     let usage_changed = event.has_usage();
     round.apply(event)?;
     if emit_usage

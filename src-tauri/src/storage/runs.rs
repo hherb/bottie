@@ -222,7 +222,8 @@ pub(super) fn load_provider_run(
     let values = transaction.query_row(
         "SELECT provider_runs.state, provider_runs.reasoning_effort,
                 provider_runs.started_at_ms, provider_runs.completed_at_ms, provider_runs.error_code,
-                usage_records.input_tokens, usage_records.output_tokens, usage_records.cost_usd
+                usage_records.input_tokens, usage_records.output_tokens, usage_records.cost_usd,
+                provider_runs.output_limit_reached
          FROM provider_runs
          LEFT JOIN usage_records ON usage_records.provider_run_id = provider_runs.id
            AND usage_records.ordinal = (
@@ -241,6 +242,7 @@ pub(super) fn load_provider_run(
                 row.get::<_, Option<i64>>(5)?,
                 row.get::<_, Option<i64>>(6)?,
                 row.get::<_, Option<f64>>(7)?,
+                row.get::<_, bool>(8)?,
             ))
         },
     )?;
@@ -253,12 +255,13 @@ pub(super) fn load_provider_run(
         completed_at_ms: values.3,
         error_code: values.4,
         usage,
+        output_limit_reached: values.8,
         tool_invocations: super::tools::load_tool_invocations(transaction, run_id)?,
     })
 }
 
 /// Returns the partial assistant message associated with one active run.
-fn active_response_message_id(
+pub(super) fn active_response_message_id(
     transaction: &Transaction<'_>,
     run_id: &str,
 ) -> Result<String, StorageError> {

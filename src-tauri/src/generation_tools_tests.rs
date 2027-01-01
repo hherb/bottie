@@ -24,7 +24,7 @@ use crate::{
     inference::{
         ChatRequest, ChatRole, ChatSettings, ChatTurn, ContentBlock, OllamaProvider,
         OllamaToolCall, OmlxProvider, OpenAiProvider, OpenAiToolCall, ProviderError,
-        ReasoningEffort, StreamSink, Usage,
+        ProviderErrorCode, ReasoningEffort, StreamSink, Usage,
     },
     semantic_indexer::SemanticIndexer,
     storage::{
@@ -101,6 +101,10 @@ impl StreamSink for RecordingSink {
     /// Retains the latest cumulative usage checkpoint.
     fn usage_updated(&self, usage: Usage) -> Result<(), ProviderError> {
         *self.usage.lock().unwrap() = Some(usage);
+        Ok(())
+    }
+
+    fn output_limit_reached(&self) -> Result<(), ProviderError> {
         Ok(())
     }
 }
@@ -564,3 +568,4 @@ mod omlx_python;
 mod openai;
 mod openai_email;
 mod openai_python;
+mod repeated_call_ids;

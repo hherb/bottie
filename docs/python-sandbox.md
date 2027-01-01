@@ -690,15 +690,17 @@ The shipping producers require matching already trusted bytes, and none of the o
 current record.
 
 The OpenAI-compatible mapping uses the same asynchronous provider-neutral executor as the local providers. It adds the
-definition only for an explicitly tool-capable selected model with the complete marked development runtime, retains the
-provider's exact Chat Completions call ID through invocation, approval, result, and follow-up request, and reuses the
-existing loop budgets and cumulative usage accounting. The configured remote provider receives the tool definition and
-its own proposed source/purpose, but the helper remains local and cannot start without Bottie's exact one-use approval.
+definition only for an explicitly tool-capable selected model with the complete marked development runtime, and reuses
+the existing loop budgets and cumulative usage accounting. Invocation, approval, and durable audit carry the Chat
+Completions call ID with its round in front (`<round>:<id>`); the follow-up request returns the provider's own ID
+unchanged. The configured remote provider receives the tool definition and its own proposed source/purpose, but the
+helper remains local and cannot start without Bottie's exact one-use approval.
 
 The Anthropic-compatible mapping uses that same asynchronous executor and runtime gate. It preserves complete thinking
-and redacted-thinking blocks, returns each bounded success or error as a Messages `tool_result`, and retains the exact
-opaque `tool_use` identity through invocation, approval, durable audit, and the follow-up request. Denial and shared
-cancellation remain terminal non-execution paths, while usage and the existing loop budgets span the whole exchange.
+and redacted-thinking blocks, returns each bounded success or error as a Messages `tool_result`, and treats the opaque
+`tool_use` identity the same way: with the round in front inside Bottie, unchanged in the follow-up request. Denial and
+shared cancellation remain terminal non-execution paths, while usage and the existing loop budgets span the whole
+exchange.
 
 The next step is fresh same-revision protected macOS, Linux, and Windows evidence production followed by aggregate and
 eligibility review. That crosses protected environments, platform credentials, signing/notarization, and hosted-runner

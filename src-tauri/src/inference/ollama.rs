@@ -316,6 +316,10 @@ fn process_stream_line(
     if !event.done {
         return Ok(false);
     }
+    // A round with a tool call goes on, so its reply does not end here.
+    if event.output_limit_reached && round.tool_calls.is_empty() {
+        sink.output_limit_reached()?;
+    }
     round.usage = normalize_usage(event.prompt_eval_count, event.eval_count);
     if emit_usage && let Some(usage) = &round.usage {
         sink.usage_updated(usage.clone())?;

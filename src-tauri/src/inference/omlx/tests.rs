@@ -7,6 +7,8 @@ use crate::inference::types::{
     ChatRole, ChatSettings, ChatTurn, ContentBlock, ImageMediaType, ModelLoadState, ReasoningEffort,
 };
 
+mod output_limit;
+
 #[derive(Clone, Default)]
 struct RecordingSink {
     text: Arc<Mutex<String>>,
@@ -27,6 +29,10 @@ impl StreamSink for RecordingSink {
     }
 
     fn usage_updated(&self, _usage: Usage) -> Result<(), ProviderError> {
+        Ok(())
+    }
+
+    fn output_limit_reached(&self) -> Result<(), ProviderError> {
         Ok(())
     }
 }
@@ -500,6 +506,7 @@ fn rejects_a_round_whose_reasoning_and_text_together_pass_the_text_limit() {
         reasoning_delta: reasoning,
         tool_call_deltas: Vec::new(),
         usage: None,
+        output_limit_reached: false,
         done: false,
     };
     let sink = RecordingSink::default();

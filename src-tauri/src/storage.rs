@@ -67,6 +67,7 @@ mod migrate;
 mod migration_rollback;
 mod migration_validation;
 mod migrations;
+mod output_limit;
 mod portable_backup;
 mod portable_export;
 mod ratings;
@@ -138,7 +139,7 @@ pub(crate) use types::{
     StoredMessage, StoredProviderRun, StoredReasoningEffort, StoredRole, StoredUsage,
 };
 
-const CURRENT_SCHEMA_VERSION: i64 = 28;
+const CURRENT_SCHEMA_VERSION: i64 = 29;
 const DEFAULT_PROFILE_ID: &str = "local";
 const DEFAULT_PROFILE_NAME: &str = "Local profile";
 const DEFAULT_BRANCH_NAME: &str = "Main";

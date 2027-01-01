@@ -44,8 +44,9 @@ const NATIVE_SESSION_CREDENTIAL_IDS: [&str; 6] = [
 ///
 /// A non-blank typed draft always wins and the saved vault value is never read. With a blank
 /// draft, the saved credential is read only when `saved_target_matches` is true, meaning the
-/// test targets the same normalized endpoint the credential was saved for. Otherwise this
-/// returns `Ok(None)`, so a typo or a new host never receives the saved key.
+/// test targets the same normalized endpoint the credential was saved for (saving another
+/// endpoint removes the key, see `credential_endpoints`). Otherwise this returns `Ok(None)`, so a
+/// typo or a new host never receives the saved key.
 pub(crate) fn draft_or_saved_credential<F>(
     draft: Option<String>,
     saved_target_matches: bool,

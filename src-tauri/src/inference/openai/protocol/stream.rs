@@ -27,6 +27,8 @@ struct StreamChunk {
 #[derive(Deserialize)]
 struct Choice {
     delta: Delta,
+    /// Any JSON type, so a server with its own codes here does not fail the reply.
+    finish_reason: Option<Value>,
 }
 
 #[derive(Default, Deserialize)]
@@ -66,6 +68,8 @@ pub(crate) struct DecodedStreamEvent {
     pub(crate) reasoning_delta: String,
     pub(crate) tool_call_deltas: Vec<OpenAiToolCallDelta>,
     pub(crate) usage: Option<Usage>,
+    /// The reply was cut at the output-token limit.
+    pub(crate) output_limit_reached: bool,
     pub(crate) done: bool,
 }
 
@@ -77,6 +81,7 @@ pub(crate) fn decode_stream_payload(payload: &str) -> Result<DecodedStreamEvent,
             reasoning_delta: String::new(),
             tool_call_deltas: Vec::new(),
             usage: None,
+            output_limit_reached: false,
             done: true,
         });
     }
@@ -103,12 +108,12 @@ pub(crate) fn decode_stream_payload(payload: &str) -> Result<DecodedStreamEvent,
             &serde_json::from_str(payload).unwrap_or_default(),
         ));
     }
-    let delta = chunk
-        .choices
-        .into_iter()
-        .next()
-        .map(|choice| choice.delta)
-        .unwrap_or_default();
+    let choice = chunk.choices.into_iter().next();
+    let output_limit_reached = choice
+        .as_ref()
+        .and_then(|choice| choice.finish_reason.as_ref())
+        .is_some_and(|reason| reason == "length");
+    let delta = choice.map(|choice| choice.delta).unwrap_or_default();
     Ok(DecodedStreamEvent {
         text_delta: delta.content.unwrap_or_default(),
         reasoning_delta: delta.reasoning_content.unwrap_or_default(),
@@ -118,6 +123,7 @@ pub(crate) fn decode_stream_payload(payload: &str) -> Result<DecodedStreamEvent,
             output_tokens: usage.completion_tokens,
             cost_usd: usage.cost_usd,
         }),
+        output_limit_reached,
         done: false,
     })
 }
@@ -168,6 +174,11 @@ struct PartialOpenAiToolCall {
 }
 
 impl OpenAiToolCallAccumulator {
+    /// Returns whether the response has not started a tool call.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.calls.is_empty()
+    }
+
     /// Extends partial calls while rejecting conflicting identities and an excessive index set.
     pub(crate) fn extend(&mut self, deltas: Vec<OpenAiToolCallDelta>) -> Result<(), ProviderError> {
         for delta in deltas {

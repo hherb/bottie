@@ -8,6 +8,8 @@ pub trait StreamSink {
     fn reasoning_delta(&self, delta: String) -> Result<(), ProviderError>;
     /// Delivers the latest normalized usage totals.
     fn usage_updated(&self, usage: Usage) -> Result<(), ProviderError>;
+    /// Reports that the reply was cut at the output-token limit, so it is not complete.
+    fn output_limit_reached(&self) -> Result<(), ProviderError>;
 }
 
 /// The narrow provider contract needed by the first inference slice.

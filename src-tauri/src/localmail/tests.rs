@@ -7,6 +7,23 @@ use super::*;
 #[derive(Default)]
 struct TestCredentialStore {
     values: Mutex<HashMap<String, String>>,
+    /// Makes every change of the vault fail, as when the user cancels the unlock prompt.
+    refuse_changes: std::sync::atomic::AtomicBool,
+    /// Makes only storing a key fail.
+    refuse_set: std::sync::atomic::AtomicBool,
+}
+
+impl TestCredentialStore {
+    /// Fails while the fixture refuses changes.
+    fn check_change(&self) -> Result<(), ProviderError> {
+        if self
+            .refuse_changes
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(ProviderError::internal("unlock cancelled", None));
+        }
+        Ok(())
+    }
 }
 
 impl CredentialStore for TestCredentialStore {
@@ -36,6 +53,10 @@ impl CredentialStore for TestCredentialStore {
     }
 
     fn set(&self, provider_id: &str, api_key: &str) -> Result<(), ProviderError> {
+        self.check_change()?;
+        if self.refuse_set.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(ProviderError::internal("vault write failed", None));
+        }
         self.values
             .lock()
             .expect("credential lock")
@@ -44,6 +65,7 @@ impl CredentialStore for TestCredentialStore {
     }
 
     fn delete(&self, provider_id: &str) -> Result<(), ProviderError> {
+        self.check_change()?;
         self.values
             .lock()
             .expect("credential lock")
@@ -175,6 +197,104 @@ fn connection_status_survives_reopen_and_api_key_removal() {
     assert!(!removed.credential_configured);
     assert!(load_config(&path).expect("config reload").is_some());
     fs::remove_dir_all(directory).expect("remove test directory");
+}
+
+/// Saves one connection with the given origin, certificate digit and key.
+fn save(
+    path: &Path,
+    credentials: &TestCredentialStore,
+    origin: &str,
+    certificate: &str,
+    api_key: Option<&str>,
+) -> Result<LocalmailConnectionStatus, ProviderError> {
+    let update = LocalmailConnectionUpdate {
+        origin: origin.into(),
+        certificate_sha256: certificate.repeat(CERTIFICATE_SHA256_HEX_LENGTH),
+        api_key: api_key.map(Into::into),
+        remove_api_key: false,
+    };
+    update_connection(path, credentials, update)
+}
+
+#[test]
+fn a_saved_key_never_follows_the_connection_to_another_origin() {
+    let directory = std::env::temp_dir().join(format!("bottie-localmail-{}", uuid::Uuid::new_v4()));
+    let path = directory.join("localmail.json");
+    let credentials = TestCredentialStore::default();
+    let key = || credentials.get(LOCALMAIL_CREDENTIAL_ID).unwrap();
+    let origin = || load_config(&path).unwrap().unwrap().origin;
+    save(
+        &path,
+        &credentials,
+        "https://old.example",
+        "a",
+        Some("lmk_old"),
+    )
+    .unwrap();
+
+    // The same server, spelled another way or with a renewed certificate, keeps its key.
+    save(&path, &credentials, " https://OLD.example:443/ ", "b", None).unwrap();
+    assert_eq!(key().as_deref(), Some("lmk_old"));
+
+    // When the vault refuses, the connection stays with the server that the key is for.
+    credentials
+        .refuse_changes
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    for new_key in [None, Some("lmk_new")] {
+        save(&path, &credentials, "https://new.example", "a", new_key).unwrap_err();
+        assert_eq!(origin(), "https://old.example/");
+        assert_eq!(key().as_deref(), Some("lmk_old"));
+    }
+    credentials
+        .refuse_changes
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+
+    let status = save(&path, &credentials, "https://new.example", "a", None).unwrap();
+    assert!(!status.credential_configured);
+    assert_eq!(key(), None);
+
+    save(
+        &path,
+        &credentials,
+        "https://third.example",
+        "a",
+        Some("lmk_third"),
+    )
+    .unwrap();
+    assert_eq!(origin(), "https://third.example/");
+    assert_eq!(key().as_deref(), Some("lmk_third"));
+
+    // When only the new key cannot be stored, the new server has none, not the old one's.
+    credentials
+        .refuse_set
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    save(
+        &path,
+        &credentials,
+        "https://fourth.example",
+        "a",
+        Some("lmk_fourth"),
+    )
+    .unwrap_err();
+    assert_eq!(origin(), "https://fourth.example/");
+    assert_eq!(key(), None);
+    credentials
+        .refuse_set
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    save(
+        &path,
+        &credentials,
+        "https://third.example",
+        "a",
+        Some("lmk_third"),
+    )
+    .unwrap();
+
+    // An unreadable connection file does not say which server the key was for.
+    fs::write(&path, "damaged").unwrap();
+    let status = save(&path, &credentials, "https://third.example", "a", None).unwrap();
+    assert!(!status.credential_configured);
+    fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]

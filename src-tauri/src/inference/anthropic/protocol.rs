@@ -397,6 +397,16 @@ impl DecodedEvent {
         }
     }
 
+    /// Reports whether this event ends a reply that was cut: at the requested token limit, or
+    /// because the model's context window was full first.
+    pub(super) fn output_limit_reached(&self) -> bool {
+        matches!(
+            self,
+            Self::MessageDelta { stop_reason: Some(reason), .. }
+                if reason == "max_tokens" || reason == "model_context_window_exceeded"
+        )
+    }
+
     /// Reports whether this event updates the current request's usage counters.
     pub(super) fn has_usage(&self) -> bool {
         matches!(self, Self::Usage(_) | Self::MessageDelta { .. })

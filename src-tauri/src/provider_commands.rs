@@ -12,6 +12,7 @@ use crate::{
         ProviderConnectionTest, ProviderCredentialStatus, ProviderCredentialUpdate,
         ProviderSelection,
     },
+    credential_endpoints::replace_provider_settings,
     credentials::{
         draft_or_saved_credential, missing_test_key, provider_credential_status,
         provider_credential_statuses,
@@ -26,7 +27,7 @@ use crate::{
         OpenAiProvider, ProviderError, ProviderSettings, persist_completed_first_run_setup,
         save_provider_settings, validate_remote_base_url,
     },
-    provider_registry::{ProviderSet, RoutedProvider, routed_provider},
+    provider_registry::{RoutedProvider, routed_provider},
 };
 
 #[tauri::command]
@@ -121,9 +122,37 @@ pub(crate) async fn update_provider_settings(
     state: State<'_, AppState>,
 ) -> Result<ProviderSettings, ProviderError> {
     let settings = settings.normalized()?;
-    let providers = ProviderSet::from_settings(&settings)?;
-    save_provider_settings(&state.settings_path, &settings)?;
-    *state.providers.write().await = providers;
+    let removed_keys = match replace_provider_settings(
+        &state.settings_path,
+        state.credentials.as_ref(),
+        &state.providers,
+        &settings,
+    )
+    .await
+    {
+        Ok(removed_keys) => removed_keys,
+        Err(error) => {
+            record_diagnostic(
+                &state.diagnostics,
+                "error",
+                "Provider settings save failed",
+                None,
+                Some(&error.message),
+            )
+            .await;
+            return Err(error);
+        }
+    };
+    for provider_id in removed_keys {
+        record_diagnostic(
+            &state.diagnostics,
+            "info",
+            "Remote credential removed",
+            Some(provider_id),
+            Some("The endpoint changed, and the saved key was for the previous one"),
+        )
+        .await;
+    }
     record_diagnostic(
         &state.diagnostics,
         "info",

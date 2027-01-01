@@ -104,9 +104,11 @@ function handleStreamEvent(
     void page.interaction.scrollToBottom("auto");
   } else if (event.type === "usage_updated") {
     page.currentUsage = event.usage;
+  } else if (event.type === "output_limit_reached") {
+    reply.outputLimitReached = true;
   } else if (event.type === "completed") {
     page.currentUsage = event.usage ?? page.currentUsage;
-    reply.meta = completionMeta(startedAt, performance.now(), page.currentUsage);
+    reply.meta = completionMeta(startedAt, performance.now(), page.currentUsage, reply.outputLimitReached);
     reply.retryable = false;
     void page.finalizeNativeGeneration(run);
   } else if (event.type === "cancelled") {

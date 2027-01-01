@@ -86,3 +86,34 @@ it("shows a reopened Kastellan reply's provenance as its footer rather than as r
     meta: "Kastellan task 204 on dgx · 34s",
   });
 });
+
+it("keeps the output-limit note of a completed reply after a reload (#351)", () => {
+  const cut = (state: StoredMessage["state"], outputLimitReached: boolean) =>
+    storedMessageToPresentation({
+      id: "reply",
+      role: "assistant",
+      text: "Half a sen",
+      reasoning: null,
+      state,
+      providerId: "ollama",
+      modelId: "m",
+      providerRun: {
+        id: "run",
+        state: "completed",
+        reasoningEffort: "off",
+        startedAtMs: 0,
+        completedAtMs: 1_000,
+        errorCode: null,
+        usage: null,
+        outputLimitReached,
+        toolInvocations: [],
+      },
+      rating: null,
+      attachments: [],
+      generatedAssets: [],
+      createdAtMs: 0,
+    }).meta;
+  expect(cut("final", true)).toBe("Stopped at the output limit · 1.0s · usage unavailable");
+  expect(cut("final", false)).toBe("1.0s · usage unavailable");
+  expect(cut("cancelled", true)).toBe("Stopped · saved partial response");
+});

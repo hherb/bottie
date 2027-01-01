@@ -49,6 +49,10 @@ Bottie thinks or speaks, so it cannot hear and answer itself. Speech models down
 load only when their bytes match the pinned size and SHA-256 in `runtime-assets.json`. Downloads/workers require
 pinned identity/integrity, bounded versioned protocols, staged promotion, and deterministic cleanup.
 
+A saved API key belongs to the endpoint it was entered for, although the vault does not record that endpoint. So every
+save that changes an endpoint removes its key first (`credential_endpoints.rs`, `update_connection` in `localmail/`).
+Give a new service with an editable endpoint and a saved key the same treatment.
+
 Kastellan requests (`src-tauri/src/kastellan/`) spawn `kastellan-cli` locally or through `ssh`. User text never reaches a
 shell: it is one argv element locally and stdin remotely, behind a fixed remote command line. Hosts that `ssh` could read
 as options are refused, and `ssh` runs in batch mode so Bottie never prompts for or holds ssh credentials. See
