@@ -134,31 +134,36 @@ fn reports_saved_and_absent_credentials_as_exact_secret_free_metadata() {
                 "providerId": "openai",
                 "configured": true,
                 "unlocked": true,
-                "biometricProtected": true
+                "biometricProtected": true,
+                "held": false
             },
             {
                 "providerId": "anthropic",
                 "configured": false,
                 "unlocked": false,
-                "biometricProtected": true
+                "biometricProtected": true,
+                "held": false
             },
             {
                 "providerId": "brave",
                 "configured": true,
                 "unlocked": false,
-                "biometricProtected": true
+                "biometricProtected": true,
+                "held": false
             },
             {
                 "providerId": "exa",
                 "configured": false,
                 "unlocked": false,
-                "biometricProtected": true
+                "biometricProtected": true,
+                "held": false
             },
             {
                 "providerId": "qwen-image",
                 "configured": false,
                 "unlocked": false,
-                "biometricProtected": true
+                "biometricProtected": true,
+                "held": false
             }
         ])
     );

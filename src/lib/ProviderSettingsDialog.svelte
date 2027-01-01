@@ -80,15 +80,16 @@
     exa: { status: "idle", message: "" },
   });
   let credentialStatus = $state<Record<CredentialProviderId, ProviderCredentialStatus>>({
-    openai: { providerId: "openai", configured: false, unlocked: false, biometricProtected: false },
-    anthropic: { providerId: "anthropic", configured: false, unlocked: false, biometricProtected: false },
-    brave: { providerId: "brave", configured: false, unlocked: false, biometricProtected: false },
-    exa: { providerId: "exa", configured: false, unlocked: false, biometricProtected: false },
+    openai: { providerId: "openai", configured: false, unlocked: false, biometricProtected: false, held: false },
+    anthropic: { providerId: "anthropic", configured: false, unlocked: false, biometricProtected: false, held: false },
+    brave: { providerId: "brave", configured: false, unlocked: false, biometricProtected: false, held: false },
+    exa: { providerId: "exa", configured: false, unlocked: false, biometricProtected: false, held: false },
     "qwen-image": {
       providerId: "qwen-image",
       configured: false,
       unlocked: false,
       biometricProtected: false,
+      held: false,
     },
   });
   let credentialDrafts = $state<Record<CredentialProviderId, string>>({

@@ -36,7 +36,9 @@
     {id}
     type="password"
     value={draft}
-    placeholder={credential.configured && !endpointChanged ? "Stored in OS credential vault" : "Enter API key"}
+    placeholder={credential.configured && !credential.held && !endpointChanged
+      ? "Stored in OS credential vault"
+      : "Enter API key"}
     oninput={(event) => ondraftchange(event.currentTarget.value)}
     disabled={!isTauri() || disabled}
     autocomplete="new-password"

@@ -1,0 +1,229 @@
+//! Tests of the keys held back after a damaged settings file.
+
+use std::collections::BTreeMap;
+
+use super::*;
+use crate::{
+    credentials::provider_credential_status, inference::save_provider_settings,
+    provider_registry::routed_provider,
+};
+
+/// A vault in memory, shared by the key stores of two app starts.
+struct Vault(Mutex<BTreeMap<String, String>>);
+
+impl Vault {
+    /// Starts with the key of a gateway for each given provider.
+    fn with_keys(ids: &[&str]) -> Arc<Self> {
+        let keys = ids.iter().map(|id| (id.to_string(), "gateway-key".into()));
+        Arc::new(Self(Mutex::new(keys.collect())))
+    }
+}
+
+impl CredentialStore for Vault {
+    fn configured(&self, provider_id: &str) -> Result<bool, ProviderError> {
+        Ok(self.0.lock().unwrap().contains_key(provider_id))
+    }
+
+    fn unlocked(&self, provider_id: &str) -> Result<bool, ProviderError> {
+        self.configured(provider_id)
+    }
+
+    fn biometric_protected(&self) -> bool {
+        false
+    }
+
+    fn get(&self, provider_id: &str) -> Result<Option<String>, ProviderError> {
+        Ok(self.0.lock().unwrap().get(provider_id).cloned())
+    }
+
+    fn set(&self, provider_id: &str, api_key: &str) -> Result<(), ProviderError> {
+        if api_key == "refused" {
+            return Err(ProviderError::internal("unlock cancelled", None));
+        }
+        let mut keys = self.0.lock().unwrap();
+        keys.insert(provider_id.into(), api_key.into());
+        Ok(())
+    }
+
+    fn delete(&self, provider_id: &str) -> Result<(), ProviderError> {
+        self.0.lock().unwrap().remove(provider_id);
+        Ok(())
+    }
+}
+
+/// The config folder of one test, with the settings file and the list of held keys.
+struct Config(PathBuf);
+
+impl Config {
+    fn new() -> Self {
+        let folder = std::env::temp_dir().join(format!("bottie-held-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&folder).unwrap();
+        Self(folder)
+    }
+
+    /// Returns a folder whose settings file was cut off in the middle of a write.
+    fn damaged() -> Self {
+        let config = Self::new();
+        fs::write(config.settings(), br#"{"omlxBaseUrl":"http://127"#).unwrap();
+        config
+    }
+
+    fn settings(&self) -> PathBuf {
+        self.0.join("providers.json")
+    }
+
+    fn held(&self) -> PathBuf {
+        self.0.join("held-api-keys.json")
+    }
+
+    /// Does what the app start does with the two files.
+    fn start(&self, vault: &Arc<Vault>) -> (HeldKeyStore, ProviderSet, Option<String>) {
+        let keys = HeldKeyStore::open(vault.clone(), self.held());
+        let (providers, problem) = providers_at_start(&self.settings(), &keys);
+        (keys, providers, problem)
+    }
+}
+
+impl Drop for Config {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Every provider whose endpoint can be changed, plus a search key, whose server is fixed.
+const ALL: [&str; 4] = ["openai", "anthropic", "qwen-image", "brave"];
+
+#[test]
+fn a_damaged_settings_file_keeps_a_gateway_key_from_the_default_endpoint() {
+    let config = Config::damaged();
+    let (keys, providers, problem) = config.start(&Vault::with_keys(&ALL));
+
+    assert_eq!(providers.settings(), ProviderSettings::default());
+    for id in ["openai", "anthropic"] {
+        let error = routed_provider(id, &providers, &keys)
+            .err()
+            .expect("a held key must not reach a provider");
+        assert!(
+            error.message.contains("Enter the key again"),
+            "{}",
+            error.message
+        );
+    }
+    assert!(keys.get("qwen-image").is_err());
+    assert_eq!(keys.get("brave").unwrap().as_deref(), Some("gateway-key"));
+    assert!(routed_provider("ollama", &providers, &keys).is_ok());
+
+    let problem = problem.expect("the diagnostics should say what happened");
+    assert!(problem.contains("line 1"), "{problem}");
+    assert!(
+        !problem.contains("127"),
+        "no content of the file: {problem}"
+    );
+}
+
+#[test]
+fn settings_that_parse_but_are_not_valid_hold_the_keys_too() {
+    let config = Config::new();
+    let mut settings = serde_json::to_value(ProviderSettings::default()).unwrap();
+    settings["openaiBaseUrl"] = "http://gateway.example/v1/".into();
+    fs::write(config.settings(), settings.to_string()).unwrap();
+
+    let (keys, _, problem) = config.start(&Vault::with_keys(&ALL));
+
+    assert!(keys.get("openai").is_err());
+    assert!(problem.is_some());
+}
+
+#[test]
+fn held_keys_stay_held_after_the_damaged_file_was_replaced() {
+    let config = Config::damaged();
+    let vault = Vault::with_keys(&ALL);
+    let (_, providers, _) = config.start(&vault);
+    // The page remembers the selected model soon after the start, which writes a good file.
+    save_provider_settings(&config.settings(), &providers.settings()).unwrap();
+
+    let (keys, _, problem) = config.start(&vault);
+
+    assert!(problem.is_none());
+    assert!(keys.get("openai").is_err());
+    assert!(keys.get("anthropic").is_err());
+}
+
+#[test]
+fn entering_or_removing_a_key_ends_the_hold_for_that_key_only() {
+    let config = Config::damaged();
+    let vault = Vault::with_keys(&ALL);
+    let (keys, providers, _) = config.start(&vault);
+    save_provider_settings(&config.settings(), &providers.settings()).unwrap();
+
+    assert!(keys.set("openai", "refused").is_err());
+    assert!(keys.get("openai").is_err(), "the old key is still saved");
+    keys.set("openai", "new-key").unwrap();
+    keys.delete("anthropic").unwrap();
+    vault.set("anthropic", "entered-later").unwrap();
+
+    // The same holds now and after the next start.
+    for keys in [keys, config.start(&vault).0] {
+        assert_eq!(keys.get("openai").unwrap().as_deref(), Some("new-key"));
+        assert_eq!(
+            keys.get("anthropic").unwrap().as_deref(),
+            Some("entered-later")
+        );
+        assert!(keys.get("qwen-image").is_err());
+    }
+}
+
+#[test]
+fn a_provider_without_a_saved_key_just_has_none() {
+    let config = Config::damaged();
+    let (keys, ..) = config.start(&Vault::with_keys(&["openai"]));
+
+    assert_eq!(keys.get("anthropic").unwrap(), None);
+    let held = |id| provider_credential_status(&keys, id).unwrap().held;
+    assert!(held("openai"));
+    assert!(!held("anthropic"));
+    assert!(!held("brave"));
+}
+
+#[test]
+fn a_good_or_missing_settings_file_holds_nothing() {
+    let config = Config::new();
+    let vault = Vault::with_keys(&ALL);
+    for _ in ["missing", "good"] {
+        let (keys, _, problem) = config.start(&vault);
+        assert!(problem.is_none());
+        assert!(ALL.iter().all(|id| keys.get(id).unwrap().is_some()));
+        assert!(!config.held().exists());
+        save_provider_settings(&config.settings(), &ProviderSettings::default()).unwrap();
+    }
+}
+
+#[test]
+fn a_list_of_held_keys_that_cannot_be_read_holds_them_all() {
+    let config = Config::new();
+    fs::write(config.held(), b"[\"ope").unwrap();
+    let (keys, ..) = config.start(&Vault::with_keys(&ALL));
+
+    assert!(keys.get("openai").is_err());
+    assert!(keys.get("anthropic").is_err());
+    assert!(keys.get("qwen-image").is_err());
+    assert!(keys.get("brave").is_ok());
+}
+
+#[test]
+fn a_hold_that_cannot_be_stored_still_works_and_says_so() {
+    let config = Config::damaged();
+    // A folder in the place of the list makes its write fail.
+    fs::create_dir_all(config.held()).unwrap();
+    let (keys, _, problem) = config.start(&Vault::with_keys(&ALL));
+
+    assert!(keys.get("openai").is_err());
+    assert!(problem.unwrap().contains("could not be stored"));
+    // The new key is in the vault, but the next start would not know that it may be used.
+    let error = keys.set("openai", "new-key").unwrap_err();
+    assert!(
+        error.message.contains("Enter it again"),
+        "{}",
+        error.message
+    );
+}

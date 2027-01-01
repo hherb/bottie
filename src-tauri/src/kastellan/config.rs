@@ -4,11 +4,11 @@
 //! validated with the same rules whether it arrives from the file, the Settings dialog, or a connection test, so a
 //! hand-edited file can never produce an invocation the dialog would have refused.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::inference::ProviderError;
+use crate::{atomic_file::replace_file, inference::ProviderError};
 
 /// File name inside the application config directory.
 pub(crate) const CONFIG_FILE: &str = "kastellan.json";
@@ -159,36 +159,13 @@ pub(crate) fn save_config(path: &Path, config: &KastellanConfig) -> Result<(), P
         )
     };
     config.validate()?;
-    if let Some(directory) = path.parent() {
-        std::fs::create_dir_all(directory).map_err(failed)?;
-    }
     let bytes = serde_json::to_vec_pretty(config).map_err(|error| {
         ProviderError::internal(
             "Kastellan settings could not be encoded.",
             Some(error.to_string()),
         )
     })?;
-    let staged = staging_path(path);
-    let written = write_synced(&staged, &bytes).and_then(|()| std::fs::rename(&staged, path));
-    written.map_err(|error| {
-        let _ = std::fs::remove_file(&staged);
-        failed(error)
-    })
-}
-
-/// Writes and flushes one file so a crash after the rename cannot leave it empty.
-fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut file = std::fs::File::create(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
-}
-
-/// Unique sibling file the new config is written to before it replaces the old one.
-fn staging_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".{}.tmp", uuid::Uuid::new_v4()));
-    path.with_file_name(name)
+    replace_file(path, &bytes).map_err(failed)
 }
 
 /// Returns the trimmed value when it is not blank.

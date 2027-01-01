@@ -12,7 +12,7 @@ use crate::{
         ProviderConnectionTest, ProviderCredentialStatus, ProviderCredentialUpdate,
         ProviderSelection,
     },
-    credential_endpoints::replace_provider_settings,
+    credential_endpoints::{change_provider_settings, replace_provider_settings},
     credentials::{
         draft_or_saved_credential, missing_test_key, provider_credential_status,
         provider_credential_statuses,
@@ -123,7 +123,7 @@ pub(crate) async fn update_provider_settings(
 ) -> Result<ProviderSettings, ProviderError> {
     let settings = settings.normalized()?;
     let removed_keys = match replace_provider_settings(
-        &state.settings_path,
+        &state.settings_file,
         state.credentials.as_ref(),
         &state.providers,
         &settings,
@@ -173,17 +173,24 @@ pub(crate) async fn remember_provider_selection(
     selection: ProviderSelection,
     state: State<'_, AppState>,
 ) -> Result<ProviderSettings, ProviderError> {
-    let mut settings = state.providers.read().await.settings();
-    settings.last_provider_id = Some(selection.provider_id.clone());
-    settings.last_model_id = Some(selection.model_id);
-    let settings = settings.normalized()?;
-    save_provider_settings(&state.settings_path, &settings)?;
-    state.providers.write().await.settings = settings.clone();
+    let provider_id = selection.provider_id.clone();
+    let settings = change_provider_settings(
+        &state.settings_file,
+        &state.providers,
+        |path, mut settings| {
+            settings.last_provider_id = Some(selection.provider_id);
+            settings.last_model_id = Some(selection.model_id);
+            let settings = settings.normalized()?;
+            save_provider_settings(path, &settings)?;
+            Ok(settings)
+        },
+    )
+    .await?;
     record_diagnostic(
         &state.diagnostics,
         "info",
         "Provider and model selection remembered",
-        Some(&selection.provider_id),
+        Some(&provider_id),
         None,
     )
     .await;
@@ -195,9 +202,12 @@ pub(crate) async fn remember_provider_selection(
 pub(crate) async fn complete_first_run_setup(
     state: State<'_, AppState>,
 ) -> Result<ProviderSettings, ProviderError> {
-    let settings = state.providers.read().await.settings();
-    let settings = persist_completed_first_run_setup(&state.settings_path, settings)?;
-    state.providers.write().await.settings = settings.clone();
+    let settings = change_provider_settings(
+        &state.settings_file,
+        &state.providers,
+        persist_completed_first_run_setup,
+    )
+    .await?;
     record_diagnostic(
         &state.diagnostics,
         "info",

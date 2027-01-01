@@ -100,6 +100,7 @@ pub(crate) fn provider_credential_status(
         configured,
         unlocked,
         biometric_protected: credentials.biometric_protected(),
+        held: configured && credentials.held(provider_id),
     })
 }
 
@@ -121,6 +122,11 @@ pub(crate) trait CredentialStore: Send + Sync {
 
     /// Returns whether this platform gates credential reads with biometrics.
     fn biometric_protected(&self) -> bool;
+
+    /// Returns whether a saved key may not be used until it is entered again (see `held_keys`).
+    fn held(&self, _provider_id: &str) -> bool {
+        false
+    }
 
     /// Returns a provider API key after any required session authentication.
     fn get(&self, provider_id: &str) -> Result<Option<String>, ProviderError>;
