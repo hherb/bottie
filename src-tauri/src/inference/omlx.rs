@@ -280,6 +280,7 @@ fn process_stream_event(
     calls
         .extend(event.tool_call_deltas)
         .map_err(map_omlx_protocol_error)?;
+    calls.output_limit_reached |= event.output_limit_reached;
     // A round with a tool call goes on, so its reply does not end here.
     if event.output_limit_reached && calls.is_empty() {
         sink.output_limit_reached()?;

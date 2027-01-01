@@ -397,20 +397,21 @@ impl DecodedEvent {
         }
     }
 
-    /// Reports whether this event ends a reply that was cut: at the requested token limit, or
-    /// because the model's context window was full first.
+    /// Reports whether this event ends a reply that was cut.
     pub(super) fn output_limit_reached(&self) -> bool {
-        matches!(
-            self,
-            Self::MessageDelta { stop_reason: Some(reason), .. }
-                if reason == "max_tokens" || reason == "model_context_window_exceeded"
-        )
+        matches!(self, Self::MessageDelta { stop_reason: Some(reason), .. } if is_output_limit(reason))
     }
 
     /// Reports whether this event updates the current request's usage counters.
     pub(super) fn has_usage(&self) -> bool {
         matches!(self, Self::Usage(_) | Self::MessageDelta { .. })
     }
+}
+
+/// Whether a stop reason means a cut reply: at the requested token limit, or because the model's
+/// context window was full first.
+fn is_output_limit(stop_reason: &str) -> bool {
+    matches!(stop_reason, "max_tokens" | "model_context_window_exceeded")
 }
 
 /// Decodes one Anthropic Messages SSE data payload without performing I/O.
