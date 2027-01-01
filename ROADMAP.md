@@ -4,11 +4,11 @@ This roadmap favors complete vertical slices over building every backend subsyst
 
 ## Current focus (2027-01-01)
 
-- PRs up to #356 are merged. In review: PR #360 (#348, #350, #351).
+- PRs up to #360 are merged. In review: PR #366 (#358, #363).
 - Owed by the user: deploy the website; run the app once on SvelteKit 3.
 - Next: the workers slice of the `FIX_BOTTIE.md` follow-up audit; #334 and #337 (restore durability, test gaps); #343
-  (Svelte deprecation warnings); #349, #352 to #355, #357, #359 and #361 to #364 (left by the native-tools audit and
-  PR #360). To decide first: #358 (a damaged settings file sends saved keys to the default endpoints). #317 and #322
+  (Svelte deprecation warnings); #349, #352 to #355, #357, #359, #361, #362 and #364 (left by the native-tools audit
+  and PR #360). To decide first: #365 (a missing settings file sends saved keys to the default endpoints). #317 and #322
   (start-up failure message, migration lock) and `FIX_BOTTIE.md` items 9, 10, 14 and 19 need the running app, Linux or
   the DGX.
 - `mlx_worker.py` changed (audit item 4). The frozen Mac Qwen-Image-2512 worker bundle (8.4) and the Linux clean-runtime

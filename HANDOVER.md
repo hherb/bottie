@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2027-01-01 (branch `fix/issues-348-350-351`, from `main` at PR #356's merge).
+Last verified: 2027-01-01 (branch `fix/issues-358-363-settings-file`, from `main` at PR #360's merge).
 
 ## Start here
 
-1. Check the PR list first. As of 2026-12-30, PRs up to #356 are merged. In review: PR #360 (#348, #350 and #351;
-   branch `fix/issues-348-350-351`). Land all work through PRs.
+1. Check the PR list first. As of 2027-01-01, PRs up to #360 are merged. In review: PR #366 (#358 and #363; branch
+   `fix/issues-358-363-settings-file`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -17,14 +17,13 @@ Last verified: 2027-01-01 (branch `fix/issues-348-350-351`, from `main` at PR #3
    `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs on a heavily loaded Mac
    (details in the issue). If it recurs, do it.
 
-   Decide first, filed by PR #360: #358. A damaged `settings.json` falls back to the default endpoints without a
-   word, so the key of a gateway would go to them. The issue suggests an atomic write and holding the keys back.
+   Decide first, filed by PR #366: #365. A missing `providers.json` counts as a first start, so a key that is still in
+   the vault goes to the default endpoint. Holding it, as for a damaged file, costs retyping the keys after a reset.
 
    Also filed by PR #360 and its review:
    - #359: the conversation exports do not say that a reply was cut at the output limit.
    - #361: the reason a generation failed disappears from the reply once it is reloaded from the store.
    - #362: a tool call cut at the output limit is reported as an invalid tool call, or runs without arguments.
-   - #363: no lock around reading, writing and publishing the provider settings.
    - #364: the key warnings in Settings are untested, and a cancelled unlock can be followed by a second prompt.
 
    Filed by the native-tools audit (PR #356):
@@ -91,6 +90,24 @@ Last verified: 2027-01-01 (branch `fix/issues-348-350-351`, from `main` at PR #3
        bytes, so rerun both DGX rebuilds and closures before relying on that evidence.
 
 ## Audit fixes done
+
+2027-01-01 (#358, #363, PR #366): no schema change. The user decided on 2027-01-01 that a key is held until it is
+entered again.
+
+- #358: when `providers.json` cannot be read, parsed or validated at the start, Bottie runs with the built-in settings
+  and holds the OpenAI, Anthropic and Qwen Image keys (`held_keys.rs`, which wraps the vault). Reading a held key fails
+  with the reason; Settings says so under the key field; Recent diagnostics names the place in the file, never its
+  content. Entering or removing a key ends the hold for that key. `held-api-keys.json` keeps the hold across restarts,
+  because the page writes a good settings file soon after the start. A list that cannot be read holds all three.
+- `atomic_file.rs` (moved out of the Kastellan config, plus a sync of the folder on Unix) now writes `providers.json`,
+  `kastellan.json` and the list. `localmail.json` and `local-audio.json` are still written in place; a damaged
+  `localmail.json` already sends no key anywhere.
+- #363: `SettingsFile` is the path inside a mutex, so nothing can write the settings without the lock. A provider
+  selection waits while an unlock prompt for a removed key is open; chats do not.
+- Limits: if the list of held keys cannot be written, the hold ends with the app (the diagnostic says so). The damaged
+  file itself is not kept. An older Bottie does not know the hold.
+- `inference/settings.rs` is below the cap: its tests moved to `settings_tests.rs` (verbatim).
+- Not exercised: the running app. To try it, quit Bottie, cut `providers.json` short, start it and open Settings.
 
 2026-12-30 (#348, #350, #351, PR #360): schema 29. The three behaviours were decided by the user on 2026-12-29.
 
@@ -352,20 +369,20 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2027-01-01)
 
-- Rust: `cargo test` passes 1205 library tests (44 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1217 library tests (44 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites; the 19 ignored tests of `generation_tools_tests` pass too (18 need loopback access,
   one a live oMLX). The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 66 `warning:` lines (style lints, none new). The Python helper's 11 tests pass on
   Wasmtime 48.0.7 with the real runtime (`BOTTIE_PYTHON_WASI_RUNTIME`, `--release -- --include-ignored`; without
   `--release` a busy Mac can hit the 30 s limit).
-- Over 500 lines: 9 Rust non-test files, all over the cap before this work. The largest are `inference/settings.rs`
-  (562), `storage/export.rs` (540) and `storage/attachments.rs` (532). Frontend: `storage.ts` (584) and `+page.svelte`
-  (517). Split each one when you next touch it. Close to the cap: `migration_rollback_tests.rs` (500),
-  `ProviderSettingsDialog.svelte` (497), `python_execution_tests.rs` (493), `credentials.rs` (492),
+- Over 500 lines: 8 Rust non-test files, all over the cap before this work. The largest are `storage/export.rs` (540)
+  and `storage/attachments.rs` (532). Frontend: `storage.ts` (584) and `+page.svelte` (517). Split each one when you
+  next touch it. Close to the cap: `migration_rollback_tests.rs` (500), `credentials.rs` (498),
+  `ProviderSettingsDialog.svelte` (498), `python_execution_tests.rs` (493),
   `semantic_indexer.rs` (492), `memory_semantic.rs` (490) and `migration_rollback.rs` (476).
-- Frontend: `npm test` passes 630 tests, `npm run performance:frontend` 7 (not rerun). `npm run check` reports 0 errors
-  and 81 deprecation warnings (#343). The website passes its 2 (not rerun for PR #360). `page-state-runs.test.ts` is 515
+- Frontend: `npm test` passes 632 tests, `npm run performance:frontend` 7 (not rerun). `npm run check` reports 0 errors
+  and 81 deprecation warnings (#343). The website passes its 2 (not rerun for PR #366). `page-state-runs.test.ts` is 515
   lines; split it when it is next touched.
 - `dependencies:check`, `notices:check`, `release:assets:check` and `format:check` pass. No inventory entry is
   `review-required`; the release-candidate gate itself was not run.
