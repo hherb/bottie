@@ -1,11 +1,11 @@
 # Bottie handover
 
-Last verified: 2027-01-01 (branch `fix/issues-358-363-settings-file`, from `main` at PR #360's merge).
+Last verified: 2027-01-01 (branch `fix/issues-361-362-365-367`, from `main` at PR #366's merge).
 
 ## Start here
 
-1. Check the PR list first. As of 2027-01-01, PRs up to #360 are merged. In review: PR #366 (#358 and #363; branch
-   `fix/issues-358-363-settings-file`). Land all work through PRs.
+1. Check the PR list first. As of 2027-01-01, PRs up to #366 are merged. In review: PR #368 (#361, #362, #365 and
+   #367; branch `fix/issues-361-362-365-367`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -17,14 +17,9 @@ Last verified: 2027-01-01 (branch `fix/issues-358-363-settings-file`, from `main
    `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs on a heavily loaded Mac
    (details in the issue). If it recurs, do it.
 
-   Decide first, filed by PR #366: #365. A missing `providers.json` counts as a first start, so a key that is still in
-   the vault goes to the default endpoint. Holding it, as for a damaged file, costs retyping the keys after a reset.
-   Also filed by its review: #367. The first-run screen does not say that a damaged file reset the Web restrictions.
-
    Also filed by PR #360 and its review:
-   - #359: the conversation exports do not say that a reply was cut at the output limit.
-   - #361: the reason a generation failed disappears from the reply once it is reloaded from the store.
-   - #362: a tool call cut at the output limit is reported as an invalid tool call, or runs without arguments.
+   - #359: the conversation exports do not say that a reply was cut at the output limit. Split `storage/export.rs`
+     (540 lines) with it.
    - #364: the key warnings in Settings are untested, and a cancelled unlock can be followed by a second prompt.
 
    Filed by the native-tools audit (PR #356):
@@ -69,7 +64,8 @@ Last verified: 2027-01-01 (branch `fix/issues-358-363-settings-file`, from `main
      `pillow`.
 
    Owed for PR #360: click through a changed endpoint in Settings (the warning under the key field, and an unlock prompt
-   that is cancelled), and see one reply cut by a real provider (set a low output limit in Settings).
+   that is cancelled), and see one reply cut by a real provider (set a low output limit in Settings). For PR #368: the
+   same with a tool call, and a start with a damaged and with a missing `providers.json`.
 
    Owed: PRs #324, #328, #335 and #336 ran on macOS only, and their backup, restore and recovery were not clicked
    through in the running app.
@@ -92,6 +88,26 @@ Last verified: 2027-01-01 (branch `fix/issues-358-363-settings-file`, from `main
 
 ## Audit fixes done
 
+2027-01-01 (#361, #362, #365, #367, PR #368): no schema change. The user decided on 2027-01-01 that the keys are held
+when the settings file is missing too.
+
+- #361: the history reload after a failed run replaced the reply, and the store has only an error code. The page now
+  puts the reason back (`keepFailureReason` in `conversation-presentation.ts`). Found on the way: a reply refused before
+  the store knew of it vanished altogether; it stays now. The reason is not stored, because a provider's message may
+  quote the request or a key, so it is gone after the next answer or once the conversation is opened again.
+- #362: a tool call that the output limit cut fails with the limit as the cause, and offers no Retry (`cut_tool_call` in
+  `inference/limits.rs`). OpenAI-compatible and oMLX: only when a call is not whole. Empty arguments count as cut then,
+  because the tool ran with `{}` before; a whole call still runs. Anthropic: any call, because the stop reason must be
+  `tool_use`. It comes after the block, so incomplete JSON is now reported at the end of the stream. Ollama is
+  unchanged: it sends whole calls only (recalled, not checked against a server).
+- #365: a missing `providers.json` holds the keys like a damaged one. The start does not ask the vault, so it also
+  writes `held-api-keys.json` at a true first start, where a hold has no effect.
+- #367: the first-run screen says that the settings were reset, with the Web restrictions named first. It does so while
+  `providers.json.unusable` is there and the setup is not finished, so also after a restart.
+- `+page.svelte` is below the cap: its stylesheet imports moved to `page-styles.ts`. The built CSS is byte-identical.
+- Seen in a browser with a stand-in for the native side: the first-run notice. Not exercised: the running app, and a
+  provider that really cuts a tool call.
+
 2027-01-01 (#358, #363, PR #366): no schema change. The user decided on 2027-01-01 that a key is held until it is
 entered again.
 
@@ -113,7 +129,6 @@ entered again.
 - Limits: if the list of held keys cannot be written, the hold ends with the app once the settings have been saved (the
   diagnostic says that the hold could not be stored). An older Bottie does not know the hold.
 - `inference/settings.rs` is below the cap: its tests moved to `settings_tests.rs` (verbatim, plus one new test).
-- Filed by the review: #367 (the first-run screen does not say that a damaged file also reset the Web restrictions).
 - Not exercised: the running app. To try it, quit Bottie, cut `providers.json` short, start it and open Settings.
 
 2026-12-30 (#348, #350, #351, PR #360): schema 29. The three behaviours were decided by the user on 2026-12-29.
@@ -203,95 +218,24 @@ entered again.
 - Not exercised: the app in a Tauri window, on any system, and a packaged build. The Linux and Windows package smoke
   workflows build the frontend in the PR's CI.
 
-2026-12-27 (Dependabot alerts of the build tools and the website, #340, PR #341, merged): no schema change, no Rust
-change.
+2026-12-25 to 12-27 (Dependabot alerts and #333, #340; PRs #336, #339, #341, merged): no schema change. Still useful:
 
-- App: `vite` 6.4.6, `vitest` 4.1.12, `@sveltejs/kit` 2.70.4, `adapter-static` 3.0.11, `devalue` 5.9.4 and
-  `source-map-js` 1.3.0; `package.json` is unchanged. The critical `vite` alert needs a dev server open to the network,
-  which Bottie has only while `TAURI_DEV_HOST` is set.
-- Website: React 19.3.1, `vinext` 1.4.9 (from a beta), `vite` 8.1.7, `wrangler` 4.177.0 and the Cloudflare plugin. The
-  new `wrangler` needs Node 22.19, which `package.json` and the README now say. The old and new builds render the same
-  page: text, links, metadata and CSS. Left: `fflate` in the social-card generator that `vinext` ships (`npm audit`
-  only); the site uses a static `og.png` and never runs it.
-- The new website build imports `cloudflare:workers`, which Node cannot load. So `npm test` there now builds the site
-  and runs the built worker in the Workers runtime through wrangler's `createTestHarness`, with the configuration that
-  the build writes for `wrangler deploy`. `npm run start` now runs `wrangler dev`, because `vinext start` cannot load
-  the build either. `npm run dev` works again: the old `wrangler` was too old for the `compatibility_date` in
-  `wrangler.jsonc`. `vite.config.ts` no longer repeats `nodejs_compat`, which the deploy configuration listed twice. No
-  CI job builds or tests the website; run its README's checks after a change there.
-- #340: GitHub fails a `pwsh` step only on a PowerShell error or on the exit code of the last program it ran. The two
-  contract steps that the issue lists now use Bash. Its four other steps, and five that it does not list, set
-  `$PSNativeCommandUseErrorActionPreference = $true` and stop at the first program that fails. A failing command was
-  tried with PowerShell 7.7 on macOS (plain, through a script like `npm.ps1`, piped, in `try`/`finally`). The changed
-  steps of the AppContainer and Python provenance workflows pass on Windows in the PR's CI. The Windows distribution
-  and Store MSIX workflows run only by hand or from a release, and have not run with the change.
-- `scripts/windows-workflow-steps.test.mjs` fails for a new PowerShell step without that preference, also in a matrix
-  job and for a step that only calls `& $tool`. It runs in `npm test` and in no CI job (#342), so run `npm test` after
-  a workflow change. It does not see other programs such as `git` or `tar`.
-- The Linux step "Build and stage the first runtime" of the provenance workflow now names Bash, which adds `pipefail`;
-  `tee` hid a failing `node` there.
 - After an npm update, run `node scripts/dependency-inventory.mjs`, then
   `node scripts/third-party-notices.mjs --collect`, then `dependency-inventory.mjs` again. The licence texts are stored
-  per exact version; `--collect` takes the versions from the inventory, and the inventory hashes the two files that
-  `--collect` writes. `notices:check` fails without it.
-
-2026-12-26 (runtime Dependabot alerts, PR #339, merged): no schema change.
-
-- Reachable and fixed: `markdown-it` 15.2.1. A reply of 80 KB of `a://` or 140 KB of email addresses, one per line,
-  froze the window for 1 to 2 seconds, again for each streamed update. `performance.test.ts` pins four such inputs
-  (`npm run performance:frontend`; `npm test` skips it).
-- Reachable, with little effect, and fixed: `rustls` 0.23.47. GHSA-2mjx-qc3c-rqvc applied to every TLS 1.3 connection,
-  but nobody on the network could alter or complete a handshake with it. Its other alerts need features Bottie does not
-  use.
-- Not reachable, updated anyway: `zip` 9.10.1 (the DOCX reader never unpacks to disk and refuses links and encrypted
-  entries), `cookie` 0.18.4, and Wasmtime 48.0.7 in the Python helper, which compiles for Pulley. The updater's `zip`
-  feature is off, which removes `zip` 4.6.1; Bottie publishes no zipped update.
-- Not reachable and still open: `glib` (Linux; needs a Tauri without gtk 0.18; only `glib` itself uses the unsound
-  iterator), `transformers` in the Diffusers proof requirements and the MOSS CUDA installer's requirements (Bottie never
-  runs `transformers serve`; new pins need the CUDA proofs again) and `pillow` (no fixed release; Bottie does not use
-  `ImageMath`).
-- A DOCX that names an entry twice is now refused. Before, Bottie read the last `word/document.xml`, and another reader
-  may show the first.
-- The Windows AppContainer job was green while its three script test files failed to parse (Windows line endings after
-  `#!`). `.gitattributes` now keeps `.mjs` files and the AppContainer sources on LF, and the job stops at the first
-  failing command.
-- `dependencies:check` had failed on `main` since PR #313. Run `node scripts/dependency-inventory.mjs` after a change to
-  a file listed under `inputs` in `dependency-inventory.json` (lockfiles, manifests, `semantic_indexer.rs`, release
-  scripts and workflows). No pull-request job runs that check; the release gate does.
-- Not exercised here: an update installed by the updater without its `zip` feature, on any system.
-
-2026-12-25 (#333, PR #336, merged): no schema change. `install_backup` moved to `storage/earlier_backup.rs`.
-
-- A sidecar (`-wal`, `-shm`, `-journal`) that a manual backup moves aside from the backup it replaces is named
-  `.bottie-earlier-backup-<uuid>-<stamp>.sqlite3<ending>`. The stamp is a hash of the backup's name plus its length
-  and modified time.
-- Before each manual backup, the backup command settles the stamped files in that folder
-  (`settle_sidecars_left_aside`). One whose backup is still there with the same length and time goes back beside it,
-  as after a Bottie killed before the new backup took its place. Any other is removed, and so is every `-shm`. Where
-  a sidecar with content is already beside the backup, that one stays and the file left aside is removed; an empty
-  one is replaced. Each outcome is logged. A file that could not be settled raises the "Files of an earlier backup
-  were left aside" diagnostic and is tried again by the next backup into that folder. The diagnostic counts files
-  that can hold commits apart from files that only could not be removed.
-- The name in the stamp is hashed in lower case, for volumes that ignore case. A file of that name with another
-  length or time is the backup, replaced or changed, so the sidecar is removed. Only when no file has that name is a
-  file of the same length and time taken for the backup: the user renamed it, or the folder spells the name another
-  way.
-- Found by the final review and fixed. An empty `-wal`, as a read-only open leaves one, counted as a newer sidecar,
-  so the WAL left aside was removed. The sidecars of a replaced backup went to a Finder copy of it. A file that
-  could not be examined counted as absent, so a WAL could be removed after a read error: now nothing is removed
-  while a file in the folder cannot be examined, and a backup over an earlier one that cannot be examined fails
-  before it moves anything. A hand-made name with a stamp of the right length that is not hex made every backup
-  into that folder fail.
-- After a failed backup the WAL and the journal are each tried, and the message names every hidden file that stayed
-  and what to rename it to. The log gets the endings only.
-- Limits: a file with the unstamped name of the builds of 2026-12-24 and 12-25 is not touched. Two backups of one
-  length written within one step of the file system's clock look the same. A second Bottie replacing a backup in
-  the same folder at the same instant is not guarded against. A leftover after a successful backup is still only
-  logged at that time; the next backup into the folder settles it. A copy can still receive the sidecars of a
-  replaced backup when no file in the folder has the backup's name any more (#337).
-- Not exercised by a test (#337): a journal whose rename back fails (the fault fires for the WAL only; the message
-  for it is tested), an entry that the folder cannot list, and the command's call of the settle step and its
-  diagnostic, which need the dialog.
+  per exact version; `notices:check` fails without it. Run the inventory also after a change to a file listed under
+  `inputs` in `dependency-inventory.json`. No pull-request job runs `dependencies:check`; the release gate does.
+- No CI job builds or tests the website; run its README's checks after a change there. `npm test` there runs the built
+  worker in the Workers runtime, and `npm run start` runs `wrangler dev`.
+- A PowerShell step in a workflow needs `$PSNativeCommandUseErrorActionPreference = $true`, or it goes on after a
+  program that failed (#340). `scripts/windows-workflow-steps.test.mjs` checks that; it does not see programs such as
+  `git` or `tar`. The Windows distribution and Store MSIX workflows have not run with the change.
+- Not reachable and still open: `glib` (Linux; needs a Tauri without gtk 0.18), `transformers` in the Diffusers proof
+  requirements and the MOSS CUDA installer's requirements (new pins need the CUDA proofs again) and `pillow` (no fixed
+  release).
+- #333: a manual backup settles the sidecars (`-wal`, `-journal`) that an interrupted one left aside: back beside their
+  backup, or removed (`storage/earlier_backup.rs`). Nothing is removed while a file in the folder cannot be examined.
+  Limits and test gaps: #337.
+- Not exercised: an update installed by the updater without its `zip` feature, on any system.
 
 Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git history:
 
@@ -376,7 +320,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2027-01-01)
 
-- Rust: `cargo test` passes 1221 library tests (44 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1228 library tests (44 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites; the 19 ignored tests of `generation_tools_tests` pass too (18 need loopback access,
   one a live oMLX). The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
@@ -384,12 +328,12 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   Wasmtime 48.0.7 with the real runtime (`BOTTIE_PYTHON_WASI_RUNTIME`, `--release -- --include-ignored`; without
   `--release` a busy Mac can hit the 30 s limit).
 - Over 500 lines: 8 Rust non-test files, all over the cap before this work. The largest are `storage/export.rs` (540)
-  and `storage/attachments.rs` (532). Frontend: `storage.ts` (584) and `+page.svelte` (517). Split each one when you
-  next touch it. Close to the cap: `migration_rollback_tests.rs` (500), `credentials.rs` (498),
+  and `storage/attachments.rs` (532). Frontend: `storage.ts` (584). Split each one when you next touch it.
+  Close to the cap: `+page.svelte` (499), `migration_rollback_tests.rs` (500), `credentials.rs` (498),
   `ProviderSettingsDialog.svelte` (498), `python_execution_tests.rs` (493),
   `semantic_indexer.rs` (492), `memory_semantic.rs` (490) and `migration_rollback.rs` (476).
-- Frontend: `npm test` passes 632 tests, `npm run performance:frontend` 7 (not rerun). `npm run check` reports 0 errors
-  and 81 deprecation warnings (#343). The website passes its 2 (not rerun for PR #366). `page-state-runs.test.ts` is 515
+- Frontend: `npm test` passes 636 tests, `npm run performance:frontend` 7 (not rerun). `npm run check` reports 0 errors
+  and 81 deprecation warnings (#343). The website passes its 2 (not rerun for PR #368). `page-state-runs.test.ts` is 515
   lines; split it when it is next touched.
 - `dependencies:check`, `notices:check`, `release:assets:check` and `format:check` pass. No inventory entry is
   `review-required`; the release-candidate gate itself was not run.

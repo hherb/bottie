@@ -198,11 +198,13 @@
               A saved key belongs to the server it was entered for: if you
               save a different endpoint for that service, Bottie removes the
               key and you enter the one for the new server. If the settings
-              file is damaged, Bottie no longer knows the servers. It then
-              starts with the standard ones and does not use the OpenAI,
-              Anthropic and Qwen Image keys until you check each endpoint in
-              Settings and enter its key again. The damaged file is kept as
-              <code>providers.json.unusable</code> in the same folder.
+              file is damaged or missing, Bottie no longer knows the servers.
+              It then starts with the standard ones and does not use the
+              OpenAI, Anthropic and Qwen Image keys until you check each
+              endpoint in Settings and enter its key again. A damaged file is
+              kept as <code>providers.json.unusable</code> in the same folder,
+              and the setup screen says that your settings were reset. Check
+              the Web restrictions in Settings too before you finish it.
             </p>
           </div>
         </section>
@@ -307,7 +309,9 @@
           <p class="note">
             Messages stream as they arrive. If a run is interrupted, Bottie can
             retain checkpointed partial output so useful work is not silently
-            lost. If Stop cannot reach the provider, the response says
+            lost. A failed response says why until the next answer, or until you
+            open the conversation again; after that it only says that it failed.
+            If Stop cannot reach the provider, the response says
             <em>Could not stop · press Stop to try again</em>; Stop stays
             available.
           </p>
@@ -318,7 +322,8 @@
             apply to answers started after you save them. An answer that ends
             because it reached the output limit says
             <em>Stopped at the output limit</em> below it: it is cut off, not
-            finished.
+            finished. If the limit cuts a tool call, the answer fails and says
+            so; raise the limit before you try again.
           </p>
         </section>
 
