@@ -9,7 +9,7 @@ export type CredentialFieldState = {
   draft: string;
   /** Whether the user pressed Remove. */
   remove: boolean;
-  /** Whether the draft endpoint differs from the one the saved key is for. */
+  /** Whether the draft endpoint differs from the saved one. */
   endpointChanged: boolean;
 };
 
@@ -36,13 +36,19 @@ export function endpointChanged(saved: string, draft: string): boolean {
 /** Describes what is stored for one key and what saving will do to it. */
 export function credentialStatusText({ credential, draft, remove, endpointChanged }: CredentialFieldState): string {
   if (remove) return "Credential will be removed when saved.";
+  if (draft && credential.held && !endpointChanged) {
+    return "Check the endpoint: the key will be sent there. It will be stored securely when saved.";
+  }
   if (draft) return "Replacement key will be stored securely when saved.";
   if (!credential.configured) return "No credential configured.";
+  if (credential.held) {
+    const next = endpointChanged
+      ? "It will be removed when saved. Enter the key for the new endpoint."
+      : "Check the endpoint and enter the key again.";
+    return `Not used: a settings file was damaged, so the server this key is for is unknown. ${next}`;
+  }
   if (endpointChanged) {
     return "The saved key is for the previous endpoint and will be removed when saved. Enter a key for the new one.";
-  }
-  if (credential.held) {
-    return "Not used: the settings file was damaged, so the server this key is for is unknown. Check the endpoint and enter the key again.";
   }
   if (!credential.biometricProtected) return "Credential configured in the OS vault.";
   return credential.unlocked

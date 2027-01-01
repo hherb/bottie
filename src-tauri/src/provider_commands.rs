@@ -14,10 +14,10 @@ use crate::{
     },
     credential_endpoints::{change_provider_settings, replace_provider_settings},
     credentials::{
-        draft_or_saved_credential, missing_test_key, provider_credential_status,
+        CredentialStore, draft_or_saved_credential, missing_test_key, provider_credential_status,
         provider_credential_statuses,
     },
-    diagnostics::{record_diagnostic, sanitized},
+    diagnostics::{record_diagnostic, sanitized, with_cause},
     image_generation::{
         DashScopeQwenImageProvider, ImageGenerationProvider, QWEN_IMAGE_PROVIDER_ID,
         validate_qwen_image_base_url,
@@ -52,10 +52,23 @@ pub(crate) async fn update_provider_credential(
     update: ProviderCredentialUpdate,
     state: State<'_, AppState>,
 ) -> Result<ProviderCredentialStatus, ProviderError> {
-    if update.remove {
-        state.credentials.delete(&update.provider_id)?;
+    let changed = if update.remove {
+        state.credentials.delete(&update.provider_id)
     } else if let Some(api_key) = update.api_key {
-        state.credentials.set(&update.provider_id, &api_key)?;
+        state.credentials.set(&update.provider_id, &api_key)
+    } else {
+        Ok(())
+    };
+    if let Err(error) = changed {
+        record_diagnostic(
+            &state.diagnostics,
+            "error",
+            "Remote credential change failed",
+            Some(&update.provider_id),
+            Some(&with_cause(&error)),
+        )
+        .await;
+        return Err(error);
     }
     let status = provider_credential_status(state.credentials.as_ref(), &update.provider_id)?;
     record_diagnostic(
@@ -137,7 +150,7 @@ pub(crate) async fn update_provider_settings(
                 "error",
                 "Provider settings save failed",
                 None,
-                Some(&error.message),
+                Some(&with_cause(&error)),
             )
             .await;
             return Err(error);
@@ -149,7 +162,7 @@ pub(crate) async fn update_provider_settings(
             "info",
             "Remote credential removed",
             Some(provider_id),
-            Some("The endpoint changed, and the saved key was for the previous one"),
+            Some("The endpoint changed, so its saved key was removed"),
         )
         .await;
     }

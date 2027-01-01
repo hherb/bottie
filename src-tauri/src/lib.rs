@@ -132,7 +132,7 @@ use audio_commands::{
 use command_types::AppInfo;
 use credential_endpoints::SettingsFile;
 use credential_session::schedule_session_unlock;
-use credentials::{CredentialStore, SystemCredentialStore};
+use credentials::SystemCredentialStore;
 use diagnostics::{DiagnosticEntry, Diagnostics, export_diagnostics};
 use generation::start_chat;
 use held_keys::{HeldKeyStore, providers_at_start};
@@ -204,7 +204,8 @@ struct AppState {
     image_runs: ImageGenerationRuns,
     voice_interaction: tauri::async_runtime::Mutex<()>,
     diagnostics: Diagnostics,
-    credentials: Arc<dyn CredentialStore>,
+    /// Typed, so that the vault cannot take its place and give out a held key.
+    credentials: Arc<HeldKeyStore>,
     conversations: ConversationStore,
     attachment_processing: AttachmentProcessor,
     semantic_indexing: SemanticIndexer,

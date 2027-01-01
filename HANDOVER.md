@@ -19,6 +19,7 @@ Last verified: 2027-01-01 (branch `fix/issues-358-363-settings-file`, from `main
 
    Decide first, filed by PR #366: #365. A missing `providers.json` counts as a first start, so a key that is still in
    the vault goes to the default endpoint. Holding it, as for a damaged file, costs retyping the keys after a reset.
+   Also filed by its review: #367. The first-run screen does not say that a damaged file reset the Web restrictions.
 
    Also filed by PR #360 and its review:
    - #359: the conversation exports do not say that a reply was cut at the output limit.
@@ -96,17 +97,23 @@ entered again.
 
 - #358: when `providers.json` cannot be read, parsed or validated at the start, Bottie runs with the built-in settings
   and holds the OpenAI, Anthropic and Qwen Image keys (`held_keys.rs`, which wraps the vault). Reading a held key fails
-  with the reason; Settings says so under the key field; Recent diagnostics names the place in the file, never its
-  content. Entering or removing a key ends the hold for that key. `held-api-keys.json` keeps the hold across restarts,
-  because the page writes a good settings file soon after the start. A list that cannot be read holds all three.
+  with the reason; Settings says so under the key field; Recent diagnostics gives the reason (for a JSON error the line
+  and column), never the content of the file. Entering or removing a key ends the hold for that key.
+  `held-api-keys.json` keeps the hold across restarts, because the page writes a good settings file soon after the
+  start. A list that cannot be read holds all three, and Recent diagnostics says so.
+- The unusable file is renamed to `providers.json.unusable` (one copy, the latest), because the next save would replace
+  it. The lost endpoints can be looked up there.
 - `atomic_file.rs` (moved out of the Kastellan config, plus a sync of the folder on Unix) now writes `providers.json`,
-  `kastellan.json` and the list. `localmail.json` and `local-audio.json` are still written in place; a damaged
-  `localmail.json` already sends no key anywhere.
+  `kastellan.json` and the list. A symbolic link stays a link. `localmail.json` and `local-audio.json` are still written
+  in place; a damaged `localmail.json` already sends no key anywhere.
 - #363: `SettingsFile` is the path inside a mutex, so nothing can write the settings without the lock. A provider
-  selection waits while an unlock prompt for a removed key is open; chats do not.
-- Limits: if the list of held keys cannot be written, the hold ends with the app (the diagnostic says so). The damaged
-  file itself is not kept. An older Bottie does not know the hold.
-- `inference/settings.rs` is below the cap: its tests moved to `settings_tests.rs` (verbatim).
+  selection waits while an unlock prompt for a removed key is open; a chat with a local model does not. A cloud chat
+  reads the vault and waits too.
+- `AppState.credentials` has the type `HeldKeyStore`, so the compiler refuses the bare vault there.
+- Limits: if the list of held keys cannot be written, the hold ends with the app once the settings have been saved (the
+  diagnostic says that the hold could not be stored). An older Bottie does not know the hold.
+- `inference/settings.rs` is below the cap: its tests moved to `settings_tests.rs` (verbatim, plus one new test).
+- Filed by the review: #367 (the first-run screen does not say that a damaged file also reset the Web restrictions).
 - Not exercised: the running app. To try it, quit Bottie, cut `providers.json` short, start it and open Settings.
 
 2026-12-30 (#348, #350, #351, PR #360): schema 29. The three behaviours were decided by the user on 2026-12-29.
@@ -369,7 +376,7 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2027-01-01)
 
-- Rust: `cargo test` passes 1217 library tests (44 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1221 library tests (44 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites; the 19 ignored tests of `generation_tools_tests` pass too (18 need loopback access,
   one a live oMLX). The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.

@@ -57,7 +57,7 @@
     webNetworkPolicy: cloneWebNetworkPolicy(DEFAULT_PROVIDER_SETTINGS.webNetworkPolicy),
   });
   let draftInitialized = false;
-  /** The endpoints the saved keys are for. */
+  /** The saved endpoints. */
   const savedEndpoints = $derived({
     openai: settings.openaiBaseUrl,
     anthropic: settings.anthropicBaseUrl,

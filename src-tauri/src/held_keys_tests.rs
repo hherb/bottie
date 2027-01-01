@@ -46,7 +46,11 @@ impl CredentialStore for Vault {
     }
 
     fn delete(&self, provider_id: &str) -> Result<(), ProviderError> {
-        self.0.lock().unwrap().remove(provider_id);
+        let mut keys = self.0.lock().unwrap();
+        if keys.get(provider_id).is_some_and(|key| key == "locked") {
+            return Err(ProviderError::internal("unlock cancelled", None));
+        }
+        keys.remove(provider_id);
         Ok(())
     }
 }
@@ -70,6 +74,11 @@ impl Config {
 
     fn settings(&self) -> PathBuf {
         self.0.join("providers.json")
+    }
+
+    /// Where a settings file that cannot be used is kept.
+    fn unusable(&self) -> PathBuf {
+        self.0.join("providers.json.unusable")
     }
 
     fn held(&self) -> PathBuf {
@@ -115,10 +124,24 @@ fn a_damaged_settings_file_keeps_a_gateway_key_from_the_default_endpoint() {
 
     let problem = problem.expect("the diagnostics should say what happened");
     assert!(problem.contains("line 1"), "{problem}");
-    assert!(
-        !problem.contains("127"),
-        "no content of the file: {problem}"
-    );
+    assert!(problem.contains("built-in settings"), "{problem}");
+    assert!(problem.contains("providers.json.unusable"), "{problem}");
+    // The endpoints that the user has to enter again may still be readable in it.
+    let kept = fs::read(config.unusable()).unwrap();
+    assert_eq!(kept, br#"{"omlxBaseUrl":"http://127"#);
+}
+
+#[test]
+fn settings_that_cannot_be_read_hold_the_keys_and_are_kept() {
+    let config = Config::new();
+    // A folder in the place of the file makes the read fail.
+    fs::create_dir_all(config.settings()).unwrap();
+    let (keys, providers, problem) = config.start(&Vault::with_keys(&ALL));
+
+    assert!(keys.get("openai").is_err());
+    assert!(problem.is_some());
+    save_provider_settings(&config.settings(), &providers.settings()).unwrap();
+    assert!(config.unusable().is_dir());
 }
 
 #[test]
@@ -159,6 +182,10 @@ fn entering_or_removing_a_key_ends_the_hold_for_that_key_only() {
     assert!(keys.set("openai", "refused").is_err());
     assert!(keys.get("openai").is_err(), "the old key is still saved");
     keys.set("openai", "new-key").unwrap();
+    vault.set("anthropic", "locked").unwrap();
+    assert!(keys.delete("anthropic").is_err());
+    assert!(keys.get("anthropic").is_err(), "the key is still saved");
+    vault.set("anthropic", "gateway-key").unwrap();
     keys.delete("anthropic").unwrap();
     vault.set("anthropic", "entered-later").unwrap();
 
@@ -171,12 +198,16 @@ fn entering_or_removing_a_key_ends_the_hold_for_that_key_only() {
         );
         assert!(keys.get("qwen-image").is_err());
     }
+
+    // Damage at a later start holds every key again.
+    fs::write(config.settings(), b"{").unwrap();
+    assert!(config.start(&vault).0.get("openai").is_err());
 }
 
 #[test]
 fn a_provider_without_a_saved_key_just_has_none() {
     let config = Config::damaged();
-    let (keys, ..) = config.start(&Vault::with_keys(&["openai"]));
+    let (keys, ..) = config.start(&Vault::with_keys(&["openai", "brave"]));
 
     assert_eq!(keys.get("anthropic").unwrap(), None);
     let held = |id| provider_credential_status(&keys, id).unwrap().held;
@@ -200,14 +231,20 @@ fn a_good_or_missing_settings_file_holds_nothing() {
 
 #[test]
 fn a_list_of_held_keys_that_cannot_be_read_holds_them_all() {
-    let config = Config::new();
-    fs::write(config.held(), b"[\"ope").unwrap();
-    let (keys, ..) = config.start(&Vault::with_keys(&ALL));
+    let cut_off = Config::new();
+    fs::write(cut_off.held(), b"[\"ope").unwrap();
+    let unreadable = Config::new();
+    fs::create_dir_all(unreadable.held()).unwrap();
 
-    assert!(keys.get("openai").is_err());
-    assert!(keys.get("anthropic").is_err());
-    assert!(keys.get("qwen-image").is_err());
-    assert!(keys.get("brave").is_ok());
+    for config in [cut_off, unreadable] {
+        let (keys, _, problem) = config.start(&Vault::with_keys(&ALL));
+        assert!(keys.get("openai").is_err());
+        assert!(keys.get("anthropic").is_err());
+        assert!(keys.get("qwen-image").is_err());
+        assert!(keys.get("brave").is_ok());
+        let problem = problem.expect("the diagnostics should say why");
+        assert!(problem.contains("list of held API keys"), "{problem}");
+    }
 }
 
 #[test]
@@ -219,6 +256,10 @@ fn a_hold_that_cannot_be_stored_still_works_and_says_so() {
 
     assert!(keys.get("openai").is_err());
     assert!(problem.unwrap().contains("could not be stored"));
+    // Without a stored hold, only the damaged file makes the next start hold the keys again.
+    assert!(config.settings().exists());
+    // A removed key needs no hold, so the removal did not fail.
+    keys.delete("anthropic").unwrap();
     // The new key is in the vault, but the next start would not know that it may be used.
     let error = keys.set("openai", "new-key").unwrap_err();
     assert!(
@@ -226,4 +267,5 @@ fn a_hold_that_cannot_be_stored_still_works_and_says_so() {
         "{}",
         error.message
     );
+    assert!(keys.get("openai").is_err());
 }

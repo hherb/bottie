@@ -16,7 +16,8 @@ use crate::{
 /// A change reads the active settings, writes the file and publishes the result. Two changes at once could put an old
 /// endpoint back, and the key entered for the new one would go to it. The path is inside the lock, so nothing can write
 /// the file without it. It is not the lock of the active settings: removing a key can wait for an unlock prompt, and
-/// that must not hold up a chat.
+/// that must not hold up a chat with a local model. A save from the page replaces all settings, so the lock does not
+/// help against a page that sends an old endpoint; `saveSettingsThenKeys` keeps the page up to date.
 pub(crate) type SettingsFile = Mutex<PathBuf>;
 
 /// Changes the active settings with `store`, which also writes them, and makes the result the active ones.
@@ -63,6 +64,7 @@ fn save_settings_without_stale_keys(
     current: &ProviderSettings,
     next: &ProviderSettings,
 ) -> Result<Vec<&'static str>, ProviderError> {
+    // `held_keys::ENDPOINT_PROVIDERS` names the same providers.
     let endpoints = [
         ("openai", &current.openai_base_url, &next.openai_base_url),
         (
@@ -267,6 +269,45 @@ mod tests {
             load_provider_settings(&path).unwrap().openai_base_url,
             moved().openai_base_url
         );
+    }
+
+    #[test]
+    fn a_change_holds_the_lock_until_its_result_is_active() {
+        let path = settings_path();
+        let file = SettingsFile::new(path.clone());
+        let active = RwLock::new(ProviderSet::from_settings(&ProviderSettings::default()).unwrap());
+        let vault = Vault::full(None);
+        let next = moved();
+        tauri::async_runtime::block_on(async {
+            // A reader keeps each change from making its result the active one.
+            let reader = active.read().await;
+            let mut change = Box::pin(change_provider_settings(&file, &active, |_, same| Ok(same)));
+            assert!((&mut change).now_or_never().is_none());
+            assert!(file.try_lock().is_err());
+            drop(reader);
+            change.await.unwrap();
+
+            let reader = active.read().await;
+            let mut change = Box::pin(replace_provider_settings(&file, &vault, &active, &next));
+            assert!((&mut change).now_or_never().is_none());
+            assert_eq!(load_provider_settings(&path).unwrap(), next);
+            assert!(file.try_lock().is_err());
+            drop(reader);
+            change.await.unwrap();
+        });
+    }
+
+    #[test]
+    fn a_refused_removal_leaves_the_old_endpoint_active() {
+        let file = SettingsFile::new(settings_path());
+        let active = RwLock::new(ProviderSet::from_settings(&ProviderSettings::default()).unwrap());
+        let vault = Vault::full(Some("openai"));
+        tauri::async_runtime::block_on(async {
+            let next = moved();
+            let saved = replace_provider_settings(&file, &vault, &active, &next).await;
+            assert!(saved.is_err());
+            assert_eq!(active.read().await.settings(), ProviderSettings::default());
+        });
     }
 
     #[test]

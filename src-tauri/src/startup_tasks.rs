@@ -111,13 +111,13 @@ pub(crate) fn record_recovery_startup(
     });
 }
 
-/// Spawns a task that records that Bottie started with the built-in settings, and why.
+/// Spawns a task that records which settings file could not be used at the start, and why.
 pub(crate) fn record_unusable_settings(detail: String, diagnostics: Diagnostics) {
     tauri::async_runtime::spawn(async move {
         record_diagnostic(
             &diagnostics,
             "error",
-            "Provider settings could not be used",
+            "Settings file could not be used",
             None,
             Some(&detail),
         )

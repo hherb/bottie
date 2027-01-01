@@ -123,7 +123,7 @@ pub(crate) trait CredentialStore: Send + Sync {
     /// Returns whether this platform gates credential reads with biometrics.
     fn biometric_protected(&self) -> bool;
 
-    /// Returns whether a saved key may not be used until it is entered again (see `held_keys`).
+    /// Returns whether a saved key may not be used until it is replaced (see `held_keys`).
     fn held(&self, _provider_id: &str) -> bool {
         false
     }

@@ -8,8 +8,9 @@ use std::{
 
 /// Writes `bytes` to a new file beside `path` and renames it to `path`, creating the folder when needed.
 ///
-/// After an error the old file is still there, whole.
+/// After an error the old file is still there, whole. A link stays, and the file it points to is replaced.
 pub(crate) fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
@@ -70,6 +71,22 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"second");
         assert_eq!(fs::read(&old).unwrap(), b"first");
         assert_eq!(names(&folder), ["old.json", "providers.json"]);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_stays_a_link_to_the_replaced_file() {
+        let folder = folder();
+        let target = folder.join("dotfiles").join("providers.json");
+        replace_file(&target, b"first").unwrap();
+        let link = folder.join("providers.json");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        replace_file(&link, b"second").unwrap();
+
+        assert_eq!(fs::read(&target).unwrap(), b"second");
+        assert!(link.is_symlink());
         fs::remove_dir_all(folder).unwrap();
     }
 

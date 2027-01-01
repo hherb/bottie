@@ -14,6 +14,7 @@ use std::{
 use crate::{
     atomic_file::replace_file,
     credentials::CredentialStore,
+    diagnostics::with_cause,
     image_generation::QWEN_IMAGE_PROVIDER_ID,
     inference::{
         OllamaProvider, OmlxProvider, ProviderError, ProviderSettings, load_provider_settings,
@@ -21,8 +22,9 @@ use crate::{
     provider_registry::ProviderSet,
 };
 
-/// Providers with an endpoint that the user can change, so their key is for one server only.
+/// Providers with an endpoint in the settings file, so their key is for one server only.
 ///
+/// `save_settings_without_stale_keys` has the same list, with the field of each endpoint.
 /// Localmail is not here: without a readable connection it has no server to send a key to.
 const ENDPOINT_PROVIDERS: [&str; 3] = ["openai", "anthropic", QWEN_IMAGE_PROVIDER_ID];
 
@@ -32,6 +34,8 @@ pub(crate) struct HeldKeyStore {
     /// The file that keeps the held ids across restarts, as a JSON list.
     path: PathBuf,
     held: Mutex<BTreeSet<String>>,
+    /// Why that file could not be read at the start.
+    unreadable: Option<io::ErrorKind>,
 }
 
 impl HeldKeyStore {
@@ -39,15 +43,17 @@ impl HeldKeyStore {
     ///
     /// A list that cannot be read holds every key it could name, because one of them may be on it.
     pub(crate) fn open(vault: Arc<dyn CredentialStore>, path: PathBuf) -> Self {
-        let held = match fs::read(&path) {
-            Ok(list) => serde_json::from_slice(&list).unwrap_or_else(|_| endpoint_providers()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeSet::new(),
-            Err(_) => endpoint_providers(),
+        let list = fs::read(&path).and_then(|list| Ok(serde_json::from_slice(&list)?));
+        let (held, unreadable) = match list {
+            Ok(held) => (held, None),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (BTreeSet::new(), None),
+            Err(error) => (endpoint_providers(), Some(error.kind())),
         };
         Self {
             vault,
             path,
             held: Mutex::new(held),
+            unreadable,
         }
     }
 
@@ -112,7 +118,7 @@ impl CredentialStore for HeldKeyStore {
     fn get(&self, provider_id: &str) -> Result<Option<String>, ProviderError> {
         if self.held(provider_id) && self.vault.configured(provider_id)? {
             return Err(ProviderError::invalid_request(concat!(
-                "The settings file was damaged, so Bottie does not know which server the saved API key is for. ",
+                "A settings file was damaged, so Bottie does not know which server the saved API key is for. ",
                 "Check the endpoint in Settings. Enter the key again there.",
             )));
         }
@@ -126,14 +132,23 @@ impl CredentialStore for HeldKeyStore {
 
     fn delete(&self, provider_id: &str) -> Result<(), ProviderError> {
         self.vault.delete(provider_id)?;
-        self.release(provider_id)
+        // There is no key left to hold. If the list cannot be written, `set` tries again and reports it.
+        let _ = self.release(provider_id);
+        Ok(())
     }
 }
 
+/// What each diagnostic of this module says about the keys.
+const HELD_UNTIL: &str = concat!(
+    " The saved OpenAI, Anthropic and Qwen Image keys are held until they are entered again or ",
+    "removed.",
+);
+
 /// Builds the providers the app starts with.
 ///
-/// When the settings file cannot be used, these are the built-in ones, the keys are held, and the second value says
-/// why for Recent diagnostics. A file that does not exist is an ordinary first start.
+/// When the settings file cannot be used, these are the built-in ones, the keys are held, and the old file is kept
+/// under another name, because the next save would replace it. A file that does not exist is an ordinary first start.
+/// The second value says for Recent diagnostics which file could not be used and why.
 pub(crate) fn providers_at_start(
     path: &Path,
     keys: &HeldKeyStore,
@@ -141,20 +156,30 @@ pub(crate) fn providers_at_start(
     let error = match load_provider_settings(path)
         .and_then(|settings| ProviderSet::from_settings(&settings))
     {
-        Ok(providers) => return (providers, None),
+        Ok(providers) => {
+            let problem = keys.unreadable.map(|kind| {
+                format!("The list of held API keys could not be read: {kind}.{HELD_UNTIL}")
+            });
+            return (providers, problem);
+        }
         Err(error) => error,
     };
-    let mut problem = error.message;
-    if let Some(cause) = error.diagnostic {
-        problem += &format!(" {cause}.");
-    }
-    problem +=
-        " The saved OpenAI, Anthropic and Qwen Image keys are held until they are entered again.";
-    if let Err(error) = keys.hold_all() {
+    let mut problem = with_cause(&error);
+    problem += " Bottie started with the built-in settings.";
+    problem += HELD_UNTIL;
+    problem += &match keys.hold_all() {
         // shortcut: this hold ends with the app if the settings are saved in the meantime. Storing it again with each
-        // settings save would close that, if it is ever seen.
-        problem += &format!(" The hold could not be stored: {}.", error.kind());
-    }
+        // settings save would close that, if it is ever seen. The damaged file stays, so that without a save the next
+        // start holds the keys again.
+        Err(error) => format!(" The hold could not be stored: {}.", error.kind()),
+        Ok(()) => match fs::rename(path, path.with_extension("json.unusable")) {
+            Ok(()) => " The old settings file was kept as providers.json.unusable.".into(),
+            Err(error) => format!(
+                " The old settings file could not be kept: {}.",
+                error.kind()
+            ),
+        },
+    };
     let built_in = ProviderSet {
         omlx: OmlxProvider::new().expect("the built-in oMLX configuration must be valid"),
         ollama: OllamaProvider::new().expect("the built-in Ollama configuration must be valid"),

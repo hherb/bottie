@@ -264,7 +264,7 @@ pub fn load_provider_settings(path: &Path) -> Result<ProviderSettings, ProviderE
             // The text of a JSON error can quote the file, and this reaches the exported diagnostics.
             let place = format!("line {} column {}", error.line(), error.column());
             ProviderError::internal(
-                "Local provider settings are malformed; defaults will be used.",
+                "Local provider settings are malformed.",
                 Some(format!("{:?} error at {place}", error.classify())),
             )
         })?
