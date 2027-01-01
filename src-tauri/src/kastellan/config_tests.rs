@@ -1,5 +1,7 @@
 //! Kastellan settings validation and persistence tests.
 
+use std::path::PathBuf;
+
 use super::*;
 
 fn temporary_config_path() -> PathBuf {

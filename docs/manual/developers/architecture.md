@@ -42,7 +42,8 @@ The commands themselves live in feature modules:
 
 `startup_tasks.rs` holds what `run()` spawns at launch: on a normal start, the automatic-backup staging sweep and daily
 rotation (`schedule_automatic_backup`); when the store needs recovery, the recovery diagnostics
-(`record_recovery_startup`) instead.
+(`record_recovery_startup`) instead. When `providers.json` or the list of held API keys cannot be used, it also records
+why (`record_unusable_settings`).
 
 On the frontend, `src/routes/+layout.ts` disables SSR. `+page.svelte` constructs `PageState`, installs appearance and
 development-preview helpers in `onMount`, calls `initialize`, and disposes lifecycle resources on teardown. Until the

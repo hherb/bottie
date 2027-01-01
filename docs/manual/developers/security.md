@@ -53,6 +53,14 @@ A saved API key belongs to the endpoint it was entered for, although the vault d
 save that changes an endpoint removes its key first (`credential_endpoints.rs`, `update_connection` in `localmail/`).
 Give a new service with an editable endpoint and a saved key the same treatment.
 
+When `providers.json` cannot be used at the start, the endpoints are lost and Bottie runs with the built-in ones. So
+the OpenAI, Anthropic and Qwen Image keys are held (`held_keys.rs`): reading one fails until the user enters it again
+or removes it. The held ids are kept in `held-api-keys.json`, so the hold survives a restart, and the unusable file is
+kept as `providers.json.unusable`. Read keys through `AppState.credentials` only. Add a new service whose endpoint is in
+`providers.json` to `ENDPOINT_PROVIDERS` and to the list in `save_settings_without_stale_keys`. Every change of the
+provider settings holds the `SettingsFile` lock while it reads, writes and publishes them, and `atomic_file.rs` replaces
+the file in one step.
+
 Kastellan requests (`src-tauri/src/kastellan/`) spawn `kastellan-cli` locally or through `ssh`. User text never reaches a
 shell: it is one argv element locally and stdin remotely, behind a fixed remote command line. Hosts that `ssh` could read
 as options are refused, and `ssh` runs in batch mode so Bottie never prompts for or holds ssh credentials. See

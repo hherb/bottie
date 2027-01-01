@@ -59,6 +59,8 @@ pub(crate) struct ProviderCredentialStatus {
     pub(crate) unlocked: bool,
     /// Whether this platform requires biometric authentication for a locked credential.
     pub(crate) biometric_protected: bool,
+    /// Whether the key is not used until it is entered again, because its endpoint was lost.
+    pub(crate) held: bool,
 }
 
 /// Successful result of testing one draft provider endpoint.
@@ -203,6 +205,7 @@ mod tests {
             configured: true,
             unlocked: false,
             biometric_protected: true,
+            held: false,
         };
 
         assert_eq!(
@@ -211,7 +214,8 @@ mod tests {
                 "providerId": "openai",
                 "configured": true,
                 "unlocked": false,
-                "biometricProtected": true
+                "biometricProtected": true,
+                "held": false
             })
         );
     }

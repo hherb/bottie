@@ -7,7 +7,7 @@ use tauri::State;
 use crate::{
     AppState,
     command_types::{WebSearchConnectionDraft, WebSearchConnectionTest},
-    credentials::draft_or_saved_credential,
+    credentials::{CredentialStore, draft_or_saved_credential},
     diagnostics::record_diagnostic,
     inference::ProviderError,
     web_search::{

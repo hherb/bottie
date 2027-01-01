@@ -1,5 +1,5 @@
-//! Tasks `run()` spawns at launch: the automatic-backup staging sweep and rotation on a normal start, or the recovery
-//! diagnostics when the store needs recovery.
+//! Tasks `run()` spawns at launch: the automatic-backup staging sweep and rotation on a normal start, the recovery
+//! diagnostics when the store needs recovery, and the diagnostic for a settings file that cannot be used.
 
 use crate::{
     diagnostics::{Diagnostics, record_diagnostic},
@@ -108,5 +108,19 @@ pub(crate) fn record_recovery_startup(
             )
             .await;
         }
+    });
+}
+
+/// Spawns a task that records which settings file could not be used at the start, and why.
+pub(crate) fn record_unusable_settings(detail: String, diagnostics: Diagnostics) {
+    tauri::async_runtime::spawn(async move {
+        record_diagnostic(
+            &diagnostics,
+            "error",
+            "Settings file could not be used",
+            None,
+            Some(&detail),
+        )
+        .await;
     });
 }

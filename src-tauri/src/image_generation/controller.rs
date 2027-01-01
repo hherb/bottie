@@ -17,6 +17,7 @@ pub(crate) use retry::retry_image_generation;
 
 use crate::{
     AppState,
+    credentials::CredentialStore,
     diagnostics::{record_diagnostic, sanitized},
     inference::ProviderError,
     storage::{

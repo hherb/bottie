@@ -197,7 +197,12 @@
               stores configured keys in the operating-system credential vault.
               A saved key belongs to the server it was entered for: if you
               save a different endpoint for that service, Bottie removes the
-              key and you enter the one for the new server.
+              key and you enter the one for the new server. If the settings
+              file is damaged, Bottie no longer knows the servers. It then
+              starts with the standard ones and does not use the OpenAI,
+              Anthropic and Qwen Image keys until you check each endpoint in
+              Settings and enter its key again. The damaged file is kept as
+              <code>providers.json.unusable</code> in the same folder.
             </p>
           </div>
         </section>

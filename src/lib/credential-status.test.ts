@@ -21,7 +21,7 @@ describe("endpointChanged", () => {
 });
 
 describe("credentialStatusText", () => {
-  const configured = { configured: true, unlocked: true, biometricProtected: true };
+  const configured = { configured: true, unlocked: true, biometricProtected: true, held: false };
   const idle = { credential: configured, draft: "", remove: false, endpointChanged: false };
 
   it("warns that a changed endpoint loses the saved key (#348)", () => {
@@ -32,10 +32,24 @@ describe("credentialStatusText", () => {
 
   it("does not warn when there is no key to lose or the user already decided", () => {
     const changed = { ...idle, endpointChanged: true };
-    const none = { configured: false, unlocked: false, biometricProtected: true };
+    const none = { configured: false, unlocked: false, biometricProtected: true, held: false };
     expect(credentialStatusText({ ...changed, credential: none })).toBe("No credential configured.");
     expect(credentialStatusText({ ...changed, draft: "new-key" })).toContain("Replacement key");
     expect(credentialStatusText({ ...changed, remove: true })).toBe("Credential will be removed when saved.");
+  });
+
+  it("says that a held key must be entered again (#358)", () => {
+    const held = { ...idle, credential: { ...configured, held: true } };
+    expect(credentialStatusText(held)).toBe(
+      "Not used: a settings file was damaged, so the server this key is for is unknown. Check the endpoint and enter the key again.",
+    );
+    // Nobody knows that the key is for the previous endpoint, which is the built-in one here.
+    const moved = credentialStatusText({ ...held, endpointChanged: true });
+    expect(moved).toContain("server this key is for is unknown");
+    expect(moved).toContain("will be removed when saved");
+    // The endpoint matters most while the key is typed.
+    expect(credentialStatusText({ ...held, draft: "new-key" })).toContain("Check the endpoint");
+    expect(credentialStatusText({ ...held, remove: true })).toBe("Credential will be removed when saved.");
   });
 
   it("describes a saved key by how it is protected", () => {

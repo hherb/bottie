@@ -233,6 +233,14 @@ pub(crate) async fn export_diagnostics(
     write_diagnostics_export(selected_path, export)
 }
 
+/// Joins what an error tells the user and its cause, which only Recent diagnostics shows.
+pub(crate) fn with_cause(error: &ProviderError) -> String {
+    match &error.diagnostic {
+        Some(cause) => format!("{} {cause}.", error.message),
+        None => error.message.clone(),
+    }
+}
+
 /// Redacts diagnostic detail attached to a normalized provider error.
 pub(crate) fn sanitized(mut error: ProviderError) -> ProviderError {
     error.diagnostic = error.diagnostic.as_deref().map(redact_diagnostic);

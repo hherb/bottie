@@ -1,6 +1,7 @@
 #![deny(missing_docs)]
 //! Native application commands and lifecycle for Bottie's Tauri desktop shell.
 
+mod atomic_file;
 mod attachment_garbage_collector;
 mod attachment_preview_protocol;
 mod attachment_processor;
@@ -19,6 +20,7 @@ mod generation_tool_audit;
 mod generation_tools;
 mod generation_usage;
 mod generation_web_tools;
+mod held_keys;
 mod image_generation;
 mod inference;
 mod kastellan;
@@ -128,17 +130,17 @@ use audio_commands::{
     stop_microphone_capture, stop_speech,
 };
 use command_types::AppInfo;
+use credential_endpoints::SettingsFile;
 use credential_session::schedule_session_unlock;
-use credentials::{CredentialStore, SystemCredentialStore};
+use credentials::SystemCredentialStore;
 use diagnostics::{DiagnosticEntry, Diagnostics, export_diagnostics};
 use generation::start_chat;
+use held_keys::{HeldKeyStore, providers_at_start};
 use image_generation::{
     ImageGenerationRuns, LocalImageGenerator, cancel_image_generation, retry_image_generation,
     start_image_editing, start_image_generation,
 };
-use inference::{
-    OllamaProvider, OmlxProvider, ProviderError, ProviderSettings, load_provider_settings,
-};
+use inference::ProviderError;
 use kastellan::{
     correct_kastellan_task,
     settings::{get_kastellan_settings, test_kastellan_connection, update_kastellan_settings},
@@ -167,7 +169,7 @@ use python_runtime::{PythonRuntimeState, initialize_python_runtime};
 use run_cancellation::{ActiveRuns, cancel_chat};
 use semantic_indexer::SemanticIndexer;
 use speech::SpeechController;
-use startup_tasks::{record_recovery_startup, schedule_automatic_backup};
+use startup_tasks::{record_recovery_startup, record_unusable_settings, schedule_automatic_backup};
 use storage::ConversationStore;
 use storage_commands::{
     add_conversation_attachments, append_conversation_message, backup_conversation_store,
@@ -189,7 +191,7 @@ use web_search_commands::test_web_search_connection;
 
 struct AppState {
     providers: tauri::async_runtime::RwLock<ProviderSet>,
-    settings_path: PathBuf,
+    settings_file: SettingsFile,
     local_audio_preferences: Mutex<LocalAudioPreferenceStore>,
     localmail_config_path: PathBuf,
     microphone: MicrophoneController,
@@ -202,7 +204,8 @@ struct AppState {
     image_runs: ImageGenerationRuns,
     voice_interaction: tauri::async_runtime::Mutex<()>,
     diagnostics: Diagnostics,
-    credentials: Arc<dyn CredentialStore>,
+    /// Typed, so that the vault cannot take its place and give out a held key.
+    credentials: Arc<HeldKeyStore>,
     conversations: ConversationStore,
     attachment_processing: AttachmentProcessor,
     semantic_indexing: SemanticIndexer,
@@ -313,24 +316,23 @@ pub fn run() {
                 attachment_processing.wake();
                 semantic_indexing.wake();
             }
-            let settings = load_provider_settings(&settings_path).unwrap_or_default();
             let local_audio_preferences =
                 LocalAudioPreferenceStore::load(local_audio_preferences_path);
             let remembered_microphone = local_audio_preferences.microphone_input_id();
             let remembered_voice = local_audio_preferences.speech_voice_id();
-            let providers = ProviderSet::from_settings(&settings).unwrap_or_else(|_| ProviderSet {
-                omlx: OmlxProvider::new().expect("the built-in oMLX configuration must be valid"),
-                ollama: OllamaProvider::new()
-                    .expect("the built-in Ollama configuration must be valid"),
-                settings: ProviderSettings::default(),
-            });
             let voice_speech = Arc::new(VoiceSpeech::new());
             let voice_conversation = Arc::new(VoiceConversation::new(voice_speech.clone()));
-            let credentials = Arc::new(SystemCredentialStore::default());
-            schedule_session_unlock(credentials.clone(), diagnostics.clone());
+            let vault = Arc::new(SystemCredentialStore::default());
+            schedule_session_unlock(vault.clone(), diagnostics.clone());
+            let held_keys_path = app.path().app_config_dir()?.join("held-api-keys.json");
+            let credentials = Arc::new(HeldKeyStore::open(vault, held_keys_path));
+            let (providers, settings_problem) = providers_at_start(&settings_path, &credentials);
+            if let Some(detail) = settings_problem {
+                record_unusable_settings(detail, diagnostics.clone());
+            }
             app.manage(AppState {
                 providers: tauri::async_runtime::RwLock::new(providers),
-                settings_path,
+                settings_file: SettingsFile::new(settings_path),
                 local_audio_preferences: Mutex::new(local_audio_preferences),
                 localmail_config_path,
                 microphone: MicrophoneController::new(

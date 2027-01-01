@@ -8,6 +8,7 @@ use super::{
 };
 use crate::{
     AppState,
+    credentials::CredentialStore,
     image_generation::{
         DASHSCOPE_QWEN_IMAGE_MODEL_ID, DashScopeQwenImageProvider, GeneratedImageDownloader,
         ImageEditingRequest, ImageGenerationRequest, QWEN_IMAGE_PROVIDER_ID,
