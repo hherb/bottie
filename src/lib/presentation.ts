@@ -74,11 +74,13 @@ export type MessageAttachment = {
   attachment: Attachment;
 };
 
-/** Native application identity displayed in the sidebar. */
+/** Native application identity displayed in the sidebar, and what the native start found. */
 export type RuntimeInfo = {
   name: string;
   version: string;
   storage: string;
+  /** Whether the settings were lost with an unusable file; the first-run screen says so. */
+  settingsReset: boolean;
 };
 
 /** Provider connection state displayed throughout the shell. */

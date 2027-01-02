@@ -10,6 +10,8 @@
     isLocalRoute: boolean;
     canComplete: boolean;
     isSaving: boolean;
+    /** The user's settings were lost with a file that could not be used (#367). */
+    settingsReset?: boolean;
     error: string;
     onopensettings: () => void;
     oncomplete: () => void;
@@ -22,6 +24,7 @@
     isLocalRoute,
     canComplete,
     isSaving,
+    settingsReset = false,
     error,
     onopensettings,
     oncomplete,
@@ -81,6 +84,19 @@
     <p class="first-run-intro">
       Bottie keeps storage and tools behind its native boundary. Confirm where a prompt will travel before continuing.
     </p>
+
+    {#if settingsReset}
+      <div class="first-run-offline first-run-reset" role="alert">
+        <Icon name="shield" size={17} />
+        <span
+          ><strong>Your settings were reset</strong><small
+            >The settings file could not be used, so Bottie started with the built-in settings. Web restrictions,
+            generation limits, tool choices and provider addresses are back to their defaults. Check them in Settings
+            before you finish. The old file, if it could be kept, is providers.json.unusable in the settings folder.</small
+          ></span
+        >
+      </div>
+    {/if}
 
     {#if providerName && modelName}
       <div class:cloud={!isLocalRoute} class="first-run-route">

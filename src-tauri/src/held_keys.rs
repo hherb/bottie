@@ -1,8 +1,8 @@
-//! Holds back saved API keys whose endpoint was lost with a damaged settings file (#358).
+//! Holds back saved API keys whose endpoint was lost with a damaged (#358) or missing (#365) settings file.
 //!
-//! The vault does not record which endpoint a key is for; only the settings file does. When that file cannot be used,
-//! Bottie starts with the default endpoints, and the key of a gateway would go to them. So these keys are held: nothing
-//! can read one until the user enters it again or removes it.
+//! The vault does not record which endpoint a key is for; only the settings file does. Without a usable one, Bottie
+//! starts with the default endpoints, and the key of a gateway would go to them. So these keys are held: nothing can
+//! read one until the user enters it again or removes it.
 
 use std::{
     collections::BTreeSet,
@@ -118,7 +118,8 @@ impl CredentialStore for HeldKeyStore {
     fn get(&self, provider_id: &str) -> Result<Option<String>, ProviderError> {
         if self.held(provider_id) && self.vault.configured(provider_id)? {
             return Err(ProviderError::invalid_request(concat!(
-                "A settings file was damaged, so Bottie does not know which server the saved API key is for. ",
+                "The settings file was damaged or missing, so Bottie does not know which server the saved API key ",
+                "is for. ",
                 "Check the endpoint in Settings. Enter the key again there.",
             )));
         }
@@ -144,23 +145,45 @@ const HELD_UNTIL: &str = concat!(
     "removed.",
 );
 
-/// Builds the providers the app starts with.
+/// What the app starts with, and what the user should be told about it.
+pub(crate) struct StartSettings {
+    pub(crate) providers: ProviderSet,
+    /// Says for Recent diagnostics which file could not be used and why.
+    pub(crate) problem: Option<String>,
+    /// The settings were lost with an unusable file, and the user has not finished the setup since (#367).
+    pub(crate) reset: bool,
+}
+
+/// Loads the providers the app starts with.
 ///
 /// When the settings file cannot be used, these are the built-in ones, the keys are held, and the old file is kept
-/// under another name, because the next save would replace it. A file that does not exist is an ordinary first start.
-/// The second value says for Recent diagnostics which file could not be used and why.
-pub(crate) fn providers_at_start(
-    path: &Path,
-    keys: &HeldKeyStore,
-) -> (ProviderSet, Option<String>) {
+/// under another name, because the next save would replace it. A missing file is an ordinary first start, but the keys
+/// are held all the same: that asks nothing of the vault here, and without a saved key a hold has no effect.
+pub(crate) fn providers_at_start(path: &Path, keys: &HeldKeyStore) -> StartSettings {
+    let missing = fs::metadata(path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
+    let unusable = path.with_extension("json.unusable");
     let error = match load_provider_settings(path)
         .and_then(|settings| ProviderSet::from_settings(&settings))
     {
         Ok(providers) => {
-            let problem = keys.unreadable.map(|kind| {
+            let mut problem = keys.unreadable.map(|kind| {
                 format!("The list of held API keys could not be read: {kind}.{HELD_UNTIL}")
             });
-            return (providers, problem);
+            if missing && let Err(error) = keys.hold_all() {
+                // A list that cannot be read holds the keys at each start, so its cause is the one to tell.
+                problem.get_or_insert_with(|| {
+                    format!(
+                        "There is no settings file.{HELD_UNTIL} The hold could not be stored: {}.",
+                        error.kind()
+                    )
+                });
+            }
+            let reset = !providers.settings.setup_completed && unusable.exists();
+            return StartSettings {
+                providers,
+                problem,
+                reset,
+            };
         }
         Err(error) => error,
     };
@@ -172,7 +195,7 @@ pub(crate) fn providers_at_start(
         // settings save would close that, if it is ever seen. The damaged file stays, so that without a save the next
         // start holds the keys again.
         Err(error) => format!(" The hold could not be stored: {}.", error.kind()),
-        Ok(()) => match fs::rename(path, path.with_extension("json.unusable")) {
+        Ok(()) => match fs::rename(path, unusable) {
             Ok(()) => " The old settings file was kept as providers.json.unusable.".into(),
             Err(error) => format!(
                 " The old settings file could not be kept: {}.",
@@ -185,7 +208,11 @@ pub(crate) fn providers_at_start(
         ollama: OllamaProvider::new().expect("the built-in Ollama configuration must be valid"),
         settings: ProviderSettings::default(),
     };
-    (built_in, Some(problem))
+    StartSettings {
+        providers: built_in,
+        problem: Some(problem),
+        reset: true,
+    }
 }
 
 #[cfg(test)]

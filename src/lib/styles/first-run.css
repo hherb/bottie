@@ -105,6 +105,12 @@
   color: var(--amber);
   background: rgba(233, 169, 104, 0.05);
 }
+.first-run-offline svg {
+  flex-shrink: 0;
+}
+.first-run-reset {
+  margin-bottom: 12px;
+}
 .first-run-disclosures {
   display: grid;
   gap: 8px;

@@ -45,7 +45,7 @@ export function credentialStatusText({ credential, draft, remove, endpointChange
     const next = endpointChanged
       ? "It will be removed when saved. Enter the key for the new endpoint."
       : "Check the endpoint and enter the key again.";
-    return `Not used: a settings file was damaged, so the server this key is for is unknown. ${next}`;
+    return `Not used: the settings file was damaged or missing, so the server this key is for is unknown. ${next}`;
   }
   if (endpointChanged) {
     return "The saved key is for the previous endpoint and will be removed when saved. Enter a key for the new one.";

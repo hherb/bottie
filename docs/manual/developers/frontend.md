@@ -93,8 +93,9 @@ every helper. Cover rejection, retry, cancellation, stale results, missing capab
 limits.
 
 `PageState` wiring is tested by feature: `page-state-runs.test.ts` (chat/image runs, Stop, cancel failures),
-`page-state-voice.test.ts` (hands-free turns, with shared statuses in `page-state-voice.fixtures.ts`), and
-`page-state-kastellan.test.ts`. Polling and timers use Vitest fake timers rather than real waits.
+`page-state-failures.test.ts` (the reason of a failed reply), `page-state-voice.test.ts` (hands-free turns, with shared
+statuses in `page-state-voice.fixtures.ts`), and `page-state-kastellan.test.ts`. Polling and timers use Vitest fake
+timers rather than real waits.
 
 ```sh
 npx vitest run src/lib/Composer.test.ts

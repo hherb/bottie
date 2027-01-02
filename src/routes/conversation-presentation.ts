@@ -41,3 +41,16 @@ export function storedMessageToPresentation(message: StoredMessage): Message {
     })),
   };
 }
+
+/**
+ * Keeps why a reply failed when the history reload replaces the `live` reply (#361).
+ *
+ * The store has only an error code for a failed run, and no reply at all for one that was refused before it began. The
+ * reason is not stored, because a provider's message may quote the request or a key; the next reload drops it.
+ */
+export function keepFailureReason(reloaded: Message[], live: Message | undefined): Message[] {
+  if (!live?.error) return reloaded;
+  const stored = reloaded.at(-1);
+  if (stored?.role !== "assistant") return [...reloaded, live];
+  return stored.error ? [...reloaded.slice(0, -1), { ...stored, content: live.content }] : reloaded;
+}

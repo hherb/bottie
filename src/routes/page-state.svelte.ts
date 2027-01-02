@@ -15,6 +15,7 @@ import { getProviderSettings, type ReasoningEffort, type Usage } from "#lib/infe
 import { isKastellanPrompt } from "#lib/kastellan.ts";
 import { INITIAL_MESSAGES, nextMessageId, type Message, type RuntimeInfo } from "#lib/presentation.ts";
 import type { ConversationSearchResult, ProviderRunContext } from "#lib/storage.ts";
+import { keepFailureReason } from "./conversation-presentation";
 import { ConversationState } from "./conversation-state.svelte";
 import { AttachmentState } from "./attachment-state.svelte";
 import { RecoveryState } from "./recovery-state.svelte";
@@ -64,7 +65,7 @@ export class PageState {
   showContext = $state(true);
   showSidebar = $state(false);
   showSettings = $state(false);
-  runtime = $state<RuntimeInfo>({ name: "bottie", version: "preview", storage: "local" });
+  runtime = $state<RuntimeInfo>({ name: "bottie", version: "preview", storage: "local", settingsReset: false });
   currentUsage = $state<Usage | null>(null);
   reasoningEffort = $state<ReasoningEffort>("off");
   microphoneTranscriptDraftFeedback = $state("");
@@ -328,8 +329,9 @@ export class PageState {
   async finalizeNativeGeneration(run: number): Promise<void> {
     this.run.markFinalizing(run);
     this.isPersistingMessage = true;
+    const live = this.messages.find((message) => message.id === this.run.activeAssistantId);
     const messages = await this.history.refreshAfterGeneration();
-    if (messages) this.messages = messages;
+    if (messages) this.messages = keepFailureReason(messages, live);
     this.isPersistingMessage = false;
     this.run.finish(run);
   }

@@ -6,12 +6,13 @@ use serde_json::Value;
 
 use super::{
     AnthropicAssistantBlock, AnthropicToolCall, AnthropicToolRound, ContentDelta, DecodedEvent,
-    StartBlock,
+    StartBlock, is_output_limit,
 };
 use crate::inference::{
     ProviderError, Usage,
     limits::{
-        MAX_STREAMED_ARGUMENT_BYTES, MAX_STREAMED_TOOL_CALLS, ensure_round_text_within_limit,
+        MAX_STREAMED_ARGUMENT_BYTES, MAX_STREAMED_TOOL_CALLS, cut_tool_call,
+        ensure_round_text_within_limit,
     },
 };
 
@@ -30,6 +31,8 @@ pub(in crate::inference::anthropic) struct AnthropicResponseAccumulator {
     usage: Usage,
     saw_usage: bool,
     stop_reason: Option<String>,
+    /// The arguments of a call ended inside their JSON. The stop reason comes later and says whether the limit cut them.
+    incomplete_call: bool,
     completed: bool,
     /// Text, thinking, signature, and redacted-thinking bytes streamed so far across every
     /// block in this round.
@@ -89,6 +92,12 @@ impl AnthropicResponseAccumulator {
     pub(in crate::inference::anthropic) fn finish(
         self,
     ) -> Result<AnthropicToolRound, ProviderError> {
+        if self.tool_call_count() > 0 && self.stop_reason.as_deref().is_some_and(is_output_limit) {
+            return Err(cut_tool_call());
+        }
+        if self.incomplete_call {
+            return Err(malformed_tool_call("tool arguments were not complete JSON"));
+        }
         if !self.completed || !self.active.is_empty() {
             return Err(malformed_tool_call(
                 "stream ended with incomplete content blocks",
@@ -286,14 +295,14 @@ impl AnthropicResponseAccumulator {
             } => {
                 let input = if input_json.is_empty() {
                     initial_input
-                } else {
-                    let input: Value = serde_json::from_str(&input_json).map_err(|_| {
-                        malformed_tool_call("tool arguments were not complete JSON")
-                    })?;
+                } else if let Ok(input) = serde_json::from_str::<Value>(&input_json) {
                     if !input.is_object() {
                         return Err(malformed_tool_call("tool arguments were not a JSON object"));
                     }
                     input
+                } else {
+                    self.incomplete_call = true;
+                    Value::Null
                 };
                 AnthropicAssistantBlock::ToolUse {
                     id: call_id,

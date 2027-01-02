@@ -258,6 +258,7 @@ fn process_stream_event(
         sink.text_delta(event.text_delta)?;
     }
     calls.extend(event.tool_call_deltas)?;
+    calls.output_limit_reached |= event.output_limit_reached;
     // A round with a tool call goes on, so its reply does not end here.
     if event.output_limit_reached && calls.is_empty() {
         sink.output_limit_reached()?;

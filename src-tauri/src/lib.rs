@@ -192,6 +192,7 @@ use web_search_commands::test_web_search_connection;
 struct AppState {
     providers: tauri::async_runtime::RwLock<ProviderSet>,
     settings_file: SettingsFile,
+    settings_reset: bool,
     local_audio_preferences: Mutex<LocalAudioPreferenceStore>,
     localmail_config_path: PathBuf,
     microphone: MicrophoneController,
@@ -216,12 +217,13 @@ struct AppState {
 }
 
 #[tauri::command]
-/// Returns static identity information for the running native application.
-fn app_info() -> AppInfo {
+/// Returns the identity of the running native application, and whether its settings were lost.
+fn app_info(state: State<'_, AppState>) -> AppInfo {
     AppInfo {
         name: "bottie",
         version: env!("CARGO_PKG_VERSION"),
         storage: "local",
+        settings_reset: state.settings_reset,
     }
 }
 
@@ -326,13 +328,14 @@ pub fn run() {
             schedule_session_unlock(vault.clone(), diagnostics.clone());
             let held_keys_path = app.path().app_config_dir()?.join("held-api-keys.json");
             let credentials = Arc::new(HeldKeyStore::open(vault, held_keys_path));
-            let (providers, settings_problem) = providers_at_start(&settings_path, &credentials);
-            if let Some(detail) = settings_problem {
+            let start = providers_at_start(&settings_path, &credentials);
+            if let Some(detail) = start.problem {
                 record_unusable_settings(detail, diagnostics.clone());
             }
             app.manage(AppState {
-                providers: tauri::async_runtime::RwLock::new(providers),
+                providers: tauri::async_runtime::RwLock::new(start.providers),
                 settings_file: SettingsFile::new(settings_path),
+                settings_reset: start.reset,
                 local_audio_preferences: Mutex::new(local_audio_preferences),
                 localmail_config_path,
                 microphone: MicrophoneController::new(

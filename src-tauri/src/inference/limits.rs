@@ -96,6 +96,14 @@ pub(crate) fn ensure_round_text_within_limit(total_bytes: usize) -> Result<(), P
     Ok(())
 }
 
+/// Fails a reply whose tool call was cut at the output limit (#362). Not retryable: the same request ends there again.
+pub(crate) fn cut_tool_call() -> ProviderError {
+    ProviderError::invalid_request(concat!(
+        "The reply reached the output limit in the middle of a tool call. ",
+        "Raise the limit under Generation limits in Settings, or start a shorter conversation.",
+    ))
+}
+
 /// Rejects a decoder buffer that grew past [`MAX_STREAM_FRAME_BYTES`] without a frame boundary.
 pub(crate) fn ensure_frame_within_limit(buffered_bytes: usize) -> Result<(), ProviderError> {
     if buffered_bytes > MAX_STREAM_FRAME_BYTES {

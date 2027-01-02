@@ -41,7 +41,7 @@ describe("credentialStatusText", () => {
   it("says that a held key must be entered again (#358)", () => {
     const held = { ...idle, credential: { ...configured, held: true } };
     expect(credentialStatusText(held)).toBe(
-      "Not used: a settings file was damaged, so the server this key is for is unknown. Check the endpoint and enter the key again.",
+      "Not used: the settings file was damaged or missing, so the server this key is for is unknown. Check the endpoint and enter the key again.",
     );
     // Nobody knows that the key is for the previous endpoint, which is the built-in one here.
     const moved = credentialStatusText({ ...held, endpointChanged: true });

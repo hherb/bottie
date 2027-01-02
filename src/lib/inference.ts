@@ -122,7 +122,7 @@ export type ProviderCredentialStatus = {
   configured: boolean;
   unlocked: boolean;
   biometricProtected: boolean;
-  /** Whether the key is not used until it is entered again, because a settings file was damaged. */
+  /** Whether the key is not used until it is entered again, because its endpoint was lost. */
   held: boolean;
 };
 

@@ -6,7 +6,10 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::super::super::{
-    limits::{MAX_STREAMED_ARGUMENT_BYTES, MAX_STREAMED_TOOL_CALLS, truncate_provider_message},
+    limits::{
+        MAX_STREAMED_ARGUMENT_BYTES, MAX_STREAMED_TOOL_CALLS, cut_tool_call,
+        truncate_provider_message,
+    },
     types::{ProviderError, Usage},
 };
 use super::{
@@ -163,6 +166,8 @@ fn stream_error(error: &Value) -> ProviderError {
 /// Incrementally reconstructs streamed Chat Completions function-call fragments by index.
 pub(crate) struct OpenAiToolCallAccumulator {
     calls: BTreeMap<usize, PartialOpenAiToolCall>,
+    /// The response was cut at the output-token limit, perhaps inside a call.
+    pub(crate) output_limit_reached: bool,
 }
 
 #[derive(Default)]
@@ -216,8 +221,10 @@ impl OpenAiToolCallAccumulator {
     }
 
     /// Finalizes ordered calls only when identity, name, and object JSON are valid, and the
-    /// kind is `function` or missing. Empty arguments are an empty object.
+    /// kind is `function` or missing. Empty arguments are an empty object, except after a cut:
+    /// then they may be missing. A call that is not whole after a cut fails with the limit as the cause.
     pub(crate) fn finish(self) -> Result<Vec<OpenAiToolCall>, ProviderError> {
+        let cut = self.output_limit_reached;
         self.calls
             .into_values()
             .map(|call| {
@@ -237,7 +244,7 @@ impl OpenAiToolCallAccumulator {
                     "missing or overlong tool name",
                 )?;
                 // Some servers send "" for a tool that takes no arguments.
-                let arguments: Value = if call.arguments.trim().is_empty() {
+                let arguments: Value = if !cut && call.arguments.trim().is_empty() {
                     Value::Object(Default::default())
                 } else {
                     serde_json::from_str(&call.arguments)
@@ -252,7 +259,8 @@ impl OpenAiToolCallAccumulator {
                     arguments,
                 })
             })
-            .collect()
+            .collect::<Result<_, _>>()
+            .map_err(|error| if cut { cut_tool_call() } else { error })
     }
 }
 
