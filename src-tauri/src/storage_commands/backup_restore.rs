@@ -256,7 +256,7 @@ pub(crate) async fn restore_latest_automatic_backup(
     ))
 }
 
-/// Refuses a store replacement while any chat or image run could still write to the live store.
+/// Refuses a store replacement while any chat, Kastellan or image run could still write to the live store.
 ///
 /// Hold the returned guard across the swap: new runs wait for it to drop, so none starts against the old store.
 async fn ensure_no_active_generation(state: &AppState) -> Result<IdleGeneration<'_>, StorageError> {

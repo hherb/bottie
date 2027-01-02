@@ -30,6 +30,7 @@ use crate::{
     AppState,
     diagnostics::record_diagnostic,
     inference::ProviderError,
+    run_cancellation::{ActiveRunRegistration, ActiveRuns, reserve_then_write},
     storage::{
         ConversationStore, NewProviderRun, ProviderRunContext, ProviderRunState, RunBlockKind,
         StorageError, StoredReasoningEffort,
@@ -200,6 +201,35 @@ impl RunStore for ConversationStore {
     }
 }
 
+/// Registers the request like a chat run and then writes its durable row, so that no restore replaces the store
+/// while the task runs (#353). The guard unregisters the run when dropped.
+///
+/// The cancel handles of the registration are dropped on purpose: starting a voice capture cancels every registered
+/// chat run, but a Kastellan task goes on until [`stop_kastellan_task`] stops it.
+async fn reserve_kastellan_run(
+    runs: &ActiveRuns,
+    store: &ConversationStore,
+    run_id: &str,
+    context: &ProviderRunContext,
+    host: &str,
+) -> Result<ActiveRunRegistration, ProviderError> {
+    let (registration, _, _, ()) = reserve_then_write(runs, run_id.into(), || {
+        store.start_provider_run(NewProviderRun {
+            id: run_id.into(),
+            conversation_id: context.conversation_id.clone(),
+            request_message_id: context.request_message_id.clone(),
+            provider_id: KASTELLAN_PROVIDER_ID.into(),
+            model_id: host.into(),
+            reasoning_effort: StoredReasoningEffort::Off,
+            temperature: None,
+            max_output_tokens: None,
+        })
+    })
+    .await
+    .map_err(|error| ProviderError::invalid_request(error.message))?;
+    Ok(registration)
+}
+
 #[tauri::command]
 /// Accepts one `@kastellan:` request as a provider run and completes it in the background.
 pub(crate) async fn start_kastellan_task(
@@ -214,19 +244,9 @@ pub(crate) async fn start_kastellan_task(
         |config| config.host().to_owned(),
     );
     let run_id = uuid::Uuid::new_v4().to_string();
-    state
-        .conversations
-        .start_provider_run(NewProviderRun {
-            id: run_id.clone(),
-            conversation_id: context.conversation_id.clone(),
-            request_message_id: context.request_message_id.clone(),
-            provider_id: KASTELLAN_PROVIDER_ID.into(),
-            model_id: host.clone(),
-            reasoning_effort: StoredReasoningEffort::Off,
-            temperature: None,
-            max_output_tokens: None,
-        })
-        .map_err(|error| ProviderError::invalid_request(error.message))?;
+    // Held by the task until the reply is saved.
+    let registration =
+        reserve_kastellan_run(&state.runs, &state.conversations, &run_id, &context, &host).await?;
     // From here on every failure is saved as the response, so a request never loses its answer.
     let prepared = config.and_then(|config| prepare(&config, &prompt, home_directory().as_deref()));
 
@@ -240,6 +260,7 @@ pub(crate) async fn start_kastellan_task(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .insert(run_id.clone(), controls);
     tauri::async_runtime::spawn(async move {
+        let _registration = registration;
         let started = Instant::now();
         let (outcome, task_id) = match prepared {
             Ok((invocation, instruction)) => {

@@ -299,3 +299,75 @@ fn a_failed_save_still_closes_the_run_so_the_conversation_is_not_held() {
         ]
     );
 }
+
+#[test]
+fn a_running_task_blocks_restore_and_outlives_a_voice_capture() {
+    use crate::{
+        image_generation::ImageGenerationRuns,
+        run_cancellation::{cancel_all_chats, lock_idle_generation},
+    };
+    use futures_util::FutureExt;
+
+    let (store, conversation_id, request_message_id) = store_with_request();
+    let context = ProviderRunContext {
+        conversation_id,
+        request_message_id,
+    };
+    tauri::async_runtime::block_on(async {
+        let runs = ActiveRuns::default();
+        let image_runs = ImageGenerationRuns::default();
+        // A restore past its last check holds the run registry until its store swap is done.
+        let restore = lock_idle_generation(&runs, &image_runs).await.unwrap();
+        let mut start = Box::pin(reserve_kastellan_run(
+            &runs,
+            &store,
+            "run-one",
+            &context,
+            "localhost",
+        ));
+        assert!(
+            (&mut start).now_or_never().is_none(),
+            "the request must wait for the restore"
+        );
+        drop(restore);
+        let registration = start.await.expect("the request should start");
+
+        // Starting a voice capture stops chat runs only, so the task keeps its place.
+        cancel_all_chats(&runs).await;
+        assert!(lock_idle_generation(&runs, &image_runs).await.is_none());
+
+        persist_outcome(
+            &store,
+            "run-one",
+            &TaskOutcome::Reply("done".into()),
+            "line",
+        )
+        .unwrap();
+        drop(registration);
+        assert!(lock_idle_generation(&runs, &image_runs).await.is_some());
+    });
+}
+
+#[test]
+fn a_refused_request_does_not_block_restore() {
+    use crate::{image_generation::ImageGenerationRuns, run_cancellation::lock_idle_generation};
+
+    let (store, conversation_id, _) = store_with_request();
+    let context = ProviderRunContext {
+        conversation_id,
+        request_message_id: "no-such-message".into(),
+    };
+    tauri::async_runtime::block_on(async {
+        let runs = ActiveRuns::default();
+        assert!(
+            reserve_kastellan_run(&runs, &store, "run-one", &context, "localhost")
+                .await
+                .is_err()
+        );
+        assert!(
+            lock_idle_generation(&runs, &ImageGenerationRuns::default())
+                .await
+                .is_some()
+        );
+    });
+}

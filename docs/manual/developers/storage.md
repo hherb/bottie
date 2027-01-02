@@ -105,6 +105,10 @@ the current schema there. It then writes a pre-restore **safety copy** of the li
 over it. If the restore fails, Rust rolls back through the safety copy and reports a rollback that fails too. A store
 left half-restored is paused: conversation and generation actions stop until a backup is restored.
 
+A restore is refused while a chat, Kastellan or image run is registered (`lock_idle_generation` in
+`run_cancellation.rs`), and a run that starts during a restore waits for it. Register a new kind of run there before
+its first write to the store.
+
 "Choose a valid Bottie backup." is only for a backup that was read and fails its own checks: SQLite calls it corrupt
 or not a database, or a check finds a mismatch. A backup that could not be read (a drive that dropped out, a lock, no
 access) gets "Bottie could not start the restore (the backup could not be read: …)", so the user does not discard a

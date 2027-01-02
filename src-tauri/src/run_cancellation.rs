@@ -104,13 +104,15 @@ pub(crate) async fn reserve_then_write<T, E>(
     Ok((registration, abort_registration, tool_cancellation, written))
 }
 
-/// Proof that no chat or image run is registered; while held, new runs wait in `reserve_run` or `lock_idle`.
+/// Proof that no chat, Kastellan or image run is registered; while held, new runs wait in `reserve_run` or
+/// `lock_idle`.
 pub(crate) struct IdleGeneration<'a> {
     _runs: MutexGuard<'a, HashMap<String, ActiveRun>>,
     _image_runs: IdleImageRuns<'a>,
 }
 
-/// Returns a guard that keeps every run out until dropped, or `None` while any chat or image run could still write.
+/// Returns a guard that keeps every run out until dropped, or `None` while any chat, Kastellan or image run
+/// could still write.
 pub(crate) async fn lock_idle_generation<'a>(
     runs: &'a ActiveRuns,
     image_runs: &'a ImageGenerationRuns,
@@ -144,7 +146,8 @@ pub(crate) async fn cancel_chat(
 
 /// Signals every registered provider and native-tool run before voice capture begins.
 ///
-/// Each run removes itself once its final state is written, by its task or by `start_chat` refusing it.
+/// Each run removes itself once its final state is written, by its task or by `start_chat` refusing it. A Kastellan
+/// task is registered too, so that a restore waits for it, but it holds no cancel handle and goes on.
 pub(crate) async fn cancel_all_chats(runs: &ActiveRuns) -> usize {
     let active_runs = runs.lock().await;
     for run in active_runs.values() {
