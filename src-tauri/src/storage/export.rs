@@ -222,6 +222,7 @@ struct JsonGenerationExport<'a> {
     /// Provider-reported token and cost totals, without estimates.
     usage: Option<&'a StoredUsage>,
     /// Whether the provider cut the reply at the output-token limit, so its text is not complete.
+    /// Also false for runs stored before schema 29, which did not record it.
     output_limit_reached: bool,
     /// Ordered tool calls and appended results without native or provider call identities.
     tool_invocations: &'a [super::tools::StoredToolInvocation],

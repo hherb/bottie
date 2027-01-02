@@ -56,7 +56,7 @@ export function displayEndpoint(baseUrl: string): string {
 }
 
 /** Returns whether selecting a provider will transmit prompt content off-device. */
-export function isCloudProvider(providerId: ProviderId | ""): boolean {
+export function isCloudProvider(providerId: ProviderId | ""): providerId is "openai" | "anthropic" {
   return providerId === "openai" || providerId === "anthropic";
 }
 

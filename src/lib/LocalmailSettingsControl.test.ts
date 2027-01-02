@@ -16,6 +16,7 @@ describe("LocalmailSettingsControl", () => {
     expect(html).toContain("Login tokens expire");
     expect(html).not.toContain("Bearer token");
     expect(html).toContain("operating-system credential vault");
+    expect(html).toContain("No API key is configured.");
     expect(html).toContain("No email is read during setup");
     expect(html).not.toContain("search_email");
     expect(html).not.toContain("open_email");

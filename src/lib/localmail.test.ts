@@ -85,12 +85,34 @@ describe("localmailKeyStatusText", () => {
     );
     expect(localmailKeyStatusText({ ...idle, configured: false })).toBe("No API key is configured.");
   });
+
+  it("says what saving does with a typed key and with a removal", () => {
+    expect(localmailKeyStatusText({ ...idle, configured: false, draft: "lmk_new" })).toBe(
+      "Save this connection or Save and reconnect to store the replacement API key in the operating-system credential vault.",
+    );
+    expect(localmailKeyStatusText({ ...idle, remove: true })).toBe(
+      "The saved API key will be removed when this connection is saved.",
+    );
+  });
+
+  // The save trims the key, so blanks store none and the saved key still goes with its origin.
+  it("treats a key of only blanks as no key", () => {
+    expect(localmailKeyStatusText({ ...idle, draft: "  ", originChanged: true })).toContain("previous origin");
+    expect(localmailKeyStatusText({ ...idle, draft: "  ", configured: false })).toBe("No API key is configured.");
+  });
 });
 
 describe("saveLocalmailConnection", () => {
   const origin = "https://mail.example:3000";
-  const save = (onstored: (stored: LocalmailConnectionStatus) => void) =>
-    saveLocalmailConnection(origin, "a".repeat(64), "lmk_new", false, onstored);
+  const certificate = "a".repeat(64);
+  const save = (onstored: (stored: LocalmailConnectionStatus) => void, apiKey: string | null = "lmk_new") =>
+    saveLocalmailConnection(origin, certificate, apiKey, false, onstored);
+  /** Fails the save with "vault refused" and answers the status read with `stored`. */
+  const refuseSave = (stored: LocalmailConnectionStatus) =>
+    native.invoke.mockImplementation(async (command: string) => {
+      if (command === "update_localmail_connection") throw new Error("vault refused");
+      return stored;
+    });
 
   beforeEach(() => {
     native.invoke.mockReset();
@@ -103,28 +125,45 @@ describe("saveLocalmailConnection", () => {
     await expect(save(onstored)).resolves.toEqual(status({ origin }));
     expect(onstored).not.toHaveBeenCalled();
     expect(native.invoke).toHaveBeenCalledTimes(1);
+    expect(native.invoke).toHaveBeenCalledWith("update_localmail_connection", {
+      update: { origin, certificateSha256: certificate, apiKey: "lmk_new", removeApiKey: false },
+    });
   });
 
   // The new origin may be saved and the old key gone although the new key could not be stored (#348).
   it("reports what is stored now before it fails", async () => {
     const onstored = vi.fn();
-    const stored = status({ origin, credentialConfigured: false });
-    native.invoke.mockImplementation(async (command: string) => {
-      if (command === "update_localmail_connection") throw new Error("vault refused");
-      return stored;
-    });
+    const stored = status({ credentialConfigured: false });
+    refuseSave(stored);
 
-    await expect(save(onstored)).rejects.toThrow("vault refused");
+    await expect(save(onstored)).rejects.toMatchObject({ message: "vault refused" });
     expect(onstored).toHaveBeenCalledWith(stored);
   });
 
-  it("fails with the save's error when what is stored cannot be read either", async () => {
+  // The native side saves the origin and the certificate before it touches the key.
+  it("says that the connection is saved when only the key change failed", async () => {
+    refuseSave(status({ origin, credentialConfigured: false }));
+
+    await expect(save(vi.fn())).rejects.toMatchObject({
+      message: "The connection is saved, but the API key change was not. vault refused",
+    });
+  });
+
+  it("does not speak of a key change when none was asked for", async () => {
+    refuseSave(status({ origin }));
+
+    await expect(save(vi.fn(), null)).rejects.toMatchObject({ message: "vault refused" });
+  });
+
+  it("fails with the save's error, and says so, when what is stored cannot be read either", async () => {
     const onstored = vi.fn();
     native.invoke.mockImplementation(async (command: string) => {
       throw new Error(command === "update_localmail_connection" ? "vault refused" : "status unreadable");
     });
 
-    await expect(save(onstored)).rejects.toThrow("vault refused");
+    await expect(save(onstored)).rejects.toMatchObject({
+      message: "vault refused What is stored now could not be read; open Settings again to see it.",
+    });
     expect(onstored).not.toHaveBeenCalled();
   });
 });

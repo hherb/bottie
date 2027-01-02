@@ -5,7 +5,7 @@ import type { ProviderCredentialStatus, ProviderSettings } from "./inference";
 /** What the line under an API-key field depends on. */
 export type CredentialFieldState = {
   credential: Pick<ProviderCredentialStatus, "configured" | "unlocked" | "biometricProtected" | "held">;
-  /** The key being typed, empty when none is. */
+  /** The key being typed, empty or blank when none is. */
   draft: string;
   /** Whether the user pressed Remove. */
   remove: boolean;
@@ -60,10 +60,11 @@ export function keyEndpointChanged(
 /** Describes what is stored for one key and what saving will do to it. */
 export function credentialStatusText({ credential, draft, remove, endpointChanged }: CredentialFieldState): string {
   if (remove) return "Credential will be removed when saved.";
-  if (draft && credential.held && !endpointChanged) {
+  const typed = draft.trim();
+  if (typed && credential.held && !endpointChanged) {
     return "Check the endpoint: the key will be sent there. It will be stored securely when saved.";
   }
-  if (draft) return "Replacement key will be stored securely when saved.";
+  if (typed) return "Replacement key will be stored securely when saved.";
   if (!credential.configured) return "No credential configured.";
   if (credential.held) {
     const next = endpointChanged

@@ -19,6 +19,10 @@ Last verified: 2027-01-02 (branch `fix/issues-359-364-export-limit-settings`, bu
    `the_probe_runs_the_inbox_subcommand` timed out in one of three full `cargo test` runs on a heavily loaded Mac
    (details in the issue). If it recurs, do it.
 
+   Filed by PR #370:
+   - #371: cancelling the unlock prompt at app start is followed by a second prompt when OpenAI or Anthropic is the
+     remembered provider. Read from the code, not yet seen in the running app.
+
    To decide, filed by PR #370:
    - #369: the handlers and effects of Svelte components cannot be tested, because there is no DOM test environment.
      Either add one (`happy-dom` or `jsdom`: new packages, so inventory, notices and a licence review), or keep moving
@@ -99,17 +103,21 @@ Last verified: 2027-01-02 (branch `fix/issues-359-364-export-limit-settings`, bu
   JSON export versions went from 7 to 8, as for earlier added fields. Markdown: the line
   `Output: Stopped at the output limit` in the reply's metadata, also beside a `Status:` line. Nothing reads these
   files back, so there is no importer to update.
-- `storage/export.rs` is below the cap (357 lines): the Markdown rendering moved to `storage/export/markdown.rs`, a
-  verbatim move apart from the module paths.
+- `storage/export.rs` is below the cap (361 lines): the Markdown rendering moved to `storage/export/markdown.rs`, a
+  verbatim move apart from the module paths. `storage/export_tests.rs` (was 507) is split too: the JSON tests are in
+  `storage/export_json_tests.rs`, moved verbatim.
 - #364, second prompt: after a key change that failed, the page takes the saved settings but looks for models only
   when the selected provider is local (`applyProviderSettings(settings, keysSaved)`). For OpenAI and Anthropic the
   search reads the saved key, which asked to unlock again. Limit: the model list of a cloud provider then stays as it
-  was until the next save or provider change. A cancelled unlock has no error code of its own, so every failed key
-  change is treated alike.
+  was until models are next looked for (the next save, a provider change or Retry connection). If that provider's
+  endpoint changed, the list is dropped and the page says to check the key, because saving removed the key the list
+  was read with. A cancelled unlock has no error code of its own, so every failed key change is treated alike. The
+  same double prompt at app start is #371.
 - #364, test gaps: the logic moved out of the components into plain functions with tests. `keyEndpointChanged`
   (`credential-status.ts`) picks the endpoint that belongs to a key, so Settings cannot compare two services.
   `localmailKeyStatusText` and `saveLocalmailConnection` (`localmail.ts`) hold Localmail's key line and the report of
-  what is stored after a failed save. What needs a DOM is #369.
+  what is stored after a failed save. That error now says when the connection is saved and only the key change is
+  not. A key of only blanks counts as no key in both key lines, as it does in the save. What needs a DOM is #369.
 - In a vitest file, write `beforeEach(() => { mock.mockReset(); })` with a block body. Without it the hook returns the
   mock, and vitest calls what a hook returns as a cleanup after the test.
 - Not exercised: the running app.
@@ -141,8 +149,8 @@ again.
   and holds the OpenAI, Anthropic and Qwen Image keys (`held_keys.rs`, which wraps the vault; `AppState.credentials`
   has the type `HeldKeyStore`). Entering or removing a key ends the hold for that key. `held-api-keys.json` keeps the
   hold across restarts. The unusable file is kept as `providers.json.unusable` (one copy, the latest).
-- `atomic_file.rs` writes `providers.json`, `kastellan.json` and the list. `localmail.json` and `local-audio.json` are
-  still written in place.
+- `atomic_file.rs` writes `providers.json`, `kastellan.json` and `held-api-keys.json`. `localmail.json` and
+  `local-audio.json` are still written in place.
 - #363: `SettingsFile` is the path inside a mutex, so nothing can write the settings without the lock.
 - Limits: if the list of held keys cannot be written, the hold ends with the app once the settings have been saved. An
   older Bottie does not know the hold.
@@ -349,9 +357,12 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
   one when you next touch it. Close to the cap: `+page.svelte` (499), `migration_rollback_tests.rs` (500),
   `credentials.rs` (498), `python_execution_tests.rs` (493), `ProviderSettingsDialog.svelte` (492),
   `semantic_indexer.rs` (492), `memory_semantic.rs` (490) and `migration_rollback.rs` (476).
-- Frontend: `npm test` passes 650 tests, `npm run performance:frontend` 7 (not rerun). `npm run check` reports 0 errors
-  and 81 deprecation warnings (#343). The website passes its 2 (not rerun since PR #360). Test files over 500 lines:
-  `page-state-runs.test.ts` (515) and `storage/export_tests.rs` (507); split each when it is next touched.
+- Frontend: `npm test` passes 658 tests, `npm run performance:frontend` 7 (not rerun). `npm run check` reports 0 errors
+  and 81 deprecation warnings (#343). The website passes its 2 (not rerun since 2026-12-27).
+- Test files over 500 lines, 10: Rust `storage/backup_tests.rs` (899), `microphone/tests.rs` (775),
+  `storage/attachment_tests.rs` (748), `generation_tools_tests.rs` (571), `inference/omlx/tests.rs` (565),
+  `tool_dispatch_tests.rs` (515) and `generation_tools_tests/openai.rs` (514); frontend `page-state.test.ts` (687),
+  `Composer.test.ts` (554) and `page-state-runs.test.ts` (515). Split each when it is next touched.
 - `dependencies:check`, `notices:check`, `release:assets:check` and `format:check` pass. No inventory entry is
   `review-required`; the release-candidate gate itself was not run.
 - Python: `local-image-worker` was not touched (121 tests passed on 2026-10-29).

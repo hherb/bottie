@@ -38,6 +38,12 @@ describe("credentialStatusText", () => {
     expect(credentialStatusText({ ...changed, remove: true })).toBe("Credential will be removed when saved.");
   });
 
+  // The save trims the key, so blanks store none and the saved key still goes with its endpoint.
+  it("treats a key of only blanks as no key", () => {
+    expect(credentialStatusText({ ...idle, draft: "  ", endpointChanged: true })).toContain("previous endpoint");
+    expect(credentialStatusText({ ...idle, draft: "  " })).toContain("Touch ID verified");
+  });
+
   it("says that a held key must be entered again (#358)", () => {
     const held = { ...idle, credential: { ...configured, held: true } };
     expect(credentialStatusText(held)).toBe(

@@ -133,8 +133,8 @@
     feedback = "";
     failed = false;
     try {
-      // A save that fails still shows what is stored: the old key may be gone, or the new origin saved.
       const key = apiKey.trim() || null;
+      // A save that fails still shows what is stored: the old key may be gone, or the new origin saved.
       const status = await saveLocalmailConnection(origin, certificate, key, removeApiKey, applyStored);
       applyStatus(status);
       inspected = null;
