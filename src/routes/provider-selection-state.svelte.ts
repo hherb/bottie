@@ -122,10 +122,17 @@ export class ProviderSelectionState {
     await this.rememberCurrentSelection();
   }
 
-  /** Applies saved provider settings and rediscovers models. */
-  async applyProviderSettings(settings: ProviderSettings): Promise<void> {
+  /**
+   * Applies saved provider settings and rediscovers models.
+   *
+   * After a key change that failed (`keysSaved` is false) it does not look for the models of a cloud provider:
+   * that reads the saved key, so a user who cancelled the unlock prompt would be asked again at once (#364). The
+   * model list then stays as it was until the next save or provider change. With no provider selected it still
+   * looks, because the page has no model to offer otherwise.
+   */
+  async applyProviderSettings(settings: ProviderSettings, keysSaved = true): Promise<void> {
     this.providerSettings = settings;
-    await this.refreshModels();
+    if (keysSaved || this.isLocalRoute) await this.refreshModels();
   }
 
   /** Refreshes secret-free Localmail readiness and reapplies the remembered Email preference. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { credentialStatusText, endpointChanged } from "./credential-status";
+import { credentialStatusText, endpointChanged, keyEndpointChanged } from "./credential-status";
 
 describe("endpointChanged", () => {
   it("ignores spellings that the native side normalizes to the saved endpoint", () => {
@@ -57,5 +57,28 @@ describe("credentialStatusText", () => {
     expect(text(configured)).toContain("Touch ID verified");
     expect(text({ ...configured, unlocked: false })).toContain("Protected by Touch ID");
     expect(text({ ...configured, biometricProtected: false })).toBe("Credential configured in the OS vault.");
+  });
+});
+
+describe("keyEndpointChanged", () => {
+  const saved = {
+    openaiBaseUrl: "https://openai.example/v1/",
+    anthropicBaseUrl: "https://anthropic.example/",
+    qwenImageBaseUrl: "https://qwen.example/",
+  };
+  const services = ["openai", "anthropic", "qwen-image"] as const;
+
+  // A mix-up of two services would remove a key without the warning, or warn about a key that stays (#364).
+  it.each([
+    ["openai", { ...saved, openaiBaseUrl: "https://other.example/v1/" }],
+    ["anthropic", { ...saved, anthropicBaseUrl: "https://other.example/" }],
+    ["qwen-image", { ...saved, qwenImageBaseUrl: "https://other.example/" }],
+  ] as const)("warns for the key of %s only when its own endpoint is the changed one", (changed, draft) => {
+    for (const service of services) expect(keyEndpointChanged(saved, draft, service)).toBe(service === changed);
+  });
+
+  it("sees no change in another spelling of the saved endpoints", () => {
+    const draft = { ...saved, openaiBaseUrl: " https://openai.example/v1 " };
+    for (const service of services) expect(keyEndpointChanged(saved, draft, service)).toBe(false);
   });
 });

@@ -77,6 +77,57 @@ export async function updateLocalmailConnection(
   });
 }
 
+/**
+ * Saves the connection like `updateLocalmailConnection`. When that fails, `onstored` gets what is stored now before
+ * the error is thrown: the new origin may be saved and the old key gone although a later step failed (#348).
+ */
+export async function saveLocalmailConnection(
+  origin: string,
+  certificateSha256: string,
+  apiKey: string | null,
+  removeApiKey: boolean,
+  onstored: (stored: LocalmailConnectionStatus) => void,
+): Promise<LocalmailConnectionStatus> {
+  try {
+    return await updateLocalmailConnection(origin, certificateSha256, apiKey, removeApiKey);
+  } catch (error) {
+    await getLocalmailConnectionStatus().then(onstored, () => {});
+    throw error;
+  }
+}
+
+/** What the line under Localmail's API-key field depends on. */
+export type LocalmailKeyFieldState = {
+  /** Whether a key is saved in the vault. */
+  configured: boolean;
+  /** Whether the saved key is unlocked for this session. */
+  unlocked: boolean;
+  /** Whether the saved key needs Touch ID or the login password. */
+  biometricProtected: boolean;
+  /** The key being typed, empty when none is. */
+  draft: string;
+  /** Whether the user pressed Remove. */
+  remove: boolean;
+  /** Whether the draft origin differs from the saved one, which removes the saved key (#348). */
+  originChanged: boolean;
+};
+
+/** Describes what is stored for Localmail's key and what saving will do to it. */
+export function localmailKeyStatusText(state: LocalmailKeyFieldState): string {
+  if (state.remove) return "The saved API key will be removed when this connection is saved.";
+  if (state.draft) {
+    return "Save this connection or Save and reconnect to store the replacement API key in the operating-system credential vault.";
+  }
+  if (!state.configured) return "No API key is configured.";
+  if (state.originChanged) {
+    return "The saved API key is for the previous origin and will be removed when this connection is saved. Enter a key for the new one.";
+  }
+  if (!state.biometricProtected) return "An API key is configured in the operating-system credential vault.";
+  return state.unlocked
+    ? "The vault API key is unlocked for this Bottie session."
+    : "The saved API key unlocks with Touch ID or your login password.";
+}
+
 /** Tests only server identity and API key authentication; no email endpoint is called. */
 export async function testLocalmailConnection(
   origin: string,

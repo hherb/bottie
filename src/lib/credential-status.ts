@@ -1,6 +1,6 @@
 /** Words for the state of one saved API key in Settings. */
 
-import type { ProviderCredentialStatus } from "./inference";
+import type { ProviderCredentialStatus, ProviderSettings } from "./inference";
 
 /** What the line under an API-key field depends on. */
 export type CredentialFieldState = {
@@ -31,6 +31,30 @@ function normalizedEndpoint(value: string): string {
  */
 export function endpointChanged(saved: string, draft: string): boolean {
   return normalizedEndpoint(saved) !== normalizedEndpoint(draft);
+}
+
+/** The settings that say where the key of a service is sent. */
+type KeyEndpoints = Pick<ProviderSettings, "openaiBaseUrl" | "anthropicBaseUrl" | "qwenImageBaseUrl">;
+
+/** Names the setting that holds the endpoint of each service with a saved key and an endpoint of its own. */
+const KEY_ENDPOINT_SETTING = {
+  openai: "openaiBaseUrl",
+  anthropic: "anthropicBaseUrl",
+  "qwen-image": "qwenImageBaseUrl",
+} as const satisfies Record<string, keyof KeyEndpoints>;
+
+/**
+ * Tells whether saving `draft` over `saved` removes the key of one service (#348).
+ *
+ * The service picks its setting here, in one place, so that Settings cannot compare the endpoints of two services.
+ */
+export function keyEndpointChanged(
+  saved: KeyEndpoints,
+  draft: KeyEndpoints,
+  service: keyof typeof KEY_ENDPOINT_SETTING,
+): boolean {
+  const setting = KEY_ENDPOINT_SETTING[service];
+  return endpointChanged(saved[setting], draft[setting]);
 }
 
 /** Describes what is stored for one key and what saving will do to it. */

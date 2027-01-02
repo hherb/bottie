@@ -482,7 +482,7 @@
         isGenerating={state.isGenerating || state.isPersistingMessage || state.history.isManaging}
         onappearancechange={updateAppearance}
         onclose={() => void closeSettings()}
-        onsaved={(settings) => state.provider.applyProviderSettings(settings)}
+        onsaved={(settings, keysSaved) => state.provider.applyProviderSettings(settings, keysSaved)}
       />
     {/if}
 

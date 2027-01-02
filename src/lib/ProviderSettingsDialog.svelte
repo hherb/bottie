@@ -29,7 +29,7 @@
     type ProviderSettings,
     type WebSearchProviderId,
   } from "#lib/inference.ts";
-  import { endpointChanged } from "#lib/credential-status.ts";
+  import { keyEndpointChanged } from "#lib/credential-status.ts";
   import { cloneWebNetworkPolicy } from "#lib/web-policy.ts";
   import { saveSettingsThenKeys } from "#lib/provider-settings-save.ts";
   import { focusFirstModalControl, trapModalFocus } from "#lib/modal-focus.ts";
@@ -48,7 +48,7 @@
     isGenerating: boolean;
     onclose: () => void;
     onappearancechange: (appearance: AppearancePreferenceValues) => void;
-    onsaved: (settings: ProviderSettings) => Promise<void>;
+    onsaved: (settings: ProviderSettings, keysSaved: boolean) => Promise<void>;
   };
   let { settings, appearance, speech, isGenerating, onclose, onappearancechange, onsaved }: Props = $props();
   let settingsDraft = $state<ProviderSettings>({
@@ -57,12 +57,6 @@
     webNetworkPolicy: cloneWebNetworkPolicy(DEFAULT_PROVIDER_SETTINGS.webNetworkPolicy),
   });
   let draftInitialized = false;
-  /** The saved endpoints. */
-  const savedEndpoints = $derived({
-    openai: settings.openaiBaseUrl,
-    anthropic: settings.anthropicBaseUrl,
-    "qwen-image": settings.qwenImageBaseUrl,
-  });
   let settingsError = $state("");
   let settingsSaving = $state(false);
   let diagnostics = $state<DiagnosticEntry[]>([]);
@@ -307,7 +301,7 @@
               credential={credentialStatus[remoteProviderId]}
               draft={credentialDrafts[remoteProviderId]}
               remove={removeCredentials[remoteProviderId]}
-              endpointChanged={endpointChanged(savedEndpoints[remoteProviderId], endpoint(remoteProviderId))}
+              endpointChanged={keyEndpointChanged(settings, settingsDraft, remoteProviderId)}
               disabled={settingsSaving}
               ondraftchange={(apiKey) => changeCredentialDraft(remoteProviderId, apiKey)}
               onremovechange={(remove) => (removeCredentials[remoteProviderId] = remove)}
@@ -349,7 +343,7 @@
         removeCredential={removeCredentials["qwen-image"]}
         disabled={settingsSaving}
         onbaseurlchange={(baseUrl) => (settingsDraft.qwenImageBaseUrl = baseUrl)}
-        endpointChanged={endpointChanged(savedEndpoints["qwen-image"], settingsDraft.qwenImageBaseUrl)}
+        endpointChanged={keyEndpointChanged(settings, settingsDraft, "qwen-image")}
         oncredentialdraftchange={(apiKey) => changeCredentialDraft("qwen-image", apiKey)}
         onremovecredentialchange={(remove) => (removeCredentials["qwen-image"] = remove)}
         ondiagnosticschange={refreshDiagnostics}
