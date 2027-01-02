@@ -3,6 +3,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 
 import { filterUsableModels, isCloudProvider, modelKey, resolveModelSelection } from "#lib/chat.ts";
+import { keyEndpointChanged } from "#lib/credential-status.ts";
 import {
   discoverModels,
   providerErrorFromUnknown,
@@ -122,10 +123,33 @@ export class ProviderSelectionState {
     await this.rememberCurrentSelection();
   }
 
-  /** Applies saved provider settings and rediscovers models. */
-  async applyProviderSettings(settings: ProviderSettings): Promise<void> {
+  /**
+   * Applies saved provider settings and rediscovers models.
+   *
+   * After a key change that failed (`keysSaved` is false) it does not look for the models of a cloud provider:
+   * that reads the saved key, so a user who cancelled the unlock prompt would be asked again at once (#364). The
+   * model list then stays as it was until models are next looked for: the next save, a provider change or Retry
+   * connection. If the endpoint of that provider changed, the list is dropped instead, because saving removed the
+   * key it was read with (#348). With no provider selected it still looks, because the page has no model to offer
+   * otherwise.
+   */
+  async applyProviderSettings(settings: ProviderSettings, keysSaved: boolean): Promise<void> {
+    const provider = this.selectedProviderId;
+    const endpointMoved = isCloudProvider(provider) && keyEndpointChanged(this.providerSettings, settings, provider);
     this.providerSettings = settings;
-    await this.refreshModels();
+    if (keysSaved || this.isLocalRoute) return this.refreshModels();
+    if (!endpointMoved) return;
+    this.models = [];
+    this.selectedModelKey = "";
+    this.providerStatus = "offline";
+    this.providerError = {
+      code: "unavailable",
+      message:
+        "This provider's endpoint changed, but not every API key change was stored. " +
+        "Check its API key in Settings, then retry.",
+      retryable: true,
+    };
+    this.page.tools.restore(this.providerSettings, this.toolAvailability);
   }
 
   /** Refreshes secret-free Localmail readiness and reapplies the remembered Email preference. */

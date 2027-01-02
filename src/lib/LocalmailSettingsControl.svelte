@@ -7,9 +7,10 @@
   import {
     getLocalmailConnectionStatus,
     localmailConnectionTestMessage,
+    localmailKeyStatusText,
     probeLocalmailConnection,
+    saveLocalmailConnection,
     testLocalmailConnection,
-    updateLocalmailConnection,
     type LocalmailConnectionStatus,
     type LocalmailProbeResult,
   } from "#lib/localmail.ts";
@@ -132,7 +133,9 @@
     feedback = "";
     failed = false;
     try {
-      const status = await updateLocalmailConnection(origin, certificate, apiKey.trim() || null, removeApiKey);
+      const key = apiKey.trim() || null;
+      // A save that fails still shows what is stored: the old key may be gone, or the new origin saved.
+      const status = await saveLocalmailConnection(origin, certificate, key, removeApiKey, applyStored);
       applyStatus(status);
       inspected = null;
       apiKey = "";
@@ -140,10 +143,6 @@
       feedback = status.credentialConfigured
         ? "Certificate trust and the vault-held API key are saved."
         : "Certificate trust is saved. Add an API key to verify authentication.";
-    } catch (error) {
-      // The old key may be gone, or the new origin saved, although a later step failed.
-      await getLocalmailConnectionStatus().then(applyStored, () => {});
-      throw error;
     } finally {
       busy = null;
     }
@@ -245,19 +244,14 @@
     >
   </div>
   <p class="credential-status" aria-live="polite">
-    {removeApiKey
-      ? "The saved API key will be removed when this connection is saved."
-      : apiKey
-        ? "Save this connection or Save and reconnect to store the replacement API key in the operating-system credential vault."
-        : credentialConfigured && originChanged
-          ? "The saved API key is for the previous origin and will be removed when this connection is saved. Enter a key for the new one."
-          : credentialConfigured && biometricProtected && credentialUnlocked
-            ? "The vault API key is unlocked for this Bottie session."
-            : credentialConfigured && biometricProtected
-              ? "The saved API key unlocks with Touch ID or your login password."
-              : credentialConfigured
-                ? "An API key is configured in the operating-system credential vault."
-                : "No API key is configured."}
+    {localmailKeyStatusText({
+      configured: credentialConfigured,
+      unlocked: credentialUnlocked,
+      biometricProtected,
+      draft: apiKey,
+      remove: removeApiKey,
+      originChanged,
+    })}
   </p>
 
   <p class="localmail-boundary">

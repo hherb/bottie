@@ -1,11 +1,11 @@
 /** Words for the state of one saved API key in Settings. */
 
-import type { ProviderCredentialStatus } from "./inference";
+import type { ProviderCredentialStatus, ProviderSettings } from "./inference";
 
 /** What the line under an API-key field depends on. */
 export type CredentialFieldState = {
   credential: Pick<ProviderCredentialStatus, "configured" | "unlocked" | "biometricProtected" | "held">;
-  /** The key being typed, empty when none is. */
+  /** The key being typed, empty or blank when none is. */
   draft: string;
   /** Whether the user pressed Remove. */
   remove: boolean;
@@ -33,13 +33,38 @@ export function endpointChanged(saved: string, draft: string): boolean {
   return normalizedEndpoint(saved) !== normalizedEndpoint(draft);
 }
 
+/** The settings that say where the key of a service is sent. */
+type KeyEndpoints = Pick<ProviderSettings, "openaiBaseUrl" | "anthropicBaseUrl" | "qwenImageBaseUrl">;
+
+/** Names the setting that holds the endpoint of each service with a saved key and an endpoint of its own. */
+const KEY_ENDPOINT_SETTING = {
+  openai: "openaiBaseUrl",
+  anthropic: "anthropicBaseUrl",
+  "qwen-image": "qwenImageBaseUrl",
+} as const satisfies Record<string, keyof KeyEndpoints>;
+
+/**
+ * Tells whether saving `draft` over `saved` removes the key of one service (#348).
+ *
+ * The service picks its setting here, in one place, so that Settings cannot compare the endpoints of two services.
+ */
+export function keyEndpointChanged(
+  saved: KeyEndpoints,
+  draft: KeyEndpoints,
+  service: keyof typeof KEY_ENDPOINT_SETTING,
+): boolean {
+  const setting = KEY_ENDPOINT_SETTING[service];
+  return endpointChanged(saved[setting], draft[setting]);
+}
+
 /** Describes what is stored for one key and what saving will do to it. */
 export function credentialStatusText({ credential, draft, remove, endpointChanged }: CredentialFieldState): string {
   if (remove) return "Credential will be removed when saved.";
-  if (draft && credential.held && !endpointChanged) {
+  const typed = draft.trim();
+  if (typed && credential.held && !endpointChanged) {
     return "Check the endpoint: the key will be sent there. It will be stored securely when saved.";
   }
-  if (draft) return "Replacement key will be stored securely when saved.";
+  if (typed) return "Replacement key will be stored securely when saved.";
   if (!credential.configured) return "No credential configured.";
   if (credential.held) {
     const next = endpointChanged

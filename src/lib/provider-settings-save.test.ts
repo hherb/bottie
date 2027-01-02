@@ -18,7 +18,10 @@ beforeEach(() => {
 it("stores only the changed keys, after the settings", async () => {
   const onkeysaved = vi.fn();
   const removals = { ...NO_REMOVALS, exa: true };
-  await saveSettingsThenKeys(saved, { drafts, removals }, onkeysaved, async () => {});
+  const onsaved = vi.fn(async () => {});
+  await saveSettingsThenKeys(saved, { drafts, removals }, onkeysaved, onsaved);
+
+  expect(onsaved).toHaveBeenCalledWith(saved, true);
 
   expect(inference.updateProviderCredential.mock.calls).toEqual([
     ["openai", "new-key", false],
@@ -37,7 +40,7 @@ it("reports the saved settings although a key could not be stored, and still fai
   await expect(saveSettingsThenKeys(saved, { drafts, removals: NO_REMOVALS }, vi.fn(), onsaved)).rejects.toMatchObject({
     message: "The settings were saved, but not every API key change was. unlock cancelled",
   });
-  expect(onsaved).toHaveBeenCalledWith(saved);
+  expect(onsaved).toHaveBeenCalledWith(saved, false);
 });
 
 it("reports nothing when the settings themselves were refused", async () => {

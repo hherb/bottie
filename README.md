@@ -264,7 +264,8 @@ Additional safeguards include:
 - saved Generation limits in Settings: defaults of 12 tool rounds, 24 total calls, and 8,192 output tokens per model
   request. Round/call budgets and output tokens are configurable and apply to newly started answers; the independent
   five-minute tool-work budget and response-size/aggregate-output bounds still apply. A reply cut at the output limit
-  says so below it, also after a restart, and one cut inside a tool call fails with that reason;
+  says so below it, also after a restart; the Markdown and JSON exports mark it too; and one cut inside a tool call
+  fails with that reason;
 - no updater plugin permissions or JavaScript updater binding in the WebView; only Bottie's narrow native
   check/install/cancel commands are registered.
 - no WebView media-capture capability; microphone access and sample retention remain behind narrow Rust commands.

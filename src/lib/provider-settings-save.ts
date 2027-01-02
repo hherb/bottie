@@ -20,13 +20,14 @@ export type CredentialChanges = {
  *
  * `onsaved` gets the saved settings even when a key cannot be stored. Otherwise the page would keep the settings
  * from before, and its next save, for example of the Web toggle, would write a changed endpoint back. That call is
- * not awaited after a failure: it also looks for models, which would hold the error back.
+ * not awaited after a failure: it may look for models, which would hold the error back. Its second argument tells
+ * whether every key change was stored; the usual reason for `false` is an unlock prompt that the user cancelled.
  */
 export async function saveSettingsThenKeys(
   settings: ProviderSettings,
   { drafts, removals }: CredentialChanges,
   onkeysaved: (status: ProviderCredentialStatus) => void,
-  onsaved: (settings: ProviderSettings) => Promise<void>,
+  onsaved: (settings: ProviderSettings, keysSaved: boolean) => Promise<void>,
 ): Promise<void> {
   const saved = await updateProviderSettings(settings);
   try {
@@ -36,9 +37,9 @@ export async function saveSettingsThenKeys(
       onkeysaved(await updateProviderCredential(providerId, apiKey || null, removals[providerId]));
     }
   } catch (error) {
-    void onsaved(saved);
+    void onsaved(saved, false);
     const cause = providerErrorFromUnknown(error);
     throw { ...cause, message: `The settings were saved, but not every API key change was. ${cause.message}` };
   }
-  await onsaved(saved);
+  await onsaved(saved, true);
 }

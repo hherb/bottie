@@ -37,7 +37,7 @@ fn export_and_backup_preserve_portable_lineage_and_exact_source_bytes() {
     let sources = value["messages"][3]["generatedAssets"][0]["sources"]
         .as_array()
         .expect("portable lineage should exist");
-    assert_eq!(value["version"], 7);
+    assert_eq!(value["version"], 8);
     assert_eq!(sources.len(), 3);
     assert!(
         sources

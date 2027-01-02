@@ -274,7 +274,7 @@ The audit's baseline:
     - Set `no_proxy`.
 
 - [ ] **19. Batch JSON export holds every conversation in memory**
-  - **Where:** `src-tauri/src/storage/export.rs:79-95` (`prepare_batch_json_export`) and `bundle_export`.
+  - **Where:** `prepare_batch_json_export` in `src-tauri/src/storage/export.rs`, and `bundle_export`.
   - **Fix:** Stream each conversation into the ZIP writer instead of building one `String`. This is low priority for a
     single-user app.
 
