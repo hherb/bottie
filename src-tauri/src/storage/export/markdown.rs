@@ -38,7 +38,8 @@ pub(in crate::storage) fn render_conversation_markdown(
     markdown
 }
 
-/// Writes provider, model, non-final state, and local rating without exposing internal identifiers.
+/// Writes provider, model, non-final state, a cut at the output limit, and local rating without exposing
+/// internal identifiers.
 fn write_assistant_metadata(markdown: &mut String, message: &StoredMessage) {
     let mut metadata = Vec::new();
     if let Some(provider_id) = message.provider_id.as_deref() {
@@ -49,6 +50,14 @@ fn write_assistant_metadata(markdown: &mut String, message: &StoredMessage) {
     }
     if let Some(status) = export_status(message.state) {
         metadata.push(format!("Status: {status}"));
+    }
+    // Its own line, because a cut reply can also be cancelled or failed.
+    if message
+        .provider_run
+        .as_ref()
+        .is_some_and(|run| run.output_limit_reached)
+    {
+        metadata.push("Output: Stopped at the output limit".into());
     }
     if let Some(rating) = message.rating {
         metadata.push(format!(

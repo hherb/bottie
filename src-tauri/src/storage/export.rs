@@ -21,10 +21,10 @@ const EXPORT_FILENAME_PREFIX: &str = "bottie-";
 const MARKDOWN_FILENAME_EXTENSION: &str = ".md";
 const JSON_FILENAME_EXTENSION: &str = ".json";
 const JSON_EXPORT_FORMAT: &str = "bottie-conversation";
-const JSON_EXPORT_VERSION: u8 = 7;
+const JSON_EXPORT_VERSION: u8 = 8;
 const BATCH_JSON_EXPORT_FILE_NAME: &str = "bottie-conversations.json";
 const BATCH_JSON_EXPORT_FORMAT: &str = "bottie-conversation-batch";
-const BATCH_JSON_EXPORT_VERSION: u8 = 7;
+const BATCH_JSON_EXPORT_VERSION: u8 = 8;
 
 impl ConversationStore {
     /// Prepares the current visible lineage without changing the profile's open-conversation selection.
@@ -221,6 +221,8 @@ struct JsonGenerationExport<'a> {
     error_code: Option<&'a str>,
     /// Provider-reported token and cost totals, without estimates.
     usage: Option<&'a StoredUsage>,
+    /// Whether the provider cut the reply at the output-token limit, so its text is not complete.
+    output_limit_reached: bool,
     /// Ordered tool calls and appended results without native or provider call identities.
     tool_invocations: &'a [super::tools::StoredToolInvocation],
 }
@@ -322,6 +324,7 @@ impl<'a> From<&'a super::StoredProviderRun> for JsonGenerationExport<'a> {
             completed_at_ms: run.completed_at_ms,
             error_code: run.error_code.as_deref(),
             usage: run.usage.as_ref(),
+            output_limit_reached: run.output_limit_reached,
             tool_invocations: &run.tool_invocations,
         }
     }
