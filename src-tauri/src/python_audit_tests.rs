@@ -375,6 +375,42 @@ async fn cancellation_without_a_decision_retains_no_approval() {
     );
 }
 
+/// Stop drops the run's task, so the code after the approval never runs; closing the run records the outcome (#352).
+#[tokio::test]
+async fn a_stop_that_drops_the_waiting_call_still_records_it_as_cancelled() {
+    let (store, conversation_id, run_id) = started_run();
+    let publisher = RecordingPublisher::default();
+    let controller = PythonApprovalController::with_publisher(publisher.clone());
+    let runner = RecordingRunner::default();
+    let cancellation = ToolLoopCancellation::default();
+    {
+        let mut execution = Box::pin(execute_audited_python(
+            &store,
+            &run_id,
+            &controller,
+            &runner,
+            python_call("private-dropped-call"),
+            &cancellation,
+        ));
+        tokio::select! {
+            _ = &mut execution => panic!("the call must wait for approval"),
+            _ = pending_review(&publisher) => {}
+        }
+    }
+    store
+        .finish_provider_run(&run_id, ProviderRunState::Cancelled, None, None)
+        .unwrap();
+
+    let conversation = store.load_conversation(&conversation_id).unwrap();
+    let run = conversation.messages[1].provider_run.as_ref().unwrap();
+    let tool = &run.tool_invocations[0];
+    assert_eq!(
+        tool.result.as_ref().unwrap().output,
+        json!({"status": "cancelled"})
+    );
+    assert!(runner.requests.lock().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn approved_helper_failure_is_audited_before_returning_the_fixed_error() {
     let (store, conversation_id, run_id) = started_run();

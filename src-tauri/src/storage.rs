@@ -85,6 +85,7 @@ pub(crate) use staging_sweep::staging_cleanup_warning;
 mod tool_approval_migration;
 mod tool_approvals;
 mod tool_audit_migration;
+mod tool_cancellation;
 mod tools;
 mod types;
 
@@ -432,5 +433,7 @@ mod search_tests;
 mod selection_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tool_cancellation_tests;
 #[cfg(test)]
 mod tool_tests;

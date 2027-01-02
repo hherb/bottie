@@ -104,7 +104,9 @@ Shared mutation uses Rust synchronization types. Blocking SQLite/file/model work
    exact and one-use. Round, call, and output-token limits come from the saved Generation limits. A round's calls are
    stored under `<round>:<provider call id>`, because some servers reuse their ids; the provider gets its own id back.
    Ollama sends no ids, so Bottie makes one per call.
-7. Cancellation follows the native run identity through provider/tool work.
+7. Cancellation follows the native run identity through provider/tool work. Stop drops the run's task, so a tool call
+   that is still open gets its result when the run is closed (`storage/tool_cancellation.rs`). `generation_end.rs` reads
+   an error that arrives after Stop as the stop, not as a failure.
 8. Completion/failure writes a terminal state; startup repairs interrupted runs.
 
 Trace success, failure, cancellation, and restart. A stream that renders correctly but leaves durable `running` state

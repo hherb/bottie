@@ -7,7 +7,7 @@ use super::tools::{NewToolInvocation, NewToolResult, ToolAuditOutcome, ToolAudit
 use super::*;
 
 /// Starts one provider run that can own durable tool activity.
-fn started_run(store: &ConversationStore) -> (StoredConversation, String) {
+pub(super) fn started_run(store: &ConversationStore) -> (StoredConversation, String) {
     let conversation = store
         .create_conversation("Durable tool activity")
         .expect("conversation should be created");
