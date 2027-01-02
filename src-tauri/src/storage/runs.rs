@@ -168,6 +168,9 @@ impl ConversationStore {
         if updated != 1 {
             return Err(StorageError::not_found("That provider run is not active."));
         }
+        if state == ProviderRunState::Cancelled {
+            super::tool_cancellation::close_cancelled_tools(&transaction, run_id, completed_at_ms)?;
+        }
         let message_state = match state {
             ProviderRunState::Completed => MessageState::Final,
             ProviderRunState::Cancelled => MessageState::Cancelled,

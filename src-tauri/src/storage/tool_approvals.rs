@@ -34,7 +34,7 @@ pub(crate) enum ToolApprovalDecision {
 
 impl ToolApprovalDecision {
     /// Returns the stable SQLite representation.
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Approved => "approved",
             Self::Denied => "denied",

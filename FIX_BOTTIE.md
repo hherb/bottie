@@ -350,7 +350,7 @@ decoding. Fixed:
 Filed: #348 (a saved key follows a changed endpoint), #349 (credential follow-ups), #350 (reused tool-call ids),
 #351 (a reply cut at the token limit looks complete), #352 (Stop during a tool), #353 (a restore does not see a
 Kastellan task), #354 (web fetch leftovers), #355 (schemas looser than the validators) and #357 (left by the review
-of the PR). #348, #350 and #351 are fixed in PR #360.
+of the PR). #348, #350 and #351 are fixed in PR #360; #353 and points 1 and 3 of #352 in PR #372.
 Found clean: no secret reaches the WebView, a log or an error; SSE and NDJSON framing; result order and id pairing;
 closed field sets and numeric bounds of the tool contracts; run registration and the terminal-state guards.
 

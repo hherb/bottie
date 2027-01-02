@@ -14,6 +14,7 @@ mod diagnostics;
 mod generated_asset_preview_protocol;
 mod generation;
 mod generation_context;
+mod generation_end;
 mod generation_localmail_tools;
 mod generation_run_start;
 mod generation_tool_audit;

@@ -10,6 +10,7 @@ use crate::{
         captured_audio_error, normalize_provider_request, request_with_attachment_context,
         request_with_generation_limits,
     },
+    generation_end::{finish_provider_run, provider_run_storage_error, record_run_end, run_end},
     generation_localmail_tools::{configured_localmail_tools, email_tools_enabled},
     generation_run_start::reserve_chat_run,
     generation_tools::stream_native_tools,
@@ -17,10 +18,10 @@ use crate::{
         configured_web_fetch, configured_web_search, memory_tools_enabled, provider_tools_enabled,
         web_fetch_enabled, web_tools_enabled, with_web_citation_guidance,
     },
-    inference::{ChatRequest, ChatRun, ProviderError, StreamEvent, Usage},
+    inference::{ChatRequest, ChatRun, ProviderError, StreamEvent},
     provider_registry::{RoutedProvider, routed_provider},
     python_runtime::PythonRuntimeState,
-    storage::{ConversationStore, ProviderRunContext, ProviderRunState, StorageError, StoredUsage},
+    storage::{ProviderRunContext, ProviderRunState},
     stream_channel::ChannelSink,
 };
 
@@ -332,6 +333,7 @@ pub(crate) async fn start_chat(
         .as_ref()
         .map(PythonRuntimeState::runner);
     let task_run_id = run_id.clone();
+    let stopped = tool_cancellation.clone();
     reply_guard.dispatched = true;
     tauri::async_runtime::spawn(async move {
         let _registration = registration;
@@ -382,85 +384,16 @@ pub(crate) async fn start_chat(
                 provider.stream_chat(request, sink).await
             }
         };
-        match Abortable::new(generation, abort_registration).await {
-            Ok(Ok(usage)) => {
-                let event = match finish_provider_run(
-                    &conversations,
-                    &task_run_id,
-                    ProviderRunState::Completed,
-                    None,
-                    usage.clone(),
-                ) {
-                    Ok(()) => StreamEvent::Completed {
-                        run_id: task_run_id.clone(),
-                        usage,
-                    },
-                    Err(error) => StreamEvent::Failed {
-                        run_id: task_run_id.clone(),
-                        error,
-                    },
-                };
-                let _ = on_event.send(event);
-                record_diagnostic(
-                    &diagnostics,
-                    "info",
-                    "Generation completed",
-                    Some(provider.provider_id()),
-                    Some(&format!("run {task_run_id}")),
-                )
-                .await;
-            }
-            Ok(Err(error)) => {
-                let error = sanitized(error);
-                let event_error = finish_provider_run(
-                    &conversations,
-                    &task_run_id,
-                    ProviderRunState::Failed,
-                    Some(error.code.as_str()),
-                    None,
-                )
-                .err()
-                .unwrap_or_else(|| error.clone());
-                let _ = on_event.send(StreamEvent::Failed {
-                    run_id: task_run_id.clone(),
-                    error: event_error,
-                });
-                record_diagnostic(
-                    &diagnostics,
-                    "error",
-                    "Generation failed",
-                    Some(provider.provider_id()),
-                    error.diagnostic.as_deref().or(Some(&error.message)),
-                )
-                .await;
-            }
-            Err(_) => {
-                let event = match finish_provider_run(
-                    &conversations,
-                    &task_run_id,
-                    ProviderRunState::Cancelled,
-                    None,
-                    None,
-                ) {
-                    Ok(()) => StreamEvent::Cancelled {
-                        run_id: task_run_id.clone(),
-                    },
-                    Err(error) => StreamEvent::Failed {
-                        run_id: task_run_id.clone(),
-                        error,
-                    },
-                };
-                let _ = on_event.send(event);
-                record_diagnostic(
-                    &diagnostics,
-                    "info",
-                    "Generation cancelled",
-                    Some(provider.provider_id()),
-                    Some(&format!("run {task_run_id}")),
-                )
-                .await;
-            }
-        }
+        let result = Abortable::new(generation, abort_registration).await;
+        record_run_end(
+            run_end(result, stopped.is_cancelled()),
+            provider.provider_id(),
+            &task_run_id,
+            &conversations,
+            &diagnostics,
+            &on_event,
+        )
+        .await;
         // Only the run that is still the spoken turn moves the conversation on; a typed run or one already interrupted
         // must not close a microphone that was reopened for the next turn.
         if voice_speech.finish_run(&task_run_id) {
@@ -483,36 +416,6 @@ impl Drop for PendingReplyGuard<'_> {
         if !self.dispatched {
             self.conversation.reply_not_started();
         }
-    }
-}
-
-/// Persists a terminal provider outcome before it is exposed to the WebView.
-fn finish_provider_run(
-    conversations: &ConversationStore,
-    run_id: &str,
-    state: ProviderRunState,
-    error_code: Option<&str>,
-    usage: Option<Usage>,
-) -> Result<(), ProviderError> {
-    conversations
-        .finish_provider_run(
-            run_id,
-            state,
-            error_code,
-            usage.map(|usage| StoredUsage {
-                input_tokens: usage.input_tokens,
-                output_tokens: usage.output_tokens,
-                cost_usd: usage.cost_usd,
-            }),
-        )
-        .map_err(provider_run_storage_error)
-}
-
-/// Maps secret-free storage failures into the existing provider error surface.
-fn provider_run_storage_error(error: StorageError) -> ProviderError {
-    match error.code {
-        "invalid_request" | "not_found" => ProviderError::invalid_request(error.message),
-        _ => ProviderError::internal(error.message, None),
     }
 }
 

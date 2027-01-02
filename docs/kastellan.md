@@ -119,6 +119,9 @@ task keeps running, and `kastellan-cli tasks list` on the host shows it. The ses
 ## Known limits
 
 - The waiting conversation is busy until the reply arrives, as described above.
+- Bottie's local data cannot be restored from a backup while a task is pending, because the reply would be lost. Stop
+  the task or wait for its reply first. If Bottie shows **Local data paused** meanwhile, Stop is out of reach: wait, or
+  quit and start Bottie again.
 - A task still pending when Bottie quits is marked interrupted on the next start. The task keeps running in Kastellan;
   read its result with `kastellan-cli tasks status <id>` on the host.
 - Kastellan's operator questions are reported as text, not answered inside Bottie.

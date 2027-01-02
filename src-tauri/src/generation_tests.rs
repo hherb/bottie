@@ -4,8 +4,8 @@ use super::*;
 use crate::inference::{AudioMediaType, ContentBlock, ImageMediaType};
 use crate::microphone::{CapturedAudio, CapturedAudioFormat};
 use crate::storage::{
-    ProviderAttachmentContext, ProviderContextImage, ProviderContextMessage, ProviderImageFormat,
-    StoredRole,
+    ConversationStore, ProviderAttachmentContext, ProviderContextImage, ProviderContextMessage,
+    ProviderImageFormat, StoredRole,
 };
 
 /// Builds the WebView text request matched by each durable context fixture.

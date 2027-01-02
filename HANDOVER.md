@@ -1,13 +1,11 @@
 # Bottie handover
 
-Last verified: 2027-01-02 (branch `fix/issues-359-364-export-limit-settings`, built on the branch of PR #368).
+Last verified: 2027-01-02 (branch `fix/issues-352-353-stop-and-restore`).
 
 ## Start here
 
-1. Check the PR list first. As of 2027-01-02, PRs up to #366 are merged. In review: PR #368 (#361, #362, #365 and
-   #367; branch `fix/issues-361-362-365-367`) and PR #370 (#359, #364; branch
-   `fix/issues-359-364-export-limit-settings`). PR #370 contains the commits of PR #368, so merge #368 first. Land all
-   work through PRs.
+1. Check the PR list first. As of 2027-01-02, PRs up to #370 are merged. In review: PR #372 (#353, part
+   of #352; branch `fix/issues-352-353-stop-and-restore`). Land all work through PRs.
 2. **Next items.** None of the four open `FIX_BOTTIE.md` items can be done on this Mac alone:
    - **9** (Linux `main.py` left in /tmp): confirm on Linux first, then let the parent own and delete the workspace.
    - **10** (MOSS CUDA hash lock): generate `--require-hashes` requirements on the DGX and prove the install there.
@@ -30,9 +28,10 @@ Last verified: 2027-01-02 (branch `fix/issues-359-364-export-limit-settings`, bu
      key status again after a failure.
 
    Filed by the native-tools audit (PR #356):
-   - #352: Stop during a tool. The tool keeps running, its audit row gets no result, and Stop can be stored as
-     Failed.
-   - #353: a restore does not see a running Kastellan task.
+   - #352, what PR #372 left open. To decide by the user: should the composer's Stop also end a spoken reply
+     (`voice_speech.finish_run` plays the rest today), and should the five-minute tool-loop limit count the wait for an
+     approval and apply to an answer that is already whole (`ToolLoopState::complete`)? Also open: a Web, mail or memory
+     call goes on after Stop until its own limit (10 to 15 s); its late result is refused.
    - #349 (credentials: the unlock prompt can block the main thread, one bad keychain item locks all, dropped
      causes), #354 (web fetch: a cut page is not marked, XHTML `<script/>`, slow deep nesting) and #355 (schemas
      looser than the validators, two OpenAI stream variants).
@@ -72,9 +71,10 @@ Last verified: 2027-01-02 (branch `fix/issues-359-364-export-limit-settings`, bu
 
    Owed for PR #360: click through a changed endpoint in Settings (the warning under the key field, and an unlock prompt
    that is cancelled), and see one reply cut by a real provider (set a low output limit in Settings). For PR #368: the
-   same with a tool call, and a start with a damaged and with a missing `providers.json`. For PR #370: cancel the
-   unlock prompt of a save in Settings while OpenAI or Anthropic is selected (no second prompt may follow), and export
-   a cut reply as Markdown and as JSON.
+   same with a tool call, and a start with a damaged and with a missing `providers.json`. For PR #372: Stop during a Web
+   fetch and during a Python approval, then open Tool activity; a restore while a Kastellan task runs. For PR #370:
+   cancel the unlock prompt of a save in Settings while OpenAI or Anthropic is selected (no second prompt may follow),
+   and export a cut reply as Markdown and as JSON.
 
    Owed: PRs #324, #328, #335 and #336 ran on macOS only, and their backup, restore and recovery were not clicked
    through in the running app.
@@ -97,7 +97,21 @@ Last verified: 2027-01-02 (branch `fix/issues-359-364-export-limit-settings`, bu
 
 ## Audit fixes done
 
-2027-01-02 (#359, #364, PR #370): no schema change.
+2027-01-02 (#353, part of #352, PR #372): no schema change, no frontend change.
+
+- #353: a `@kastellan:` request is registered with the chat runs before its first write (`reserve_kastellan_run`), so a
+  restore is refused while it runs, and a request made during a restore waits. Starting a voice capture still does not
+  cancel it: the registration holds no cancel handle. Limit: a task can take 30 minutes, and behind the "Local data
+  paused" screen Stop cannot be reached, so the user must wait or restart Bottie.
+- #352, audit: Stop drops the run's task, so nobody recorded how the tool ended. Closing a run as cancelled now gives
+  every open call a result in the same transaction (`storage/tool_cancellation.rs`), without a duration. A run that
+  failed or was interrupted by a crash leaves its open calls as they were.
+- #352, Stop stored as Failed: an error that arrives after Stop counts as the stop (`run_end` in `generation_end.rs`).
+  A whole answer that arrives together with Stop stays complete.
+- `generation.rs` is below the cap (424 lines): the end of a run moved to `generation_end.rs`.
+- Not exercised: the running app.
+
+2027-01-02 (#359, #364, PR #370, merged): no schema change.
 
 - #359: a reply cut at the output limit is marked in both exports. JSON: `generation.outputLimitReached`, and both
   JSON export versions went from 7 to 8, as for earlier added fields. Markdown: the line
@@ -122,8 +136,8 @@ Last verified: 2027-01-02 (branch `fix/issues-359-364-export-limit-settings`, bu
   mock, and vitest calls what a hook returns as a cleanup after the test.
 - Not exercised: the running app.
 
-2027-01-01 (#361, #362, #365, #367, PR #368): no schema change. The user decided on 2027-01-01 that the keys are held
-when the settings file is missing too.
+2027-01-01 (#361, #362, #365, #367, PR #368, merged): no schema change. The user decided on 2027-01-01 that the keys are
+held when the settings file is missing too.
 
 - #361: the history reload after a failed run replaced the reply, and the store has only an error code. The page now
   puts the reason back (`keepFailureReason` in `conversation-presentation.ts`). Found on the way: a reply refused before
@@ -345,15 +359,15 @@ Earlier work, with details in the PRs, `FIX_BOTTIE.md` status lines and git hist
 
 ## Validation (2027-01-02)
 
-- Rust: `cargo test` passes 1231 library tests (44 ignored; the feature build was not rerun) plus the updater, adapter
+- Rust: `cargo test` passes 1241 library tests (44 ignored; the feature build was not rerun) plus the updater, adapter
   and transport suites; the 19 ignored tests of `generation_tools_tests` pass too (18 need loopback access,
   one a live oMLX). The ignored live Silero and Whisper tests passed earlier on 2026-12-18 and were not rerun
   (`cargo test --lib -- --ignored live_silero live_pinned_model_loads`). `cargo fmt` is clean.
   `cargo clippy --all-targets` prints 66 `warning:` lines (style lints, none new). The Python helper's 11 tests pass on
   Wasmtime 48.0.7 with the real runtime (`BOTTIE_PYTHON_WASI_RUNTIME`, `--release -- --include-ignored`; without
   `--release` a busy Mac can hit the 30 s limit).
-- Over 500 lines: 7 Rust non-test files, all over the cap before this work. The largest are `storage/attachments.rs`
-  (532), `generation.rs` (521) and `local_image_worker/transport.rs` (521). Frontend: `storage.ts` (584). Split each
+- Over 500 lines: 6 Rust non-test files, all over the cap before this work. The largest are `storage/attachments.rs`
+  (532) and `local_image_worker/transport.rs` (521). Frontend: `storage.ts` (584). Split each
   one when you next touch it. Close to the cap: `+page.svelte` (499), `migration_rollback_tests.rs` (500),
   `credentials.rs` (498), `python_execution_tests.rs` (493), `ProviderSettingsDialog.svelte` (492),
   `semantic_indexer.rs` (492), `memory_semantic.rs` (490) and `migration_rollback.rs` (476).
